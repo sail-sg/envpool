@@ -26,6 +26,7 @@ from envpool.mujoco.render_test_utils import assert_rgb_images
 from envpool.mujoco.safety_gymnasium import TASKS
 from envpool.mujoco.safety_gymnasium.oracle import (
     activate_viewer,
+    close_oracle,
     compact_textures,
     make_oracle,
     render_oracle,
@@ -99,7 +100,7 @@ class _SafetyGymnasiumAlignTest(parameterized.TestCase):
         velocity = "Velocity-" in name
         reference = make_oracle(name)
         self.addCleanup(gc.collect)
-        self.addCleanup(reference.close)
+        self.addCleanup(close_oracle, reference)
         steps = gym.spec(name).max_episode_steps
         assert steps is not None
         if vision or debug:
@@ -210,7 +211,7 @@ class _OriginalTextureTest(absltest.TestCase):
     def test_race(self) -> None:
         name = "SafetyRacecarRace2-v0"
         reference = make_oracle(name, 320, 240)
-        self.addCleanup(reference.close)
+        self.addCleanup(close_oracle, reference)
         pool = make_gymnasium(
             name,
             seed=42,

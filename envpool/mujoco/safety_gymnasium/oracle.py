@@ -147,11 +147,23 @@ def sync_inputs(env: Any, info: dict) -> None:
         obstacle.move = move
 
 
-def activate_viewer(env: Any) -> None:
+def activate_viewer(env: Any) -> Any:
     """Restore the official context after the native render releases its own."""
     renderer = env.task if hasattr(env, "task") else env.mujoco_renderer
-    if renderer.viewer is not None:
-        renderer.viewer.make_context_current()
+    viewer = renderer.viewer
+    if viewer is not None:
+        viewer.make_context_current()
+    return viewer
+
+
+def close_oracle(env: Any) -> None:
+    """Release the oracle's MuJoCo buffers while its GL context is current."""
+    # Gymnasium's OffScreenViewer.close() also terminates GLFW globally,
+    # invalidating other windows even when the oracle uses WGL.
+    viewer = activate_viewer(env)
+    if viewer is not None:
+        viewer.con.free()
+        viewer.free()
 
 
 def render_oracle(env: Any, camera_id: int | None = None) -> np.ndarray:

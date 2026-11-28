@@ -185,23 +185,17 @@ class MujocoEnv : public RenderableEnv {
     InitializeRenderCamera(&camera_override);
     mjvCamera* camera =
         RenderCamera(&camera_override) ? &camera_override : nullptr;
-#ifdef _WIN32
-    // Native pixel observations are rendered on worker threads, while env
-    // teardown happens on the Python thread. Recreating the renderer on
-    // Windows avoids cross-thread WGL resource lifetime issues.
-    envpool::mujoco::OffscreenRenderer renderer(
-        envpool::mujoco::CameraPolicy::kGymLike);
-#else
     if (renderer_ == nullptr) {
+      // The owned WGL context moves between workers while its window stays
+      // on the window thread. Keep the context and model uploads per env.
       renderer_ = std::make_unique<envpool::mujoco::OffscreenRenderer>(
           envpool::mujoco::CameraPolicy::kGymLike,
           /*disable_auxiliary_visuals=*/false, /*share_cgl_context=*/false,
-          /*prefer_offline_cgl_context=*/false, /*resize_offscreen=*/true);
+          /*prefer_offline_cgl_context=*/false, /*resize_offscreen=*/true,
+          /*borrow_wgl_context=*/false);
     }
-    auto& renderer = *renderer_;
-#endif
-    renderer.Render(model_, data_, width, height, camera_id, rgb, camera,
-                    options, false, decorate);
+    renderer_->Render(model_, data_, width, height, camera_id, rgb, camera,
+                      options, false, decorate);
   }
 
   bool CopyCachedRender(int width, int height, int camera_id,
