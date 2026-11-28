@@ -797,7 +797,8 @@ void OffscreenRenderer::Render(const mjModel* model, mjData* data, int width,
                                int height, int camera_id, unsigned char* rgb,
                                const mjvCamera* camera_override,
                                const mjvOption* option_override,
-                               bool update_camera_first) {
+                               bool update_camera_first,
+                               const DecorateScene& decorate) {
   int render_passes = 1;
 #if defined(ENVPOOL_HAS_CGL)
   // Hosted software CGL can draw large incorrect shadows during startup, even
@@ -841,6 +842,9 @@ void OffscreenRenderer::Render(const mjModel* model, mjData* data, int width,
     mjv_updateScene(model, data,
                     option_override != nullptr ? option_override : &option_,
                     &perturb_, &camera_, mjCAT_ALL, &scene_);
+    if (decorate) {
+      decorate(&scene_);
+    }
     mjr_render(viewport, &scene_, &context_);
 #if defined(ENVPOOL_HAS_CGL)
     mjr_finish();

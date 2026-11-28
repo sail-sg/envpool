@@ -51,6 +51,7 @@ class HopperEnvFns {
     mjtNum inf = std::numeric_limits<mjtNum>::infinity();
     bool no_pos = conf["exclude_current_positions_from_observation"_];
     return MakeDict(
+        TerminationSpec(conf),
         "obs"_.Bind(StackSpec(Spec<mjtNum>({no_pos ? 11 : 12}, {-inf, inf}),
                               conf["frame_stack"_])),
 #ifdef ENVPOOL_TEST
@@ -71,10 +72,9 @@ using HopperPixelEnvFns = PixelObservationEnvFns<HopperEnvFns>;
 using HopperPixelEnvSpec = EnvSpec<HopperPixelEnvFns>;
 
 template <typename EnvSpecT, bool kFromPixels>
-class HopperEnvBase : public Env<EnvSpecT>, public MujocoEnv {
+class HopperEnvBase : public LocomotionEnv<EnvSpecT>, public MujocoEnv {
  protected:
-  using Base = Env<EnvSpecT>;
-  using Base::Allocate;
+  using Base = LocomotionEnv<EnvSpecT>;
   using Base::gen_;
   using Base::spec_;
 
@@ -93,7 +93,7 @@ class HopperEnvBase : public Env<EnvSpecT>, public MujocoEnv {
   using Action = typename Base::Action;
 
   HopperEnvBase(const Spec& spec, int env_id)
-      : Env<EnvSpecT>(spec, env_id),
+      : LocomotionEnv<EnvSpecT>(spec, env_id),
         MujocoEnv(
             std::string(spec.config["base_path"_]) + "/mujoco/assets_gym/" +
                 std::string(spec.config["xml_file"_]),
@@ -146,20 +146,15 @@ class HopperEnvBase : public Env<EnvSpecT>, public MujocoEnv {
     return true;
   }
 
-  bool IsDone() override { return done_; }
-
   void Reset() override {
-    done_ = false;
-    elapsed_step_ = 0;
     MujocoReset();
-    WriteState(0.0, 0.0, 0.0, true);
+    WriteState(0.0, 0.0, 0.0, false);
   }
 
   void Step(const Action& action) override {
     // step
-    auto* act = static_cast<mjtNum*>(action["action"_].Data());
     mjtNum x_before = data_->qpos[0];
-    MujocoStep(act);
+    const auto* act = MujocoStep(action["action"_]);
     mjtNum x_after = data_->qpos[0];
 
     // ctrl_cost
@@ -179,10 +174,8 @@ class HopperEnvBase : public Env<EnvSpecT>, public MujocoEnv {
     mjtNum healthy_reward = give_healthy_reward ? healthy_reward_ : 0.0;
     auto reward = static_cast<float>(xv * forward_reward_weight_ +
                                      healthy_reward - ctrl_cost);
-    ++elapsed_step_;
-    done_ = (terminate_when_unhealthy_ ? !is_healthy : false) ||
-            (elapsed_step_ >= max_episode_steps_);
-    WriteState(reward, xv, x_after, false);
+    const bool terminated = terminate_when_unhealthy_ && !is_healthy;
+    WriteState(reward, xv, x_after, terminated);
   }
 
  private:
@@ -208,9 +201,9 @@ class HopperEnvBase : public Env<EnvSpecT>, public MujocoEnv {
     return true;
   }
 
-  void WriteState(float reward, mjtNum xv, mjtNum x_after, bool reset) {
-    auto state = Allocate();
-    state["reward"_] = reward;
+  void WriteState(float reward, mjtNum xv, mjtNum x_after, bool terminated) {
+    const bool reset = this->CurrentStep() == 0;
+    auto state = this->VelocityTransition(reward, terminated, xv, 0);
     // obs
     if constexpr (kFromPixels) {
       auto obs_pixels = state["obs:pixels"_];
@@ -230,7 +223,6 @@ class HopperEnvBase : public Env<EnvSpecT>, public MujocoEnv {
       CommitObservation(&obs_state, reset);
     }
     state["info:x_position"_] = x_after;
-    state["info:x_velocity"_] = xv;
 #ifdef ENVPOOL_TEST
     state["info:qpos0"_].Assign(qpos0_, model_->nq);
     state["info:qvel0"_].Assign(qvel0_, model_->nv);

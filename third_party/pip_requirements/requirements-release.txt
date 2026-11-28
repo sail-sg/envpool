@@ -9,3 +9,8 @@ jax[cpu]>=0.11.1,<0.12
 matplotlib==3.11.1
 packaging>=26.0
 pillow>=9
+# Export Safety-Gymnasium scenes at build time.
+imageio
+mujoco==3.11.0
+pyyaml==6.0.3
+xmltodict==1.0.3

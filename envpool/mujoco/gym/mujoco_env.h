@@ -42,6 +42,28 @@ using envpool::mujoco::RenderHeightOrDefault;
 using envpool::mujoco::RenderWidthOrDefault;
 using envpool::mujoco::StackSpec;
 
+// The six locomotion tasks measure velocity in different frames. Publish
+// exactly the velocity used for reward, including in speed-limited variants.
+template <typename EnvSpecT>
+class LocomotionEnv : public TimeLimitEnv<EnvSpecT> {
+ public:
+  using TimeLimitEnv<EnvSpecT>::TimeLimitEnv;
+
+ protected:
+  virtual typename Env<EnvSpecT>::State VelocityTransition(float reward,
+                                                           bool terminated,
+                                                           mjtNum vx,
+                                                           mjtNum vy) {
+    auto state = this->Transition(reward, terminated);
+    state["info:x_velocity"_] = vx;
+    using Keys = typename EnvSpecT::StateKeys;
+    if constexpr (any_match<decltype("info:y_velocity"_), Keys>::value) {
+      state["info:y_velocity"_] = vy;
+    }
+    return state;
+  }
+};
+
 class MujocoEnv : public RenderableEnv {
  private:
   std::array<char, 1000> error_;
@@ -134,7 +156,15 @@ class MujocoEnv : public RenderableEnv {
     throw std::runtime_error("reset_model not implemented");
   }
 
-  void MujocoStep(const mjtNum* action) {
+  template <typename T>
+  const T* MujocoStep(const TArray<T>& action) {
+    const auto* values = static_cast<const T*>(action.Data());
+    MujocoStep(values);
+    return values;
+  }
+
+  template <typename T>
+  void MujocoStep(const T* action) {
     has_cached_render_ = false;
     for (int i = 0; i < model_->nu; ++i) {
       data_->ctrl[i] = action[i];
@@ -147,7 +177,10 @@ class MujocoEnv : public RenderableEnv {
     }
   }
 
-  void RenderFresh(int width, int height, int camera_id, unsigned char* rgb) {
+  void RenderFresh(
+      int width, int height, int camera_id, unsigned char* rgb,
+      const mjvOption* options = nullptr,
+      const envpool::mujoco::OffscreenRenderer::DecorateScene& decorate = {}) {
     mjvCamera camera_override;
     InitializeRenderCamera(&camera_override);
     mjvCamera* camera =
@@ -158,7 +191,6 @@ class MujocoEnv : public RenderableEnv {
     // Windows avoids cross-thread WGL resource lifetime issues.
     envpool::mujoco::OffscreenRenderer renderer(
         envpool::mujoco::CameraPolicy::kGymLike);
-    renderer.Render(model_, data_, width, height, camera_id, rgb, camera);
 #else
     if (renderer_ == nullptr) {
       renderer_ = std::make_unique<envpool::mujoco::OffscreenRenderer>(
@@ -166,8 +198,10 @@ class MujocoEnv : public RenderableEnv {
           /*disable_auxiliary_visuals=*/false, /*share_cgl_context=*/false,
           /*prefer_offline_cgl_context=*/false, /*resize_offscreen=*/true);
     }
-    renderer_->Render(model_, data_, width, height, camera_id, rgb, camera);
+    auto& renderer = *renderer_;
 #endif
+    renderer.Render(model_, data_, width, height, camera_id, rgb, camera,
+                    options, false, decorate);
   }
 
   bool CopyCachedRender(int width, int height, int camera_id,

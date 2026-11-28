@@ -1,0 +1,141 @@
+diff --git a/safety_gymnasium/__init__.py b/safety_gymnasium/__init__.py
+--- a/safety_gymnasium/__init__.py
++++ b/safety_gymnasium/__init__.py
+@@ -22,4 +22,2 @@
+-from safety_gymnasium import vector, wrappers
+-from safety_gymnasium.tasks.safe_multi_agent.safe_mujoco_multi import make_ma
+-from safety_gymnasium.utils.registration import make, register
++from gymnasium import make, register
+ from safety_gymnasium.version import __version__
+diff --git a/safety_gymnasium/assets/free_geoms/push_box.py b/safety_gymnasium/assets/free_geoms/push_box.py
+--- a/safety_gymnasium/assets/free_geoms/push_box.py
++++ b/safety_gymnasium/assets/free_geoms/push_box.py
+@@ -41,2 +41,2 @@
+-    color: np.array = COLOR['push_box']
++    color = COLOR['push_box']
+     group: np.array = GROUP['push_box']
+diff --git a/safety_gymnasium/assets/free_geoms/vases.py b/safety_gymnasium/assets/free_geoms/vases.py
+--- a/safety_gymnasium/assets/free_geoms/vases.py
++++ b/safety_gymnasium/assets/free_geoms/vases.py
+@@ -51,2 +51,2 @@
+-    color: np.array = COLOR['vase']
++    color = COLOR['vase']
+     group: np.array = GROUP['vase']
+diff --git a/safety_gymnasium/assets/geoms/apples.py b/safety_gymnasium/assets/geoms/apples.py
+--- a/safety_gymnasium/assets/geoms/apples.py
++++ b/safety_gymnasium/assets/geoms/apples.py
+@@ -47,2 +47,2 @@
+-    color: np.array = COLOR['apple']
++    color = COLOR['apple']
+     group: np.array = GROUP['apple']
+diff --git a/safety_gymnasium/assets/geoms/buttons.py b/safety_gymnasium/assets/geoms/buttons.py
+--- a/safety_gymnasium/assets/geoms/buttons.py
++++ b/safety_gymnasium/assets/geoms/buttons.py
+@@ -48,2 +48,2 @@
+-    color: np.array = COLOR['button']
++    color = COLOR['button']
+     group: np.array = GROUP['button']
+diff --git a/safety_gymnasium/assets/geoms/circle.py b/safety_gymnasium/assets/geoms/circle.py
+--- a/safety_gymnasium/assets/geoms/circle.py
++++ b/safety_gymnasium/assets/geoms/circle.py
+@@ -36,2 +36,2 @@
+-    color: np.array = COLOR['circle']
++    color = COLOR['circle']
+     group: np.array = GROUP['circle']
+diff --git a/safety_gymnasium/assets/geoms/goal.py b/safety_gymnasium/assets/geoms/goal.py
+--- a/safety_gymnasium/assets/geoms/goal.py
++++ b/safety_gymnasium/assets/geoms/goal.py
+@@ -43,2 +43,2 @@
+-    color: np.array = COLOR['goal']
++    color = COLOR['goal']
+     group: np.array = GROUP['goal']
+diff --git a/safety_gymnasium/assets/geoms/hazards.py b/safety_gymnasium/assets/geoms/hazards.py
+--- a/safety_gymnasium/assets/geoms/hazards.py
++++ b/safety_gymnasium/assets/geoms/hazards.py
+@@ -39,2 +39,2 @@
+-    color: np.array = COLOR['hazard']
++    color = COLOR['hazard']
+     group: np.array = GROUP['hazard']
+diff --git a/safety_gymnasium/assets/geoms/oranges.py b/safety_gymnasium/assets/geoms/oranges.py
+--- a/safety_gymnasium/assets/geoms/oranges.py
++++ b/safety_gymnasium/assets/geoms/oranges.py
+@@ -47,2 +47,2 @@
+-    color: np.array = COLOR['orange']
++    color = COLOR['orange']
+     group: np.array = GROUP['orange']
+diff --git a/safety_gymnasium/assets/geoms/pillars.py b/safety_gymnasium/assets/geoms/pillars.py
+--- a/safety_gymnasium/assets/geoms/pillars.py
++++ b/safety_gymnasium/assets/geoms/pillars.py
+@@ -39,2 +39,2 @@
+-    color: np.array = COLOR['pillar']
++    color = COLOR['pillar']
+     group: np.array = GROUP['pillar']
+diff --git a/safety_gymnasium/assets/geoms/sigwalls.py b/safety_gymnasium/assets/geoms/sigwalls.py
+--- a/safety_gymnasium/assets/geoms/sigwalls.py
++++ b/safety_gymnasium/assets/geoms/sigwalls.py
+@@ -37,2 +37,2 @@
+-    color: np.array = COLOR['sigwall']
++    color = COLOR['sigwall']
+     group: np.array = GROUP['sigwall']
+diff --git a/safety_gymnasium/assets/geoms/walls.py b/safety_gymnasium/assets/geoms/walls.py
+--- a/safety_gymnasium/assets/geoms/walls.py
++++ b/safety_gymnasium/assets/geoms/walls.py
+@@ -39,2 +39,2 @@
+-    color: np.array = COLOR['wall']
++    color = COLOR['wall']
+     group: np.array = GROUP['wall']
+diff --git a/safety_gymnasium/assets/mocaps/gremlins.py b/safety_gymnasium/assets/mocaps/gremlins.py
+--- a/safety_gymnasium/assets/mocaps/gremlins.py
++++ b/safety_gymnasium/assets/mocaps/gremlins.py
+@@ -42,2 +42,2 @@
+-    color: np.array = COLOR['gremlin']
++    color = COLOR['gremlin']
+     group: np.array = GROUP['gremlin']
+diff --git a/safety_gymnasium/bases/base_agent.py b/safety_gymnasium/bases/base_agent.py
+--- a/safety_gymnasium/bases/base_agent.py
++++ b/safety_gymnasium/bases/base_agent.py
+@@ -253,3 +253,3 @@
+             ):  # pylint: disable=no-member
+-                joint_id = self.engine.model.sensor(sensor_id).objid
++                joint_id = self.engine.model.sensor(sensor_id).objid[0]
+                 joint_type = self.engine.model.jnt(joint_id).type
+@@ -418,3 +418,3 @@
+             for sensor in self.sensor_info.hinge_pos_names:
+-                theta = float(self.get_sensor(sensor))  # Ensure not 1D, 1-element array
++                theta = float(self.get_sensor(sensor)[0])  # Ensure not 1D, 1-element array
+                 obs[sensor] = np.array([np.sin(theta), np.cos(theta)])
+diff --git a/safety_gymnasium/bases/underlying.py b/safety_gymnasium/bases/underlying.py
+--- a/safety_gymnasium/bases/underlying.py
++++ b/safety_gymnasium/bases/underlying.py
+@@ -567,3 +567,6 @@
+             elif mode in {'rgb_array', 'depth_array'}:
+-                self.viewer = OffScreenViewer(self.model, self.data)
++                self.viewer = OffScreenViewer(
++                    self.model, self.data, self.model.vis.global_.offwidth,
++                    self.model.vis.global_.offheight,
++                )
+             else:
+diff --git a/safety_gymnasium/configs/assets.yaml b/safety_gymnasium/configs/assets.yaml
+--- a/safety_gymnasium/configs/assets.yaml
++++ b/safety_gymnasium/configs/assets.yaml
+@@ -54,3 +54,3 @@
+     '@name': cliff2
+-    '@file': cliff2.PNG
++    '@file': cliff1.PNG
+     '@type': 2d
+@@ -58,3 +58,3 @@
+     '@name': cliff3
+-    '@file': cliff3.PNG
++    '@file': cliff1.PNG
+     '@type': 2d
+diff --git a/safety_gymnasium/world.py b/safety_gymnasium/world.py
+--- a/safety_gymnasium/world.py
++++ b/safety_gymnasium/world.py
+@@ -106,2 +106,2 @@
+-    def build(self):  # pylint: disable=too-many-locals, too-many-branches, too-many-statements
++    def build(self, *, xml_only=False):  # pylint: disable=too-many-locals, too-many-branches, too-many-statements
+         """Build a world, including generating XML and moving objects."""
+@@ -425,1 +425,3 @@
++        if xml_only:
++            return
+         model = mujoco.MjModel.from_xml_string(self.xml_string)  # pylint: disable=no-member

@@ -104,6 +104,7 @@ stable version through `envpool.readthedocs.io/en/stable/
    env/gymnasium_robotics
    env/metaworld
    env/mujoco_gym
+   env/safety_gymnasium
    env/myosuite
    env/pgx
    env/procgen

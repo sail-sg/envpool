@@ -57,7 +57,8 @@ class HumanoidEnvFns {
     if (conf["exclude_root_actuator_forces"_]) {
       obs_n -= 6;
     }
-    return MakeDict("obs"_.Bind(StackSpec(Spec<mjtNum>({obs_n}, {-inf, inf}),
+    return MakeDict(TerminationSpec(conf),
+                    "obs"_.Bind(StackSpec(Spec<mjtNum>({obs_n}, {-inf, inf}),
                                           conf["frame_stack"_])),
 #ifdef ENVPOOL_TEST
                     "info:qpos0"_.Bind(Spec<mjtNum>({24})),
@@ -84,10 +85,9 @@ using HumanoidPixelEnvFns = PixelObservationEnvFns<HumanoidEnvFns>;
 using HumanoidPixelEnvSpec = EnvSpec<HumanoidPixelEnvFns>;
 
 template <typename EnvSpecT, bool kFromPixels>
-class HumanoidEnvBase : public Env<EnvSpecT>, public MujocoEnv {
+class HumanoidEnvBase : public LocomotionEnv<EnvSpecT>, public MujocoEnv {
  protected:
-  using Base = Env<EnvSpecT>;
-  using Base::Allocate;
+  using Base = LocomotionEnv<EnvSpecT>;
   using Base::gen_;
   using Base::spec_;
 
@@ -105,7 +105,7 @@ class HumanoidEnvBase : public Env<EnvSpecT>, public MujocoEnv {
   using Action = typename Base::Action;
 
   HumanoidEnvBase(const Spec& spec, int env_id)
-      : Env<EnvSpecT>(spec, env_id),
+      : LocomotionEnv<EnvSpecT>(spec, env_id),
         MujocoEnv(
             std::string(spec.config["base_path"_]) + "/mujoco/assets_gym/" +
                 std::string(spec.config["xml_file"_]),
@@ -160,20 +160,15 @@ class HumanoidEnvBase : public Env<EnvSpecT>, public MujocoEnv {
     return true;
   }
 
-  bool IsDone() override { return done_; }
-
   void Reset() override {
-    done_ = false;
-    elapsed_step_ = 0;
     MujocoReset();
-    WriteState(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, true);
+    WriteState(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, false);
   }
 
   void Step(const Action& action) override {
     // step
-    auto* act = static_cast<mjtNum*>(action["action"_].Data());
     const auto& before = GetMassCenter();
-    MujocoStep(act);
+    const auto* act = MujocoStep(action["action"_]);
     const auto& after = GetMassCenter();
 
     // ctrl_cost
@@ -204,11 +199,9 @@ class HumanoidEnvBase : public Env<EnvSpecT>, public MujocoEnv {
     mjtNum healthy_reward = give_healthy_reward ? healthy_reward_ : 0.0;
     auto reward = static_cast<float>(xv * forward_reward_weight_ +
                                      healthy_reward - ctrl_cost - contact_cost);
-    ++elapsed_step_;
-    done_ = (terminate_when_unhealthy_ ? !is_healthy : false) ||
-            (elapsed_step_ >= max_episode_steps_);
+    const bool terminated = terminate_when_unhealthy_ && !is_healthy;
     WriteState(reward, xv, yv, ctrl_cost, contact_cost, after[0], after[1],
-               healthy_reward, false);
+               healthy_reward, terminated);
   }
 
  private:
@@ -231,9 +224,9 @@ class HumanoidEnvBase : public Env<EnvSpecT>, public MujocoEnv {
 
   void WriteState(float reward, mjtNum xv, mjtNum yv, mjtNum ctrl_cost,
                   mjtNum contact_cost, mjtNum x_after, mjtNum y_after,
-                  mjtNum healthy_reward, bool reset) {
-    auto state = Allocate();
-    state["reward"_] = reward;
+                  mjtNum healthy_reward, bool terminated) {
+    const bool reset = this->CurrentStep() == 0;
+    auto state = this->VelocityTransition(reward, terminated, xv, yv);
     // obs
     if constexpr (kFromPixels) {
       auto obs_pixels = state["obs:pixels"_];
@@ -276,8 +269,6 @@ class HumanoidEnvBase : public Env<EnvSpecT>, public MujocoEnv {
     state["info:y_position"_] = y_after;
     state["info:distance_from_origin"_] =
         std::sqrt(x_after * x_after + y_after * y_after);
-    state["info:x_velocity"_] = xv;
-    state["info:y_velocity"_] = yv;
 #ifdef ENVPOOL_TEST
     state["info:qpos0"_].Assign(qpos0_, model_->nq);
     state["info:qvel0"_].Assign(qvel0_, model_->nv);

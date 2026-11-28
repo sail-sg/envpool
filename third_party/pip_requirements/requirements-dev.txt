@@ -24,6 +24,8 @@ dm-control==1.0.44
 # DMC's mocap loader uses FieldDescriptor.label, removed in protobuf 7.
 protobuf==6.33.6
 mujoco==3.11.0
+pyyaml==6.0.3
+xmltodict==1.0.3
 mujoco-mjx==3.11.0
 trimesh==5.0.0
 imageio
