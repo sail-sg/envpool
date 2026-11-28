@@ -52,6 +52,8 @@ cc_library(
         "//envpool/core:async_envpool",
         "//envpool/mujoco:mujoco_gym_env",
         "@mujoco//:mujoco_lib",
+        "@mujoco//:mujoco_obj_decoder_plugin_lib",
+        "@mujoco//:mujoco_stl_decoder_plugin_lib",
     ],
 )
 
