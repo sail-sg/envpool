@@ -339,7 +339,7 @@ void Simulation::Reset() {
   } else if (task_.task == Task::kSoccer) {
     scene_.Soccer(task_, options_.team_size, options_.enable_field_box,
                   options_.keep_aspect_ratio, options_.disable_walker_contacts,
-                  &random_);
+                  options_.pitch_scale, options_.goal_scale, &random_);
   } else {
     throw std::runtime_error("Unsupported locomotion scene: " + options_.task);
   }

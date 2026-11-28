@@ -175,6 +175,26 @@ The ``disable_walker_contacts``, ``enable_field_box``, ``keep_aspect_ratio``, an
 inside the same episode. Out-of-bounds balls are returned to play on the next
 control step unless the field box is enabled.
 
+``pitch_scale`` and ``goal_scale`` are EnvPool additions to those options. Both
+default to ``1.0``, which reproduces the upstream arena exactly.
+``pitch_scale`` multiplies the bounds from which each reset samples the pitch
+length and width, so ``pitch_scale=0.6`` gives a smaller pitch of the same
+shape for faster experiments or a size curriculum. Goal depth and height keep
+their size. The BoxHead and Ant goal width is a fixed share of the pitch width
+and scales with it; the humanoid goal keeps its fixed width. ``goal_scale``
+then multiplies the goal width alone.
+
+.. code-block:: python
+
+   small = envpool.make_gymnasium(
+       "DmcSoccerBoxhead-v1", num_envs=8, pitch_scale=0.6, goal_scale=1.5
+   )
+
+Creating the pool raises ``ValueError`` when the scales are not positive, when
+a sampled pitch would have no playing field or could not fit its goal, or when
+the pitch would be more crowded than the default one is with eleven players per
+team, since reset places the players at random without overlap.
+
 Reproducibility and assets
 --------------------------
 

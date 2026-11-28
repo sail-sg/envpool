@@ -63,6 +63,25 @@ struct TaskConfig {
 
 TaskConfig GetTaskConfig(const std::string& name);
 
+// Half-length and half-width of the smallest and largest soccer pitch that a
+// reset can sample. pitch_scale = 1 gives the pinned RandomizedPitch bounds.
+struct SoccerPitchRange {
+  std::array<double, 2> minimum;
+  std::array<double, 2> maximum;
+};
+SoccerPitchRange SoccerPitchBounds(const TaskConfig& task, int team_size,
+                                   double pitch_scale);
+// Goal half-depth, half-width, and half-height on a pitch of this half-width.
+// goal_scale = 1 gives the pinned goal.
+std::array<double, 3> SoccerGoalSize(const TaskConfig& task,
+                                     double pitch_half_width,
+                                     double goal_scale);
+// Throws std::invalid_argument unless every pitch in the sampled range keeps a
+// playing field and fits its goal. Called while building the spec, so a bad
+// option is reported to the caller instead of failing inside a worker.
+void ValidateSoccerPitch(const TaskConfig& task, int team_size,
+                         double pitch_scale, double goal_scale);
+
 std::string Numbers(std::initializer_list<double> values);
 std::string Numbers(const double* values, int size);
 void Set(pugi::xml_node node, const char* key, const std::string& value);
@@ -89,8 +108,8 @@ class Scene {
   void Bowl();
   void TwoTouchTarget();
   void Soccer(const TaskConfig& task, int team_size, bool field_box,
-              bool keep_aspect_ratio, bool disable_contacts,
-              envpool::Random* random);
+              bool keep_aspect_ratio, bool disable_contacts, double pitch_scale,
+              double goal_scale, envpool::Random* random);
   void AddWalker(Walker walker, const std::string& prefix, int player = -1,
                  bool red = false);
   std::string Xml() const;

@@ -35,7 +35,8 @@ struct LocomotionEnvFns {
         "task_name"_.Bind(std::string("cmu_humanoid_run_walls")),
         "team_size"_.Bind(2), "time_limit"_.Bind(-1.0),
         "disable_walker_contacts"_.Bind(false), "enable_field_box"_.Bind(false),
-        "keep_aspect_ratio"_.Bind(false), "terminate_on_goal"_.Bind(true));
+        "keep_aspect_ratio"_.Bind(false), "terminate_on_goal"_.Bind(true),
+        "pitch_scale"_.Bind(1.0), "goal_scale"_.Bind(1.0));
   }
 
   template <typename Config>
@@ -80,6 +81,10 @@ class LocomotionEnvSpec : public EnvSpec<LocomotionEnvFns> {
       throw std::invalid_argument("team_size must be between 1 and 11");
     }
     config["max_num_players"_] = task.task == Task::kSoccer ? 2 * team : 1;
+    if (task.task == Task::kSoccer) {
+      ValidateSoccerPitch(task, team, config["pitch_scale"_],
+                          config["goal_scale"_]);
+    }
     double& limit = config["time_limit"_];
     if (limit == -1) {
       limit = task.time_limit;
@@ -155,7 +160,9 @@ class LocomotionEnv : public Env<LocomotionEnvSpec>, public RenderableEnv {
             config["disable_walker_contacts"_],
             config["enable_field_box"_],
             config["keep_aspect_ratio"_],
-            config["terminate_on_goal"_]};
+            config["terminate_on_goal"_],
+            config["pitch_scale"_],
+            config["goal_scale"_]};
   }
 
   void WriteState() {

@@ -34,6 +34,31 @@ _ORACLE_ASSETS = (
 )
 
 
+def _scaled_pitch(pitch_scale: float, goal_scale: float) -> Any:
+    """Express EnvPool's pitch options through RandomizedPitch's own inputs."""
+    randomized_pitch = soccer.RandomizedPitch
+
+    def build(**kwargs: Any) -> Any:
+        for bound in ("min_size", "max_size"):
+            kwargs[bound] = tuple(pitch_scale * np.asarray(kwargs[bound]))
+        goal = kwargs["goal_size"]
+        if goal is not None:
+            kwargs["goal_size"] = (goal[0], goal_scale * goal[1], goal[2])
+        pitch = randomized_pitch(**kwargs)
+        if goal is None:
+            # Without a fixed goal the width is a share of each sampled pitch.
+            relative = pitch._get_goal_size
+
+            def goal_size() -> tuple[float, float, float]:
+                depth, width, height = relative()
+                return depth, goal_scale * width, height
+
+            pitch._get_goal_size = goal_size
+        return pitch
+
+    return build
+
+
 def make_oracle(task: str, seed: int = 0, **kwargs: Any) -> Any:
     """Construct the pinned official factory with only its assets redirected."""
     # Upstream's maze/two-touch factories additionally use NumPy's module RNG.
@@ -52,14 +77,26 @@ def make_oracle(task: str, seed: int = 0, **kwargs: Any) -> Any:
         mock.patch.object(arena, "_ARENA_XML_PATH", arena_xml),
     ):
         if task.startswith("soccer_"):
-            return soccer.load(
-                team_size=kwargs.pop("team_size", 2),
-                walker_type=soccer.WalkerType[
-                    task.removeprefix("soccer_").upper()
-                ],
-                random_state=seed,
-                **kwargs,
+            # soccer.load has no pitch_scale or goal_scale; the default path
+            # leaves the official factory untouched.
+            scales = (
+                kwargs.pop("pitch_scale", 1.0),
+                kwargs.pop("goal_scale", 1.0),
             )
+            pitch = (
+                soccer.RandomizedPitch
+                if scales == (1.0, 1.0)
+                else _scaled_pitch(*scales)
+            )
+            with mock.patch.object(soccer, "RandomizedPitch", pitch):
+                return soccer.load(
+                    team_size=kwargs.pop("team_size", 2),
+                    walker_type=soccer.WalkerType[
+                        task.removeprefix("soccer_").upper()
+                    ],
+                    random_state=seed,
+                    **kwargs,
+                )
         module = next(
             module for module in EXAMPLE_MODULES if hasattr(module, task)
         )

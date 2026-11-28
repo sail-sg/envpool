@@ -589,19 +589,28 @@ class LocomotionAlignTest(parameterized.TestCase):
         env.close()
 
     @parameterized.named_parameters(
-        (f"{walker}_{scenario}", walker, scenario)
+        (f"{walker}_{scenario}{suffix}", walker, scenario, scales)
         for walker in ("boxhead", "ant", "humanoid")
         for scenario in ("goal", "multiturn", "offcourt", "field_box")
+        # pitch_scale and goal_scale are EnvPool options. The oracle applies
+        # them through the official RandomizedPitch's size bounds and goal.
+        for suffix, scales in (
+            ("", {}),
+            ("_scaled", dict(pitch_scale=0.6, goal_scale=1.2)),
+        )
     )
-    def test_soccer_transitions(self, walker: str, scenario: str) -> None:
+    def test_soccer_transitions(
+        self, walker: str, scenario: str, scales: dict[str, float]
+    ) -> None:
         """Exercise goals, respawns, and throw-ins after one reset fixture."""
         task = f"soccer_{walker}"
-        kwargs = dict(
+        kwargs: dict[str, Any] = dict(
             team_size=1,
             terminate_on_goal=scenario != "multiturn",
             enable_field_box=scenario == "field_box",
             disable_walker_contacts=True,
             keep_aspect_ratio=True,
+            **scales,
         )
         official = make_oracle(task, **kwargs)
         env: Any = make_dm(f"dm_control/locomotion/{task}", seed=0, **kwargs)

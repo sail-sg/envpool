@@ -19,6 +19,7 @@
 #include <array>
 #include <cmath>
 #include <numeric>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -165,25 +166,88 @@ void Scene::SoccerBall(bool humanoid, bool field_box) {
   Attach(model, "soccer_ball/");
 }
 
+SoccerPitchRange SoccerPitchBounds(const TaskConfig& task, int team_size,
+                                   double pitch_scale) {
+  SoccerPitchRange range{{32, 24}, {48, 36}};
+  if (task.walker == Walker::kCmu2019) {
+    range.minimum = {std::sqrt(100. * team_size * 2 / .75) / 2,
+                     std::sqrt(100. * team_size * 2 * .75) / 2};
+    range.maximum = {std::sqrt(350. * team_size * 2 / .75) / 2,
+                     std::sqrt(350. * team_size * 2 * .75) / 2};
+  }
+  for (int i = 0; i < 2; ++i) {
+    range.minimum[i] *= pitch_scale;
+    range.maximum[i] *= pitch_scale;
+  }
+  return range;
+}
+
+std::array<double, 3> SoccerGoalSize(const TaskConfig& task,
+                                     double pitch_half_width,
+                                     double goal_scale) {
+  std::array<double, 3> goal{(32. / 6) / 2, pitch_half_width * .33,
+                             (32. / 6) / 2};
+  if (task.walker == Walker::kCmu2019) {
+    goal = {1.22 / 2, 3.66 / 2, 1.22 / 2};
+  }
+  goal[1] *= goal_scale;
+  return goal;
+}
+
+void ValidateSoccerPitch(const TaskConfig& task, int team_size,
+                         double pitch_scale, double goal_scale) {
+  if (!std::isfinite(pitch_scale) || pitch_scale <= 0 ||
+      !std::isfinite(goal_scale) || goal_scale <= 0) {
+    throw std::invalid_argument(
+        "pitch_scale and goal_scale must be positive and finite");
+  }
+  // The field is the pitch minus a goal-depth border on every side, and the
+  // goal mouth has to fit inside the field's width. Length and width are
+  // sampled independently, so the two corners of the range cover every pitch.
+  const auto range = SoccerPitchBounds(task, team_size, pitch_scale);
+  for (const auto& pitch : {range.minimum, range.maximum}) {
+    const auto goal = SoccerGoalSize(task, pitch[1], goal_scale);
+    const double field_length = pitch[0] - 2 * goal[0];
+    const double field_width = pitch[1] - 2 * goal[0];
+    if (field_length <= 0 || goal[1] >= field_width) {
+      throw std::invalid_argument(
+          "pitch_scale and goal_scale leave no room for the goal on the "
+          "soccer pitch");
+    }
+  }
+  // Reset places every player uniformly on the pitch and redraws all of them
+  // until no two touch, giving up after 100 attempts. A clash gets likelier
+  // with the number of player pairs per unit of pitch area, so never crowd
+  // the pitch more than the pinned arena does at its densest: the largest
+  // team on the smallest default pitch.
+  constexpr int k_largest_team = 11;
+  const auto crowding = [](int players, const std::array<double, 2>& pitch) {
+    return players * (players - 1) / (pitch[0] * pitch[1]);
+  };
+  const auto densest = SoccerPitchBounds(task, k_largest_team, 1).minimum;
+  if (crowding(2 * team_size, range.minimum) >
+      crowding(2 * k_largest_team, densest)) {
+    throw std::invalid_argument(
+        "pitch_scale leaves too little room to place the players of both "
+        "teams without overlap");
+  }
+}
+
 void Scene::Soccer(const TaskConfig& task, int team_size, bool field_box,
                    bool keep_aspect_ratio, bool disable_contacts,
+                   double pitch_scale, double goal_scale,
                    envpool::Random* random) {
   const bool humanoid = task.walker == Walker::kCmu2019;
-  std::array<double, 2> minimum{32, 24};
-  std::array<double, 2> maximum{48, 36};
-  if (humanoid) {
-    minimum = {std::sqrt(100. * team_size * 2 / .75) / 2,
-               std::sqrt(100. * team_size * 2 * .75) / 2};
-    maximum = {std::sqrt(350. * team_size * 2 / .75) / 2,
-               std::sqrt(350. * team_size * 2 * .75) / 2};
-  }
+  // pitch_scale resizes the sampled pitch and goal_scale the goal's width on
+  // top of it; the spec has already validated both. 1 and 1 reproduce the
+  // pinned arena exactly.
+  const auto [minimum, maximum] =
+      SoccerPitchBounds(task, team_size, pitch_scale);
   const double x = random->Uniform();
   const double y = keep_aspect_ratio ? x : random->Uniform();
   pitch_size = {minimum[0] + x * (maximum[0] - minimum[0]),
                 minimum[1] + y * (maximum[1] - minimum[1])};
-  goal_size = humanoid ? std::array<double, 3>{1.22 / 2, 3.66 / 2, 1.22 / 2}
-                       : std::array<double, 3>{
-                             (32. / 6) / 2, pitch_size[1] * .33, (32. / 6) / 2};
+  goal_size = SoccerGoalSize(task, pitch_size[1], goal_scale);
   field_size = {pitch_size[0] - 2 * goal_size[0],
                 pitch_size[1] - 2 * goal_size[0]};
   const double extent = .1 * std::max(maximum[0], maximum[1]);
