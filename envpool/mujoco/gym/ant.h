@@ -53,7 +53,8 @@ class AntEnvFns {
     if (conf["use_contact_force"_]) {
       obs_n += conf["exclude_worldbody_contact_forces"_] ? 13 * 6 : 14 * 6;
     }
-    return MakeDict("obs"_.Bind(StackSpec(Spec<mjtNum>({obs_n}, {-inf, inf}),
+    return MakeDict(TerminationSpec(conf),
+                    "obs"_.Bind(StackSpec(Spec<mjtNum>({obs_n}, {-inf, inf}),
                                           conf["frame_stack"_])),
 #ifdef ENVPOOL_TEST
                     "info:qpos0"_.Bind(Spec<mjtNum>({15})),
@@ -80,10 +81,9 @@ using AntPixelEnvFns = PixelObservationEnvFns<AntEnvFns>;
 using AntPixelEnvSpec = EnvSpec<AntPixelEnvFns>;
 
 template <typename EnvSpecT, bool kFromPixels>
-class AntEnvBase : public Env<EnvSpecT>, public MujocoEnv {
+class AntEnvBase : public LocomotionEnv<EnvSpecT>, public MujocoEnv {
  protected:
-  using Base = Env<EnvSpecT>;
-  using Base::Allocate;
+  using Base = LocomotionEnv<EnvSpecT>;
   using Base::gen_;
   using Base::spec_;
 
@@ -103,7 +103,7 @@ class AntEnvBase : public Env<EnvSpecT>, public MujocoEnv {
   using Action = typename Base::Action;
 
   AntEnvBase(const Spec& spec, int env_id)
-      : Env<EnvSpecT>(spec, env_id),
+      : LocomotionEnv<EnvSpecT>(spec, env_id),
         MujocoEnv(
             std::string(spec.config["base_path"_]) + "/mujoco/assets_gym/" +
                 std::string(spec.config["xml_file"_]),
@@ -154,29 +154,19 @@ class AntEnvBase : public Env<EnvSpecT>, public MujocoEnv {
     return true;
   }
 
-  bool IsDone() override { return done_; }
-
   void Reset() override {
-    done_ = false;
-    elapsed_step_ = 0;
     MujocoReset();
-    WriteState(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, true);
+    WriteState(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, false);
   }
 
   void Step(const Action& action) override {
     // step
-    auto* act = static_cast<mjtNum*>(action["action"_].Data());
     mjtNum x_before = data_->xpos[id_torso_ * 3];
     mjtNum y_before = data_->xpos[id_torso_ * 3 + 1];
-    MujocoStep(act);
+    const mjtNum ctrl_cost = MujocoStep(action["action"_], ctrl_cost_weight_);
     mjtNum x_after = data_->xpos[id_torso_ * 3];
     mjtNum y_after = data_->xpos[id_torso_ * 3 + 1];
 
-    // ctrl_cost
-    mjtNum ctrl_cost = 0.0;
-    for (int i = 0; i < model_->nu; ++i) {
-      ctrl_cost += ctrl_cost_weight_ * act[i] * act[i];
-    }
     // xv and yv
     mjtNum dt = frame_skip_ * model_->opt.timestep;
     mjtNum xv = (x_after - x_before) / dt;
@@ -203,11 +193,9 @@ class AntEnvBase : public Env<EnvSpecT>, public MujocoEnv {
     mjtNum healthy_reward = give_healthy_reward ? healthy_reward_ : 0.0;
     auto reward = static_cast<float>(xv * forward_reward_weight_ +
                                      healthy_reward - ctrl_cost - contact_cost);
-    ++elapsed_step_;
-    done_ = (terminate_when_unhealthy_ ? !is_healthy : false) ||
-            (elapsed_step_ >= max_episode_steps_);
+    const bool terminated = terminate_when_unhealthy_ && !is_healthy;
     WriteState(reward, xv, yv, ctrl_cost, contact_cost, x_after, y_after,
-               healthy_reward, false);
+               healthy_reward, terminated);
   }
 
  private:
@@ -230,9 +218,9 @@ class AntEnvBase : public Env<EnvSpecT>, public MujocoEnv {
 
   void WriteState(float reward, mjtNum xv, mjtNum yv, mjtNum ctrl_cost,
                   mjtNum contact_cost, mjtNum x_after, mjtNum y_after,
-                  mjtNum healthy_reward, bool reset) {
-    auto state = Allocate();
-    state["reward"_] = reward;
+                  mjtNum healthy_reward, bool terminated) {
+    const bool reset = this->CurrentStep() == 0;
+    auto state = this->VelocityTransition(reward, terminated, xv, yv);
     // obs
     if constexpr (kFromPixels) {
       auto obs_pixels = state["obs:pixels"_];
@@ -266,8 +254,6 @@ class AntEnvBase : public Env<EnvSpecT>, public MujocoEnv {
     state["info:y_position"_] = y_after;
     state["info:distance_from_origin"_] =
         std::sqrt(x_after * x_after + y_after * y_after);
-    state["info:x_velocity"_] = xv;
-    state["info:y_velocity"_] = yv;
 #ifdef ENVPOOL_TEST
     state["info:qpos0"_].Assign(qpos0_, model_->nq);
     state["info:qvel0"_].Assign(qvel0_, model_->nv);

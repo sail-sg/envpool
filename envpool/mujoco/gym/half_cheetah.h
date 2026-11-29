@@ -45,6 +45,7 @@ class HalfCheetahEnvFns {
     mjtNum inf = std::numeric_limits<mjtNum>::infinity();
     bool no_pos = conf["exclude_current_positions_from_observation"_];
     return MakeDict(
+        TerminationSpec(conf),
         "obs"_.Bind(StackSpec(Spec<mjtNum>({no_pos ? 17 : 18}, {-inf, inf}),
                               conf["frame_stack"_])),
 #ifdef ENVPOOL_TEST
@@ -67,10 +68,9 @@ using HalfCheetahPixelEnvFns = PixelObservationEnvFns<HalfCheetahEnvFns>;
 using HalfCheetahPixelEnvSpec = EnvSpec<HalfCheetahPixelEnvFns>;
 
 template <typename EnvSpecT, bool kFromPixels>
-class HalfCheetahEnvBase : public Env<EnvSpecT>, public MujocoEnv {
+class HalfCheetahEnvBase : public LocomotionEnv<EnvSpecT>, public MujocoEnv {
  protected:
-  using Base = Env<EnvSpecT>;
-  using Base::Allocate;
+  using Base = LocomotionEnv<EnvSpecT>;
   using Base::gen_;
   using Base::spec_;
 
@@ -85,7 +85,7 @@ class HalfCheetahEnvBase : public Env<EnvSpecT>, public MujocoEnv {
   using Action = typename Base::Action;
 
   HalfCheetahEnvBase(const Spec& spec, int env_id)
-      : Env<EnvSpecT>(spec, env_id),
+      : LocomotionEnv<EnvSpecT>(spec, env_id),
         MujocoEnv(
             std::string(spec.config["base_path"_]) + "/mujoco/assets_gym/" +
                 std::string(spec.config["xml_file"_]),
@@ -124,41 +124,29 @@ class HalfCheetahEnvBase : public Env<EnvSpecT>, public MujocoEnv {
     return true;
   }
 
-  bool IsDone() override { return done_; }
-
   void Reset() override {
-    done_ = false;
-    elapsed_step_ = 0;
     MujocoReset();
     WriteState(0.0, 0.0, 0.0, 0.0, true);
   }
 
   void Step(const Action& action) override {
     // step
-    auto* act = static_cast<mjtNum*>(action["action"_].Data());
     mjtNum x_before = data_->qpos[0];
-    MujocoStep(act);
+    const mjtNum ctrl_cost = MujocoStep(action["action"_], ctrl_cost_weight_);
     mjtNum x_after = data_->qpos[0];
 
-    // ctrl_cost
-    mjtNum ctrl_cost = 0.0;
-    for (int i = 0; i < model_->nu; ++i) {
-      ctrl_cost += ctrl_cost_weight_ * act[i] * act[i];
-    }
     // xv
     mjtNum dt = frame_skip_ * model_->opt.timestep;
     mjtNum xv = (x_after - x_before) / dt;
     // reward and done
     auto reward = static_cast<float>(xv * forward_reward_weight_ - ctrl_cost);
-    done_ = (++elapsed_step_ >= max_episode_steps_);
     WriteState(reward, xv, ctrl_cost, x_after, false);
   }
 
  private:
   void WriteState(float reward, mjtNum xv, mjtNum ctrl_cost, mjtNum x_after,
                   bool reset) {
-    auto state = Allocate();
-    state["reward"_] = reward;
+    auto state = this->VelocityTransition(reward, false, xv, 0);
     // obs
     if constexpr (kFromPixels) {
       auto obs_pixels = state["obs:pixels"_];
@@ -177,7 +165,6 @@ class HalfCheetahEnvBase : public Env<EnvSpecT>, public MujocoEnv {
     state["info:reward_run"_] = xv * forward_reward_weight_;
     state["info:reward_ctrl"_] = -ctrl_cost;
     state["info:x_position"_] = x_after;
-    state["info:x_velocity"_] = xv;
 #ifdef ENVPOOL_TEST
     state["info:qpos0"_].Assign(qpos0_, model_->nq);
     state["info:qvel0"_].Assign(qvel0_, model_->nv);

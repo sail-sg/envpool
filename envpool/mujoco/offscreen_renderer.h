@@ -20,6 +20,7 @@
 #include <mujoco.h>
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -29,6 +30,9 @@ enum class CameraPolicy : std::uint8_t {
   kGymLike,
   kDmControl,
 };
+
+void InitializeGymCamera(const mjModel* model, const mjData* data,
+                         mjvCamera* camera);
 
 class GlContext {
  public:
@@ -44,6 +48,8 @@ std::shared_ptr<GlContext> CreateGlContext(
 
 class OffscreenRenderer {
  public:
+  using DecorateScene = std::function<void(mjvScene*)>;
+
   explicit OffscreenRenderer(
       CameraPolicy camera_policy = CameraPolicy::kGymLike,
       bool disable_auxiliary_visuals = false, bool share_cgl_context = false,
@@ -55,7 +61,8 @@ class OffscreenRenderer {
               int camera_id, unsigned char* rgb,
               const mjvCamera* camera_override = nullptr,
               const mjvOption* option_override = nullptr,
-              bool update_camera_first = false);
+              bool update_camera_first = false,
+              const DecorateScene& decorate = {});
 
  private:
   void Initialize(const mjModel* model);

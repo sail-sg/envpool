@@ -17,7 +17,6 @@
 
 #include <mujoco.h>
 
-#include <algorithm>
 #include <array>
 #include <cctype>
 #include <cstddef>
@@ -124,30 +123,22 @@ class MujocoRobotEnv : public RenderableEnv {
           DisableAuxiliaryRenderVisuals(), ShareRenderContext(),
           PreferOfflineRenderContext(), ResizeOffscreenRenderContext());
     }
+    auto& renderer = *renderer_;
 #endif
-    mjvCamera camera_override;
-    InitializeRenderCamera(&camera_override);
     mjvOption option_override;
     mjv_defaultOption(&option_override);
     const mjvOption* option =
         RenderOption(&option_override) ? &option_override : nullptr;
-    if (RenderCamera(&camera_override)) {
-#ifdef _WIN32
-      renderer.Render(model_, data_, width, height, camera_id, rgb,
-                      &camera_override, option);
-#else
-      renderer_->Render(model_, data_, width, height, camera_id, rgb,
-                        &camera_override, option);
-#endif
-    } else {
-#ifdef _WIN32
-      renderer.Render(model_, data_, width, height, camera_id, rgb, nullptr,
-                      option);
-#else
-      renderer_->Render(model_, data_, width, height, camera_id, rgb, nullptr,
-                        option);
-#endif
+    mjvCamera camera;
+    const mjvCamera* camera_override = nullptr;
+    if (camera_id == -1) {
+      envpool::mujoco::InitializeGymCamera(model_, data_, &camera);
+      if (RenderCamera(&camera)) {
+        camera_override = &camera;
+      }
     }
+    renderer.Render(model_, data_, width, height, camera_id, rgb,
+                    camera_override, option);
   }
 
   bool CopyCachedRender(int width, int height, int camera_id,
@@ -229,19 +220,6 @@ class MujocoRobotEnv : public RenderableEnv {
     return model;
   }
 
-  static mjtNum MedianGeomPosition(const mjData* data, int ngeom, int axis) {
-    std::vector<mjtNum> positions(ngeom);
-    for (int geom_id = 0; geom_id < ngeom; ++geom_id) {
-      positions[geom_id] = data->geom_xpos[geom_id * 3 + axis];
-    }
-    std::sort(positions.begin(), positions.end());
-    int mid = ngeom / 2;
-    if (ngeom % 2 == 0) {
-      return (positions[mid - 1] + positions[mid]) * static_cast<mjtNum>(0.5);
-    }
-    return positions[mid];
-  }
-
   virtual void EnvSetup() {}
   virtual void StepCallback() {}
   virtual void RenderCallback() {}
@@ -257,19 +235,6 @@ class MujocoRobotEnv : public RenderableEnv {
   virtual bool ShareRenderContext() const { return false; }
   virtual bool PreferOfflineRenderContext() const { return false; }
   virtual bool ResizeOffscreenRenderContext() const { return true; }
-
-  void InitializeRenderCamera(mjvCamera* camera) const {
-    mjv_defaultCamera(camera);
-    camera->type = mjCAMERA_FREE;
-    camera->fixedcamid = -1;
-    camera->distance = model_->stat.extent;
-    if (model_->ngeom == 0) {
-      return;
-    }
-    for (int axis = 0; axis < 3; ++axis) {
-      camera->lookat[axis] = MedianGeomPosition(data_, model_->ngeom, axis);
-    }
-  }
 
   void InitializeRobotEnv() {
     initial_time_ = data_->time;

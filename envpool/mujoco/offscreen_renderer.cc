@@ -52,22 +52,27 @@
 
 namespace envpool::mujoco {
 
-namespace {
-
-mjtNum MedianGeomPosition(const mjData* data, int ngeom, int axis) {
+void InitializeGymCamera(const mjModel* model, const mjData* data,
+                         mjvCamera* camera) {
+  mjv_defaultCamera(camera);
+  camera->distance = model->stat.extent;
+  const int ngeom = model->ngeom;
+  if (ngeom == 0) {
+    return;
+  }
+  // Gymnasium centers its free camera on the coordinate-wise median.
   std::vector<mjtNum> positions(ngeom);
-  for (int geom_id = 0; geom_id < ngeom; ++geom_id) {
-    positions[geom_id] = data->geom_xpos[geom_id * 3 + axis];
+  const int mid = ngeom / 2;
+  for (int axis = 0; axis < 3; ++axis) {
+    for (int i = 0; i < ngeom; ++i) {
+      positions[i] = data->geom_xpos[3 * i + axis];
+    }
+    std::sort(positions.begin(), positions.end());
+    camera->lookat[axis] = ngeom % 2 == 0
+                               ? (positions[mid - 1] + positions[mid]) * 0.5
+                               : positions[mid];
   }
-  std::sort(positions.begin(), positions.end());
-  int mid = ngeom / 2;
-  if (ngeom % 2 == 0) {
-    return (positions[mid - 1] + positions[mid]) * static_cast<mjtNum>(0.5);
-  }
-  return positions[mid];
 }
-
-}  // namespace
 
 #if defined(ENVPOOL_HAS_CGL)
 
@@ -774,10 +779,7 @@ void OffscreenRenderer::UpdateCamera(const mjModel* model, const mjData* data,
     camera_.type = mjCAMERA_FREE;
     camera_.fixedcamid = -1;
     if (!free_camera_initialized_ && model->ngeom > 0) {
-      for (int axis = 0; axis < 3; ++axis) {
-        camera_.lookat[axis] = MedianGeomPosition(data, model->ngeom, axis);
-      }
-      camera_.distance = model->stat.extent;
+      InitializeGymCamera(model, data, &camera_);
       free_camera_initialized_ = true;
     }
   } else if (camera_id == -1) {
@@ -797,7 +799,8 @@ void OffscreenRenderer::Render(const mjModel* model, mjData* data, int width,
                                int height, int camera_id, unsigned char* rgb,
                                const mjvCamera* camera_override,
                                const mjvOption* option_override,
-                               bool update_camera_first) {
+                               bool update_camera_first,
+                               const DecorateScene& decorate) {
   int render_passes = 1;
 #if defined(ENVPOOL_HAS_CGL)
   // Hosted software CGL can draw large incorrect shadows during startup, even
@@ -841,6 +844,9 @@ void OffscreenRenderer::Render(const mjModel* model, mjData* data, int width,
     mjv_updateScene(model, data,
                     option_override != nullptr ? option_override : &option_,
                     &perturb_, &camera_, mjCAT_ALL, &scene_);
+    if (decorate) {
+      decorate(&scene_);
+    }
     mjr_render(viewport, &scene_, &context_);
 #if defined(ENVPOOL_HAS_CGL)
     mjr_finish();
