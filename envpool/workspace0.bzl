@@ -56,6 +56,18 @@ def workspace():
     craftax_archive()
     dmc_locomotion_repositories()
     gymnax_repositories()
+    maybe(
+        http_archive,
+        name = "safety_gymnasium_source",
+        # v1.0.0 also includes the Race textures omitted from the PyPI wheel.
+        type = "tar.gz",
+        urls = ["https://codeload.github.com/PKU-Alignment/safety-gymnasium/tar.gz/075881dcbba8dbf9c16d2559404fec7dbb114bc0"],
+        sha256 = "676e3b8a8fe058d3e532dc0ef51590ee9383ff51a42f906f2cad0d8c5365648d",
+        strip_prefix = "safety-gymnasium-075881dcbba8dbf9c16d2559404fec7dbb114bc0",
+        patches = ["//third_party/safety_gymnasium:compat.patch"],
+        patch_args = ["-p1"],
+        build_file = "//third_party/safety_gymnasium:safety_gymnasium.BUILD",
+    )
     mjlab_repositories()
 
     maybe(

@@ -36,6 +36,13 @@ def _max_episode_steps(task_id: str) -> int:
 
 
 class _MujocoGymDeterministicTest(absltest.TestCase):
+    def test_fall_at_time_limit(self) -> None:
+        pool = make_gym("Hopper-v4", healthy_z_min=2.0, max_episode_steps=1)
+        self.addCleanup(pool.close)
+        pool.reset()
+        _, _, terminated, truncated, _ = pool.step(np.zeros((1, 3)))
+        self.assertTrue(terminated[0] and truncated[0])
+
     def _assert_info_equal(
         self, info0: dict[str, Any], info1: dict[str, Any]
     ) -> None:

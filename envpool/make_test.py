@@ -87,6 +87,10 @@ _FAMILY_SMOKE_TASKS: dict[str, tuple[str, ...]] = {
     ),
     "envpool.mujoco.metaworld": ("MetaWorld/Reach-v3",),
     "envpool.mujoco.mjlab": ("Mjlab-Cartpole-Balance-v0",),
+    "envpool.mujoco.safety_gymnasium": (
+        "SafetyPointGoal1-v0",
+        "SafetyHopperVelocity-v1",
+    ),
     "envpool.mujoco.playground": (
         "Go1JoystickFlatTerrain-v1",
         "G1JoystickFlatTerrain-v1",
@@ -573,6 +577,22 @@ class _MakeTest(absltest.TestCase):
             "Walker2d-v4",
             "Walker2d-v5",
         ])
+
+    def test_safety_gymnasium_public_resets(self) -> None:
+        from envpool.mujoco.safety_gymnasium import TASKS
+        from envpool.python.seed_test_utils import check_seeded_resets
+
+        for name, (prefix, config) in TASKS.items():
+            if prefix != "Vision" and not config.get("debug"):
+                check_seeded_resets(self, name)
+        with closing(
+            envpool.make_gymnasium("SafetyRacecarRace2VisionGymnasium-v0")
+        ) as pool:
+            obs, _ = pool.reset()
+            self.assertEqual(obs["vision"].shape, (1, 256, 256, 3))
+            obs, _, _, _, info = pool.step(pool.action_space.sample()[None])
+            self.assertEqual(obs["vision"].dtype, np.uint8)
+            self.assertIn(info["cost"][0], (0, 1))
 
     def test_make_mujoco_dmc(self) -> None:
         self.check_step([

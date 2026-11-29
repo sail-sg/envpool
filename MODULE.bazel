@@ -180,6 +180,7 @@ use_repo(
     "qhull",
     "qt",
     "re2c_4_5_1",
+    "safety_gymnasium_source",
     "sdl2",
     "sdl2_gfx",
     "sdl2_ttf",

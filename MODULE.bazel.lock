@@ -286,7 +286,7 @@
   "moduleExtensions": {
     "//envpool:workspace0.bzl%repositories": {
       "general": {
-        "bzlTransitiveDigest": "5/MAMl7Ph6+Ok/ofhuHbueVCeoPUsuzISoCzGGxzCL8=",
+        "bzlTransitiveDigest": "b+uIHL8N+pWWWMMyR3MDf3SpFFa2/GxhxezAFoK3p7I=",
         "usagesDigest": "SajRKIR8nOGpEzuKj8QlLVuws2HdnARUg1NP1i0Q7/M=",
         "recordedInputs": [
           "REPO_MAPPING:,bazel_tools bazel_tools"
@@ -390,6 +390,24 @@
           "mnist": {
             "repoRuleId": "@@//third_party/gymnax:repo.bzl%_mnist",
             "attributes": {}
+          },
+          "safety_gymnasium_source": {
+            "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_archive",
+            "attributes": {
+              "type": "tar.gz",
+              "urls": [
+                "https://codeload.github.com/PKU-Alignment/safety-gymnasium/tar.gz/075881dcbba8dbf9c16d2559404fec7dbb114bc0"
+              ],
+              "sha256": "676e3b8a8fe058d3e532dc0ef51590ee9383ff51a42f906f2cad0d8c5365648d",
+              "strip_prefix": "safety-gymnasium-075881dcbba8dbf9c16d2559404fec7dbb114bc0",
+              "patches": [
+                "@@//third_party/safety_gymnasium:compat.patch"
+              ],
+              "patch_args": [
+                "-p1"
+              ],
+              "build_file": "@@//third_party/safety_gymnasium:safety_gymnasium.BUILD"
+            }
           },
           "mjlab_source": {
             "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_archive",
@@ -7079,6 +7097,10 @@
             "https://files.pythonhosted.org/packages/f9/f4/eff2b7d711cae20d220780b9300faa05558660afb93f2ff5db61fe725b9a/wrapt-2.0.1-cp313-cp313t-macosx_10_13_universal2.whl": "sha256:a52f93d95c8d38fed0669da2ebdb0b0376e895d84596a976c15a9eb45e3eccb3",
             "https://files.pythonhosted.org/packages/fa/1a/4a796ff7adb26ada6d4b758c94d47a38320b085e7099afc088efbbcdb006/wrapt-2.3.0-cp313-cp313t-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl": "sha256:646d20d413ffcd1b0a2f700076e2d0252d872dcb7754860a73e45a59ea883614",
             "https://files.pythonhosted.org/packages/fe/bb/5f1bb0f9ae9d12e19f1d71993d052082062603e83fe3e978377f918f054d/wrapt-2.0.1-cp39-cp39-musllinux_1_2_x86_64.whl": "sha256:1e9b121e9aeb15df416c2c960b8255a49d44b4038016ee17af03975992d03931"
+          },
+          "xmltodict": {
+            "https://files.pythonhosted.org/packages/82/df/5c50d5bfc886cf61e665f34925e70c7d5ab1d39db0bcc4a03f6fdae3cd76/xmltodict-1.0.3-py3-none-any.whl": "sha256:35d65d5c08f2a1121df338a0c4e49ca638480fa7c1b899ded45e0759bf32e40e",
+            "https://files.pythonhosted.org/packages/a9/66/d1242ce8748c698e0036837dfbb530480e31f11d3ecf7101cd4e30d29913/xmltodict-1.0.3.tar.gz": "sha256:3bf1f49c7836df34cf6d9cc7e690c4351f7dfff2ab0b8a1988bba4a9b9474909"
           },
           "xxhash": {
             "https://files.pythonhosted.org/packages/02/5d/a19552fbc6ad4cb54ff953c3908bbc095f4a921bc569433d791f755186f1/xxhash-3.6.0-cp314-cp314-win_amd64.whl": "sha256:39be8e4e142550ef69629c9cd71b88c90e9a5db703fecbcf265546d9536ca4ad",

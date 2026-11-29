@@ -27,13 +27,14 @@ def assert_rgb_images(
     context: str = "",
     *,
     record_mismatch: bool = True,
+    max_mean_error: float | None = None,
 ) -> None:
     """Compare RGB frames without requiring identical CGL rounding."""
     assert actual is not None and expected is not None, context
     np.testing.assert_equal(actual.shape, expected.shape)
     np.testing.assert_equal(actual.dtype, np.uint8)
     np.testing.assert_equal(expected.dtype, np.uint8)
-    if platform.system() != "Darwin":
+    if max_mean_error is None and platform.system() != "Darwin":
         np.testing.assert_array_equal(actual, expected, err_msg=context)
         return
     # Identical scenes can produce sparse CGL/Metal shadow differences:
@@ -47,7 +48,7 @@ def assert_rgb_images(
             delta.mean(axis=(-3, -2, -1)),
             0,
             rtol=0,
-            atol=0.1,
+            atol=0.1 if max_mean_error is None else max_mean_error,
             err_msg=context,
         )
     except AssertionError:
