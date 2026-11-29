@@ -124,7 +124,18 @@ def reset_oracle(env: Any, info: dict) -> Any:
         noise = iter(angles)
         rng.uniform = lambda low, high: next(noise)
     next_goal(env, info)
-    return env.reset(seed=1)[0]
+
+    # Even a one-ulp yaw conversion difference can change box-floor contacts.
+    rot2quat = world.rot2quat
+
+    def rotation(yaw: float) -> np.ndarray:
+        quat = np.empty(4)
+        mujoco.mju_axisAngle2Quat(quat, np.array([0.0, 0.0, 1.0]), yaw)
+        np.testing.assert_allclose(quat, rot2quat(yaw), rtol=0, atol=1e-14)
+        return quat
+
+    with patch.object(world, "rot2quat", rotation):
+        return env.reset(seed=1)[0]
 
 
 def sync_inputs(env: Any, info: dict) -> None:

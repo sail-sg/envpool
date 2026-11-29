@@ -122,11 +122,12 @@ a mean RGB error budget of 2 out of 255 per frame.
 Alignment tests initialize the official simulator from sampled placements,
 headings and Ant joint angles, or from the initial positions and velocities
 of the MuJoCo v4 task. On success the official task checks a proposed goal
-or selects the indicated button. For moving obstacles the test verifies
-each XY target within ``1e-14`` before applying it to both simulators.
-This prevents minute trigonometric differences from accumulating during
-contact. The two simulators independently calculate transitions, costs,
-rewards and observations.
+or selects the indicated button. The tests check MuJoCo's initial heading
+quaternions and each moving obstacle's XY targets against the official
+values within ``1e-14`` before using them in both simulations. Tiny
+differences in these inputs can change contacts and the resulting trajectory.
+The two simulators independently calculate transitions, costs, rewards
+and observations.
 
 Separate reset checks cover placement bounds, object clearance, changing
 goals and joint noise in parallel streams. Seeded rollouts check replay

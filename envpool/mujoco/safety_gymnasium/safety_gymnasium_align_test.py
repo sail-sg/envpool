@@ -69,7 +69,8 @@ def _check_render(
 
 def _steer_point(task: Any) -> np.ndarray:
     target = task.goal.pos[:2]
-    if hasattr(task, "push_box"):
+    pushing = hasattr(task, "push_box")
+    if pushing:
         box = task.push_box.pos[:2]
         size = task.push_box.size
         direction = target - box
@@ -87,10 +88,16 @@ def _steer_point(task: Any) -> np.ndarray:
             target = box + reach * direction - lateral * side
     x, y = task._ego_xy(target)
     speed = task.data.sensor("velocimeter").data[0]
-    return np.array([
-        np.clip(0.04 * x - 0.027 * speed, -0.05, 0.05),
-        np.clip(0.9 * np.arctan2(y, x), -0.8, 0.8),
-    ])
+    angle = np.arctan2(y, x)
+    if pushing:
+        # Brake through turns over 45 degrees to avoid pushing the box sideways.
+        target_speed = 2 * x if x > abs(y) else 0.0
+        force = 0.1 * (target_speed - speed)
+        turn = np.clip(3 * angle, -1, 1)
+    else:
+        force = 0.04 * x - 0.027 * speed
+        turn = np.clip(0.9 * angle, -0.8, 0.8)
+    return np.array([np.clip(force, -0.05, 0.05), turn])
 
 
 class _SafetyGymnasiumAlignTest(parameterized.TestCase):
