@@ -68,7 +68,7 @@ inline constexpr int kMaxTeamSize = 11;
 struct SoccerPitch {
   // Half-length and half-width bounds for the pitch sampled at each reset.
   std::array<double, 2> minimum, maximum;
-  double goal_scale, extent, camera_height;
+  double scale, goal_scale, extent, camera_height;
 };
 SoccerPitch MakeSoccerPitch(const TaskConfig& task, int team_size,
                             double pitch_scale, double goal_scale);

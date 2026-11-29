@@ -17,6 +17,7 @@ import hashlib
 import inspect
 import os
 import platform
+from contextlib import closing
 from pathlib import Path
 from typing import Any, cast
 
@@ -588,6 +589,20 @@ class LocomotionAlignTest(parameterized.TestCase):
         official.close()
         env.close()
 
+    @parameterized.parameters(("boxhead", 9), ("ant", 32))
+    def test_soccer_kickoff_clearance(self, walker: str, seed: int) -> None:
+        """These seeds used to put the ball or an Ant foot inside a goalpost."""
+        task = f"soccer_{walker}"
+        options: dict[str, Any] = dict(
+            seed=seed, pitch_scale=0.35, goal_scale=0.5
+        )
+        with (
+            closing(make_dm(f"dm_control/locomotion/{task}", **options)) as env,
+            closing(make_oracle(task, **options)) as official,
+        ):
+            env.reset()
+            reset_from_native(official, env)
+
     @parameterized.named_parameters(
         (f"{walker}_{scenario}{suffix}", walker, scenario, scales)
         for walker in ("boxhead", "ant", "humanoid")
@@ -609,16 +624,19 @@ class LocomotionAlignTest(parameterized.TestCase):
     ) -> None:
         """Exercise goals, respawns, and throw-ins after one reset fixture."""
         task = f"soccer_{walker}"
+        # At seed 163 the rotated ball used to respawn inside the end wall.
+        boxed_respawn = scenario == "multiturn" and bool(scales)
         kwargs: dict[str, Any] = dict(
+            seed=163 if boxed_respawn else 0,
             team_size=1,
             terminate_on_goal=scenario != "multiturn",
-            enable_field_box=scenario == "field_box",
+            enable_field_box=scenario == "field_box" or boxed_respawn,
             disable_walker_contacts=True,
             keep_aspect_ratio=True,
             **scales,
         )
         official = make_oracle(task, **kwargs)
-        env: Any = make_dm(f"dm_control/locomotion/{task}", seed=0, **kwargs)
+        env: Any = make_dm(f"dm_control/locomotion/{task}", **kwargs)
         env.reset()
         state = reset_from_native(official, env)
         model = official.physics.model.ptr

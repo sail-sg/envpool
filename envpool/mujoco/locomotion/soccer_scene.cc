@@ -40,7 +40,7 @@ double PostRadius(const std::array<double, 3>& goal) {
 
 SoccerPitch PitchBounds(bool humanoid, int team_size, double pitch_scale,
                         double goal_scale) {
-  SoccerPitch pitch{{32, 24}, {48, 36}, goal_scale, 0, 0};
+  SoccerPitch pitch{{32, 24}, {48, 36}, pitch_scale, goal_scale, 0, 0};
   if (humanoid) {
     pitch.minimum = {std::sqrt(100. * team_size * 2 / .75) / 2,
                      std::sqrt(100. * team_size * 2 * .75) / 2};

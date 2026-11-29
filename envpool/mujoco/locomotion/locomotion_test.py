@@ -151,34 +151,28 @@ def check_reset_randomization(
 def soccer_pitch(obs: dict[str, np.ndarray], info: dict) -> np.ndarray:
     """Measure each match's pitch from its first player's landmarks.
 
-    Returns one row per match: pitch half-length, pitch half-width, and goal
-    width. Landmarks are egocentric, but distances between them are not.
+    Return pitch half-length, pitch half-width and goal width in env ID order.
+    Project the egocentric landmarks onto the pitch axes.
     """
     # The pinned BoxHead/Ant goal is 32/6 deep whatever the pitch size. Goal
     # centers sit half a goal depth inside the pitch, and the field ends one
     # goal depth inside it.
     depth = 32 / 6
-    rows = []
-    for env_id in np.unique(info["players"]["env_id"]):
-        player = np.flatnonzero(info["players"]["env_id"] == env_id)[0]
+    _, first = np.unique(info["players"]["env_id"], return_index=True)
 
-        def landmark(key: str, player: int = player) -> np.ndarray:
-            return obs[key][player].reshape(-1)[:2]
+    def span(start: str, end: str) -> np.ndarray:
+        return obs[end][first, 0, :2] - obs[start][first, 0, :2]
 
-        along = landmark("opponent_goal_mid") - landmark("team_goal_mid")
-        length = float(np.linalg.norm(along))
-        along /= length
-        across = np.array([-along[1], along[0]])
-        field = landmark("field_front_left") - landmark("field_back_right")
-        goal = landmark("team_goal_front_left") - landmark(
-            "team_goal_back_right"
-        )
-        rows.append([
-            (length + depth) / 2,
-            abs(field @ across) / 2 + depth,
-            abs(goal @ across),
-        ])
-    return np.array(rows)
+    along = span("team_goal_mid", "opponent_goal_mid")
+    length = np.linalg.norm(along, axis=1)
+    across = np.column_stack((-along[:, 1], along[:, 0])) / length[:, None]
+    field = span("field_back_right", "field_front_left")
+    goal = span("team_goal_back_right", "team_goal_front_left")
+    return np.column_stack((
+        (length + depth) / 2,
+        np.abs((field * across).sum(axis=1)) / 2 + depth,
+        np.abs((goal * across).sum(axis=1)),
+    ))
 
 
 class LocomotionTest(parameterized.TestCase):
@@ -344,17 +338,19 @@ class LocomotionTest(parameterized.TestCase):
                 first[scale], scale * first[1.0], rtol=1e-9
             )
 
-    def test_soccer_top_down(self) -> None:
+    @parameterized.named_parameters(
+        ("default", {}), ("scaled", dict(pitch_scale=0.8, team_size=4))
+    )
+    def test_soccer_top_down(self, options: dict) -> None:
         """The skybox must leave the pitch visible in the overhead camera."""
         with closing(
             make_gymnasium(
                 "DmcSoccerHumanoid-v1",
-                pitch_scale=0.8,
-                team_size=4,
                 seed=0,
                 render_mode="rgb_array",
                 render_width=96,
                 render_height=96,
+                **options,
             )
         ) as env:
             env.reset()

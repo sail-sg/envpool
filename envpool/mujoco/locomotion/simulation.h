@@ -167,7 +167,6 @@ class Simulation {
   std::vector<double> throw_in_position_;
 #endif
   int ball_joint_{-1}, ball_geom_{-1};
-  std::vector<int> geom_player_;
   std::array<bool, 2> goals_{}, goals_now_{};
   bool off_court_{false};
   int scoring_team_{-1};

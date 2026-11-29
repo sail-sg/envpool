@@ -29,6 +29,23 @@ namespace mujoco_locomotion {
 
 void Simulation::InitializeSoccer() {
   const auto [sx, sy] = scene_.kickoff_size;
+  const auto blocks_kickoff = [this](const mjContact& contact) {
+    const auto [a, b] = contact.geom;
+    const int tree_a = model_->body_treeid[model_->geom_bodyid[a]];
+    const int tree_b = model_->body_treeid[model_->geom_bodyid[b]];
+    if (tree_a < 0 || tree_b < 0) {
+      // A limb or the rotated ball can penetrate a goal or wall even
+      // with its joint origin inside the field. Allow ground contact.
+      return contact.dist < 0 && a != ground_geoms_.front() &&
+             b != ground_geoms_.front();
+    }
+    if (a == ball_geom_ || b == ball_geom_) {
+      // The pinned initializer stores a Binding for the ball and allows
+      // player contacts. On reduced pitches, avoid launching an idle ball.
+      return options_.pitch.scale < 1 && contact.dist < 0;
+    }
+    return tree_a != tree_b;  // Each player has one kinematic tree.
+  };
   for (int attempt = 0; attempt <= 100; ++attempt) {
     double* ball = data_->qpos + model_->jnt_qposadr[ball_joint_];
     ball[0] = random_.Uniform(-sx, sx);
@@ -66,19 +83,8 @@ void Simulation::InitializeSoccer() {
       }
     }
     mj_forward(model_.get(), data_.get());
-    bool retry = false;
-    for (int i = 0; i < data_->ncon; ++i) {
-      const auto& contact = data_->contact[i];
-      const int a = geom_player_[contact.geom1];
-      const int b = geom_player_[contact.geom2];
-      // The pinned UniformInitializer's ball set contains a Binding rather
-      // than a geom ID, so its retry loop only rejects player-player contacts.
-      if (a >= 0 && b >= 0 && a != b) {
-        retry = true;
-        break;
-      }
-    }
-    if (!retry) {
+    if (std::none_of(data_->contact, data_->contact + data_->ncon,
+                     blocks_kickoff)) {
       return;
     }
   }

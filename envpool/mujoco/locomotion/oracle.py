@@ -475,7 +475,7 @@ def reset_from_native(official: Any, env: Any) -> dict:
             err_msg=f"{task}: {name}",
         )
     if task.startswith("soccer_"):
-        _soccer_spawn(official, state)
+        _soccer_spawn(official, state, env.config["pitch_scale"])
         for camera in official.task._tracking_cameras:
             camera.initialize_episode(
                 official.task._tracked_entity_positions(official.physics)
@@ -485,7 +485,7 @@ def reset_from_native(official: Any, env: Any) -> dict:
     return state
 
 
-def _soccer_spawn(official: Any, state: dict) -> None:
+def _soccer_spawn(official: Any, state: dict, pitch_scale: float) -> None:
     """Check actual spawn poses while keeping goal and tracker state separate."""
     task = official.task
     model = official.physics.model.ptr
@@ -507,7 +507,18 @@ def _soccer_spawn(official: Any, state: dict) -> None:
         )
     position, _ = task.ball.get_pose(official.physics)
     np.testing.assert_allclose(position[2], task._initializer._init_ball_z)
+    # The official arena recomputes contacts from the native pose. Check its
+    # fixed goals and walls, plus ball-player clearance on reduced pitches.
+    ground = model.geom("ground").id
+    check_clearance = model.body_weldid[model.geom_bodyid] == 0
+    check_clearance[model.geom("soccer_ball/geom").id] = pitch_scale < 1
     for contact in official.physics.data.contact:
+        if ground not in contact.geom and check_clearance[contact.geom].any():
+            assert contact.dist >= 0, (
+                model.geom(contact.geom1).name,
+                model.geom(contact.geom2).name,
+                contact.dist,
+            )
         assert not any(
             task._initializer._has_relevant_contact(contact, ids)
             for ids in task._initializer._walker_geom_ids
@@ -572,7 +583,7 @@ def step_from_native(
                 original_spawn(task, physics, random_state)
                 # Validate with the real initializer, not its temporary wrapper.
                 with mock.patch.object(task, "_initializer", original_spawn):
-                    _soccer_spawn(official, state)
+                    _soccer_spawn(official, state, env.config["pitch_scale"])
 
             stack.enter_context(
                 mock.patch.object(official.task, "_throw_in", throw_in)

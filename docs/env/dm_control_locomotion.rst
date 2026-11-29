@@ -194,6 +194,10 @@ On small pitches, the kickoff region narrows to keep the ball and players
 inside the field. The ``top_down`` camera moves closer and adjusts its field
 of view so the pitch stays visible.
 
+At reset and after a goal, EnvPool resamples the kickoff if the ball or a
+player overlaps a goal frame or wall. With ``pitch_scale < 1``, it also
+rejects kickoffs where the ball overlaps a player.
+
 EnvPool validates the entire size range when creating the pool. Both scales
 must be finite and positive. Every pitch must fit the goal, leave room for
 the ball between the posts and under the crossbar, and have a valid camera

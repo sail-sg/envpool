@@ -201,18 +201,6 @@ void Simulation::CacheIds() {
   if (task_.task == Task::kSoccer) {
     ball_joint_ = Id(mjOBJ_JOINT, "soccer_ball/");
     ball_geom_ = Id(mjOBJ_GEOM, "soccer_ball/geom");
-    geom_player_.assign(model_->ngeom, -1);
-    for (int geom = 0; geom < model_->ngeom; ++geom) {
-      const char* name = mj_id2name(model_.get(), mjOBJ_GEOM, geom);
-      if (name == nullptr) {
-        continue;
-      }
-      for (int player = 0; player < players_; ++player) {
-        if (std::string(name).find(walkers_[player].prefix) == 0) {
-          geom_player_[geom] = player;
-        }
-      }
-    }
   }
 }
 
