@@ -39,9 +39,6 @@ Simulation::Simulation(Options options)
       scene_(options_.asset_path, options_.labmaze_asset_path),
       layout_(ObservationLayout(options_.task, options_.team_size)),
       players_(task_.task == Task::kSoccer ? options_.team_size * 2 : 1) {
-  if (options_.team_size < 1 || options_.team_size > 11) {
-    throw std::invalid_argument("Soccer team_size must be in [1, 11]");
-  }
   continuous.resize(players_ * StorageSize(layout_, 0));
   discrete.resize(players_ * StorageSize(layout_, 1));
   pixels.resize(players_ * StorageSize(layout_, 2));
@@ -339,7 +336,7 @@ void Simulation::Reset() {
   } else if (task_.task == Task::kSoccer) {
     scene_.Soccer(task_, options_.team_size, options_.enable_field_box,
                   options_.keep_aspect_ratio, options_.disable_walker_contacts,
-                  options_.pitch_scale, options_.goal_scale, &random_);
+                  options_.pitch, &random_);
   } else {
     throw std::runtime_error("Unsupported locomotion scene: " + options_.task);
   }

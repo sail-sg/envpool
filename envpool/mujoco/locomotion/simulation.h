@@ -61,10 +61,7 @@ struct Options {
   bool enable_field_box{false};
   bool keep_aspect_ratio{false};
   bool terminate_on_goal{true};
-  // Soccer only. pitch_scale resizes the sampled pitch and goal_scale the goal
-  // width on top of it; 1 and 1 give the pinned arena.
-  double pitch_scale{1.0};
-  double goal_scale{1.0};
+  SoccerPitch pitch{};
 };
 
 class Simulation {

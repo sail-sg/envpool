@@ -596,7 +596,12 @@ class LocomotionAlignTest(parameterized.TestCase):
         # them through the official RandomizedPitch's size bounds and goal.
         for suffix, scales in (
             ("", {}),
-            ("_scaled", dict(pitch_scale=0.6, goal_scale=1.2)),
+            (
+                "_scaled",
+                dict(pitch_scale=0.35, goal_scale=0.2)
+                if scenario in {"goal", "multiturn"}
+                else dict(pitch_scale=0.6, goal_scale=1.2),
+            ),
         )
     )
     def test_soccer_transitions(
@@ -621,25 +626,24 @@ class LocomotionAlignTest(parameterized.TestCase):
         address = model.jnt_qposadr[joint]
         qpos = state["qpos"]
         qvel = state["qvel"]
+        velocity = model.jnt_dofadr[joint]
+        qvel[velocity : velocity + 6] = 0
         if scenario in {"goal", "multiturn"}:
+            # Start a ball diameter inside the field and roll between the posts.
+            radius = model.geom("soccer_ball/geom").size[0]
             qpos[address : address + 3] = [
-                official.task.root_entity.home_goal.mid[0],
+                official.task.root_entity.home_goal.upper[0] + 2 * radius,
                 0,
                 0,
             ]
+            qvel[velocity] = -4
         else:
             qpos[address : address + 3] = [
                 0,
                 official.task.root_entity.field.upper[1] + 0.2,
                 0.5,
             ]
-        qvel[model.jnt_dofadr[joint] : model.jnt_dofadr[joint] + 6] = 0
         env._set_reset_state(0, qpos, qvel)
-        with official.physics.reset_context():
-            official.physics.data.qpos[:] = qpos
-            official.physics.data.qvel[:] = qvel
-            official.physics.data.act[:] = state["act"]
-        official.physics.data.qacc_warmstart[:] = 0
         action = np.zeros((2, *env.action_spec().shape))
         saw_goal = False
         for step in range(20):
@@ -658,7 +662,8 @@ class LocomotionAlignTest(parameterized.TestCase):
             )
             self.assertEqual(bool(timestep.last()[0]), oracle_ts.last())
             saw_goal |= bool(np.any(timestep.reward))
-            snapshot = env._snapshot()
+            if step == 0:
+                self.assertFalse(saw_goal)
             for key in ("qpos", "qvel", "act"):
                 np.testing.assert_allclose(
                     snapshot[key],

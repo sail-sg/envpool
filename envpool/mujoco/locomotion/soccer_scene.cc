@@ -29,6 +29,58 @@
 namespace mujoco_locomotion {
 namespace {
 
+constexpr double kCrossbarScale = 1.01;
+constexpr double kFarPlane = 50;
+
+double BallRadius(bool humanoid) { return humanoid ? .117 : .35; }
+
+double PostRadius(const std::array<double, 3>& goal) {
+  return .07 * ((goal[0] + goal[2]) + goal[1]) / 3;
+}
+
+SoccerPitch PitchBounds(bool humanoid, int team_size, double pitch_scale,
+                        double goal_scale) {
+  SoccerPitch pitch{{32, 24}, {48, 36}, goal_scale, 0, 0};
+  if (humanoid) {
+    pitch.minimum = {std::sqrt(100. * team_size * 2 / .75) / 2,
+                     std::sqrt(100. * team_size * 2 * .75) / 2};
+    pitch.maximum = {std::sqrt(350. * team_size * 2 / .75) / 2,
+                     std::sqrt(350. * team_size * 2 * .75) / 2};
+  }
+  for (int i = 0; i < 2; ++i) {
+    pitch.minimum[i] *= pitch_scale;
+    pitch.maximum[i] *= pitch_scale;
+  }
+  pitch.extent = .1 * std::max(pitch.maximum[0], pitch.maximum[1]);
+  // MuJoCo draws the skybox at 70% of the far distance. Lower the overhead
+  // camera on small pitches, keeping the field and its corners in front of it.
+  pitch.camera_height = std::min(95., .65 * kFarPlane * pitch.extent);
+  return pitch;
+}
+
+struct PitchGeometry {
+  std::array<double, 3> goal;
+  std::array<double, 2> field, kickoff;
+  double fovy;
+};
+
+PitchGeometry Geometry(const SoccerPitch& pitch,
+                       const std::array<double, 2>& size, bool humanoid) {
+  const double depth = humanoid ? 1.22 / 2 : 32. / 12;
+  const double width = humanoid ? 3.66 / 2 : size[1] * .33;
+  PitchGeometry result;
+  result.goal = {depth, width * pitch.goal_scale, depth};
+  for (int i = 0; i < 2; ++i) {
+    result.field[i] = size[i] - 2 * depth;
+    result.kickoff[i] =
+        std::min(.6 * size[i], result.field[i] - BallRadius(humanoid));
+  }
+  result.fovy =
+      360 / std::acos(-1) *
+      std::atan2(1.1 * std::max(size[0], size[1]), pitch.camera_height);
+  return result;
+}
+
 std::string PlayerName(int player, int team_size) {
   return std::string(player < team_size ? "home" : "away") +
          std::to_string(player % team_size) + "/";
@@ -85,9 +137,7 @@ void Scene::Detector(const std::string& name,
     Set(sensor, "objname", key);
   }
   if (goal) {
-    // Python 3.12+ sum() compensates roundoff. The two equal, smaller goal
-    // dimensions add exactly before the longer dimension is accumulated.
-    const double radius = .07 * ((size[0] + size[2]) + size[1]) / 3;
+    const double radius = PostRadius(size);
     for (const auto& post : kGoalPosts) {
       std::array<double, 6> fromto;
       for (int i = 0; i < 6; ++i) {
@@ -97,7 +147,7 @@ void Scene::Detector(const std::string& name,
       }
       double post_radius = radius;
       if (post.name.find("top") != std::string_view::npos) {
-        post_radius *= 1.01;
+        post_radius *= kCrossbarScale;
       }
       if (post.name.find("support") != std::string_view::npos) {
         post_radius *= .75;
@@ -114,7 +164,7 @@ void Scene::Detector(const std::string& name,
 }
 
 void Scene::SoccerBall(bool humanoid, bool field_box) {
-  const double radius = humanoid ? .117 : .35;
+  const double radius = BallRadius(humanoid);
   pugi::xml_document document;
   auto model = document.append_child("mujoco");
   auto geom = Child(model, "worldbody").append_child("geom");
@@ -166,104 +216,79 @@ void Scene::SoccerBall(bool humanoid, bool field_box) {
   Attach(model, "soccer_ball/");
 }
 
-SoccerPitchRange SoccerPitchBounds(const TaskConfig& task, int team_size,
-                                   double pitch_scale) {
-  SoccerPitchRange range{{32, 24}, {48, 36}};
-  if (task.walker == Walker::kCmu2019) {
-    range.minimum = {std::sqrt(100. * team_size * 2 / .75) / 2,
-                     std::sqrt(100. * team_size * 2 * .75) / 2};
-    range.maximum = {std::sqrt(350. * team_size * 2 / .75) / 2,
-                     std::sqrt(350. * team_size * 2 * .75) / 2};
+SoccerPitch MakeSoccerPitch(const TaskConfig& task, int team_size,
+                            double pitch_scale, double goal_scale) {
+  if (task.task != Task::kSoccer) {
+    return {};
   }
-  for (int i = 0; i < 2; ++i) {
-    range.minimum[i] *= pitch_scale;
-    range.maximum[i] *= pitch_scale;
-  }
-  return range;
-}
-
-std::array<double, 3> SoccerGoalSize(const TaskConfig& task,
-                                     double pitch_half_width,
-                                     double goal_scale) {
-  std::array<double, 3> goal{(32. / 6) / 2, pitch_half_width * .33,
-                             (32. / 6) / 2};
-  if (task.walker == Walker::kCmu2019) {
-    goal = {1.22 / 2, 3.66 / 2, 1.22 / 2};
-  }
-  goal[1] *= goal_scale;
-  return goal;
-}
-
-void ValidateSoccerPitch(const TaskConfig& task, int team_size,
-                         double pitch_scale, double goal_scale) {
   if (!std::isfinite(pitch_scale) || pitch_scale <= 0 ||
       !std::isfinite(goal_scale) || goal_scale <= 0) {
     throw std::invalid_argument(
         "pitch_scale and goal_scale must be positive and finite");
   }
-  // The field is the pitch minus a goal-depth border on every side, and the
-  // goal mouth has to fit inside the field's width. Length and width are
-  // sampled independently, so the two corners of the range cover every pitch.
-  const auto range = SoccerPitchBounds(task, team_size, pitch_scale);
-  for (const auto& pitch : {range.minimum, range.maximum}) {
-    const auto goal = SoccerGoalSize(task, pitch[1], goal_scale);
-    const double field_length = pitch[0] - 2 * goal[0];
-    const double field_width = pitch[1] - 2 * goal[0];
-    if (field_length <= 0 || goal[1] >= field_width) {
+  const bool humanoid = task.walker == Walker::kCmu2019;
+  const auto pitch = PitchBounds(humanoid, team_size, pitch_scale, goal_scale);
+  const auto smallest = Geometry(pitch, pitch.minimum, humanoid);
+  const double ball = BallRadius(humanoid);
+  // Each clearance is linear in one dimension. A wider goal has thicker
+  // posts, so the widest pitch can have the least clearance under the bar.
+  for (const auto& g : {smallest, Geometry(pitch, pitch.maximum, humanoid)}) {
+    const auto fovy = static_cast<float>(g.fovy);
+    if (!std::isfinite(fovy) || fovy <= 0 || fovy >= 180) {
+      throw std::invalid_argument(
+          "pitch_scale produces an invalid camera field of view");
+    }
+    if (g.kickoff[0] <= 0 || g.kickoff[1] <= 0 || g.goal[1] >= g.field[1]) {
       throw std::invalid_argument(
           "pitch_scale and goal_scale leave no room for the goal on the "
           "soccer pitch");
     }
+    const double post = PostRadius(g.goal);
+    if (g.goal[1] - post <= ball ||
+        2 * g.goal[2] - kCrossbarScale * post <= 2 * ball) {
+      throw std::invalid_argument(
+          "pitch_scale and goal_scale leave too little room for the ball to "
+          "pass through the goal");
+    }
   }
-  // Reset places every player uniformly on the pitch and redraws all of them
-  // until no two touch, giving up after 100 attempts. A clash gets likelier
-  // with the number of player pairs per unit of pitch area, so never crowd
-  // the pitch more than the pinned arena does at its densest: the largest
-  // team on the smallest default pitch.
-  constexpr int k_largest_team = 11;
-  const auto crowding = [](int players, const std::array<double, 2>& pitch) {
-    return players * (players - 1) / (pitch[0] * pitch[1]);
+  // Reset redraws all players on contact. Bound the number of player pairs
+  // per unit of kickoff area by the most crowded default game.
+  const auto crowding = [](int players, const PitchGeometry& g) {
+    return players * (players - 1) / (g.kickoff[0] * g.kickoff[1]);
   };
-  const auto densest = SoccerPitchBounds(task, k_largest_team, 1).minimum;
-  if (crowding(2 * team_size, range.minimum) >
-      crowding(2 * k_largest_team, densest)) {
+  const auto full = PitchBounds(humanoid, kMaxTeamSize, 1, 1);
+  if (crowding(2 * team_size, smallest) >
+      crowding(2 * kMaxTeamSize, Geometry(full, full.minimum, humanoid))) {
     throw std::invalid_argument(
         "pitch_scale leaves too little room to place the players of both "
         "teams without overlap");
   }
+  return pitch;
 }
 
 void Scene::Soccer(const TaskConfig& task, int team_size, bool field_box,
                    bool keep_aspect_ratio, bool disable_contacts,
-                   double pitch_scale, double goal_scale,
-                   envpool::Random* random) {
+                   const SoccerPitch& pitch, envpool::Random* random) {
   const bool humanoid = task.walker == Walker::kCmu2019;
-  // pitch_scale resizes the sampled pitch and goal_scale the goal's width on
-  // top of it; the spec has already validated both. 1 and 1 reproduce the
-  // pinned arena exactly.
-  const auto [minimum, maximum] =
-      SoccerPitchBounds(task, team_size, pitch_scale);
   const double x = random->Uniform();
   const double y = keep_aspect_ratio ? x : random->Uniform();
-  pitch_size = {minimum[0] + x * (maximum[0] - minimum[0]),
-                minimum[1] + y * (maximum[1] - minimum[1])};
-  goal_size = SoccerGoalSize(task, pitch_size[1], goal_scale);
-  field_size = {pitch_size[0] - 2 * goal_size[0],
-                pitch_size[1] - 2 * goal_size[0]};
-  const double extent = .1 * std::max(maximum[0], maximum[1]);
-  Set(Child(Root(), "statistic"), "extent", extent);
-  Set(Child(Root(), "statistic"), "center", {0, 0, extent});
+  const std::array<double, 2> pitch_size{
+      pitch.minimum[0] + x * (pitch.maximum[0] - pitch.minimum[0]),
+      pitch.minimum[1] + y * (pitch.maximum[1] - pitch.minimum[1])};
+  const auto [goal_size, field_size, kickoff, fovy] =
+      Geometry(pitch, pitch_size, humanoid);
+  kickoff_size = kickoff;
+  Set(Child(Root(), "statistic"), "extent", pitch.extent);
+  Set(Child(Root(), "statistic"), "center", {0, 0, pitch.extent});
   auto visual = Child(Root(), "visual");
-  Set(Child(visual, "map"), "zfar", 50);
-  Set(Child(visual, "map"), "znear", .1 / extent);
+  Set(Child(visual, "map"), "zfar", kFarPlane);
+  Set(Child(visual, "map"), "znear", .1 / pitch.extent);
   Set(Child(visual, "quality"), "shadowsize", 8192);
   auto camera = World().append_child("camera");
   Set(camera, "name", "top_down");
-  Set(camera, "pos", {0, 0, 95});
+  Set(camera, "pos", {0, 0, pitch.camera_height});
   Set(camera, "zaxis", {0, 0, 1});
-  Set(camera, "fovy",
-      360 / std::acos(-1) *
-          std::atan2(1.1 * std::max(pitch_size[0], pitch_size[1]), 95));
+  Set(camera, "fovy", fovy);
   auto sky = Asset().append_child("texture");
   Set(sky, "name", "skybox");
   Set(sky, "type", "skybox");

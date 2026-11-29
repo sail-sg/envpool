@@ -176,13 +176,13 @@ inside the same episode. Out-of-bounds balls are returned to play on the next
 control step unless the field box is enabled.
 
 ``pitch_scale`` and ``goal_scale`` are EnvPool additions to those options. Both
-default to ``1.0``, which reproduces the upstream arena exactly.
+default to ``1.0``, which preserves the upstream pitch and goal dimensions.
 ``pitch_scale`` multiplies the bounds from which each reset samples the pitch
 length and width, so ``pitch_scale=0.6`` gives a smaller pitch of the same
 shape for faster experiments or a size curriculum. Goal depth and height keep
 their size. The BoxHead and Ant goal width is a fixed share of the pitch width
-and scales with it; the humanoid goal keeps its fixed width. ``goal_scale``
-then multiplies the goal width alone.
+and scales with it. The humanoid goal starts at a fixed width. ``goal_scale``
+then multiplies the width for all three walker types.
 
 .. code-block:: python
 
@@ -190,10 +190,16 @@ then multiplies the goal width alone.
        "DmcSoccerBoxhead-v1", num_envs=8, pitch_scale=0.6, goal_scale=1.5
    )
 
-Creating the pool raises ``ValueError`` when the scales are not positive, when
-a sampled pitch would have no playing field or could not fit its goal, or when
-the pitch would be more crowded than the default one is with eleven players per
-team, since reset places the players at random without overlap.
+On small pitches, the kickoff region narrows to keep the ball and players
+inside the field. The ``top_down`` camera moves closer and adjusts its field
+of view so the pitch stays visible.
+
+EnvPool validates the entire size range when creating the pool. Both scales
+must be finite and positive. Every pitch must fit the goal, leave room for
+the ball between the posts and under the crossbar, and have a valid camera
+field of view. The number of player pairs per unit of kickoff area must stay
+within the limit set by the smallest default pitch with eleven players per
+team. Invalid settings raise ``ValueError``.
 
 Reproducibility and assets
 --------------------------

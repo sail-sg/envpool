@@ -63,24 +63,15 @@ struct TaskConfig {
 
 TaskConfig GetTaskConfig(const std::string& name);
 
-// Half-length and half-width of the smallest and largest soccer pitch that a
-// reset can sample. pitch_scale = 1 gives the pinned RandomizedPitch bounds.
-struct SoccerPitchRange {
-  std::array<double, 2> minimum;
-  std::array<double, 2> maximum;
+inline constexpr int kMaxTeamSize = 11;
+
+struct SoccerPitch {
+  // Half-length and half-width bounds for the pitch sampled at each reset.
+  std::array<double, 2> minimum, maximum;
+  double goal_scale, extent, camera_height;
 };
-SoccerPitchRange SoccerPitchBounds(const TaskConfig& task, int team_size,
-                                   double pitch_scale);
-// Goal half-depth, half-width, and half-height on a pitch of this half-width.
-// goal_scale = 1 gives the pinned goal.
-std::array<double, 3> SoccerGoalSize(const TaskConfig& task,
-                                     double pitch_half_width,
-                                     double goal_scale);
-// Throws std::invalid_argument unless every pitch in the sampled range keeps a
-// playing field and fits its goal. Called while building the spec, so a bad
-// option is reported to the caller instead of failing inside a worker.
-void ValidateSoccerPitch(const TaskConfig& task, int team_size,
-                         double pitch_scale, double goal_scale);
+SoccerPitch MakeSoccerPitch(const TaskConfig& task, int team_size,
+                            double pitch_scale, double goal_scale);
 
 std::string Numbers(std::initializer_list<double> values);
 std::string Numbers(const double* values, int size);
@@ -108,8 +99,8 @@ class Scene {
   void Bowl();
   void TwoTouchTarget();
   void Soccer(const TaskConfig& task, int team_size, bool field_box,
-              bool keep_aspect_ratio, bool disable_contacts, double pitch_scale,
-              double goal_scale, envpool::Random* random);
+              bool keep_aspect_ratio, bool disable_contacts,
+              const SoccerPitch& pitch, envpool::Random* random);
   void AddWalker(Walker walker, const std::string& prefix, int player = -1,
                  bool red = false);
   std::string Xml() const;
@@ -121,8 +112,7 @@ class Scene {
   std::vector<std::string> targets;
   std::vector<int> target_types;
   std::string maze_entities, maze_variations;
-  std::array<double, 2> pitch_size{}, field_size{};
-  std::array<double, 3> goal_size{};
+  std::array<double, 2> kickoff_size{};
 
  private:
   enum class RootJoint : std::uint8_t { kFixed, kFree, kSlides };

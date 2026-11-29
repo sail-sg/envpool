@@ -28,21 +28,18 @@
 namespace mujoco_locomotion {
 
 void Simulation::InitializeSoccer() {
+  const auto [sx, sy] = scene_.kickoff_size;
   for (int attempt = 0; attempt <= 100; ++attempt) {
     double* ball = data_->qpos + model_->jnt_qposadr[ball_joint_];
-    ball[0] =
-        random_.Uniform(-scene_.pitch_size[0] * .6, scene_.pitch_size[0] * .6);
-    ball[1] =
-        random_.Uniform(-scene_.pitch_size[1] * .6, scene_.pitch_size[1] * .6);
+    ball[0] = random_.Uniform(-sx, sx);
+    ball[1] = random_.Uniform(-sy, sy);
     ball[2] = .5;
     mju_zero(data_->qvel + model_->jnt_dofadr[ball_joint_], 6);
     for (int player = 0; player < players_; ++player) {
       const auto& walker = walkers_[player];
       ResetWalker(player);
-      const double x = random_.Uniform(-scene_.pitch_size[0] * .6,
-                                       scene_.pitch_size[0] * .6);
-      const double y = random_.Uniform(-scene_.pitch_size[1] * .6,
-                                       scene_.pitch_size[1] * .6);
+      const double x = random_.Uniform(-sx, sx);
+      const double y = random_.Uniform(-sy, sy);
       const double rotation = random_.Uniform(-std::acos(-1), std::acos(-1));
       if (walker.freejoint >= 0) {
         double* qpos = data_->qpos + model_->jnt_qposadr[walker.freejoint];

@@ -35,32 +35,23 @@ _ORACLE_ASSETS = (
 
 
 def _scaled_pitch(pitch_scale: float, goal_scale: float) -> Any:
-    """Express EnvPool's pitch options through RandomizedPitch's own inputs."""
-    randomized_pitch = soccer.RandomizedPitch
+    """Scale the official pitch bounds and its fixed or relative goal width."""
 
-    def build(**kwargs: Any) -> Any:
-        for bound in ("min_size", "max_size"):
-            kwargs[bound] = tuple(pitch_scale * np.asarray(kwargs[bound]))
-        goal = kwargs["goal_size"]
-        if goal is not None:
-            kwargs["goal_size"] = (goal[0], goal_scale * goal[1], goal[2])
-        pitch = randomized_pitch(**kwargs)
-        if goal is None:
-            # Without a fixed goal the width is a share of each sampled pitch.
-            relative = pitch._get_goal_size
+    class ScaledPitch(soccer.RandomizedPitch):
+        def __init__(self, **kwargs: Any) -> None:
+            for bound in ("min_size", "max_size"):
+                kwargs[bound] = tuple(pitch_scale * np.asarray(kwargs[bound]))
+            super().__init__(**kwargs)
 
-            def goal_size() -> tuple[float, float, float]:
-                depth, width, height = relative()
-                return depth, goal_scale * width, height
+        def _get_goal_size(self) -> tuple[float, float, float]:
+            depth, width, height = super()._get_goal_size()
+            return depth, goal_scale * width, height
 
-            pitch._get_goal_size = goal_size
-        return pitch
-
-    return build
+    return ScaledPitch
 
 
 def make_oracle(task: str, seed: int = 0, **kwargs: Any) -> Any:
-    """Construct the pinned official factory with only its assets redirected."""
+    """Construct the pinned factory with local assets and any pitch overrides."""
     # Upstream's maze/two-touch factories additionally use NumPy's module RNG.
     # EnvPool isolates that stream per environment, with the same seed.
     np.random.seed(seed)
@@ -483,23 +474,34 @@ def reset_from_native(official: Any, env: Any) -> dict:
             atol=1e-12,
             err_msg=f"{task}: {name}",
         )
-    sync_physics(official, state)
     if task.startswith("soccer_"):
+        _soccer_spawn(official, state)
         for camera in official.task._tracking_cameras:
             camera.initialize_episode(
                 official.task._tracked_entity_positions(official.physics)
             )
+    else:
+        sync_physics(official, state)
     return state
 
 
 def _soccer_spawn(official: Any, state: dict) -> None:
     """Check actual spawn poses while keeping goal and tracker state separate."""
-    sync_physics(official, state)
     task = official.task
+    model = official.physics.model.ptr
+    # Both free roots and BoxHead's slide joints start with x and y. Check
+    # the native kickoff against the playable field before syncing the oracle.
+    roots = model.body_jntadr[
+        (model.body_parentid == 0) & (model.body_jntnum > 0)
+    ]
+    assert len(roots) == 1 + len(task.players)
+    xy = state["qpos"][model.jnt_qposadr[roots, None] + [0, 1]]
+    assert np.all(np.abs(xy) < task.arena.field.upper[:2])
     extent = np.asarray(task.arena.size) * task._initializer._spawn_ratio
+    _bounds(xy, -extent, extent)
+    sync_physics(official, state)
     for entity in [task.ball, *(player.walker for player in task.players)]:
-        position, quaternion = entity.get_pose(official.physics)
-        _bounds(position[:2], -extent, extent)
+        _, quaternion = entity.get_pose(official.physics)
         np.testing.assert_allclose(
             np.linalg.norm(quaternion), 1, rtol=0, atol=1e-12
         )
