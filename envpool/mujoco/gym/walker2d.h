@@ -151,14 +151,9 @@ class Walker2dEnvBase : public LocomotionEnv<EnvSpecT>, public MujocoEnv {
   void Step(const Action& action) override {
     // step
     mjtNum x_before = data_->qpos[0];
-    const auto* act = MujocoStep(action["action"_]);
+    const mjtNum ctrl_cost = MujocoStep(action["action"_], ctrl_cost_weight_);
     mjtNum x_after = data_->qpos[0];
 
-    // ctrl_cost
-    mjtNum ctrl_cost = 0.0;
-    for (int i = 0; i < model_->nu; ++i) {
-      ctrl_cost += ctrl_cost_weight_ * act[i] * act[i];
-    }
     // xv
     mjtNum dt = frame_skip_ * model_->opt.timestep;
     mjtNum xv = (x_after - x_before) / dt;

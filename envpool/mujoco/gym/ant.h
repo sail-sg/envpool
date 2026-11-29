@@ -163,15 +163,10 @@ class AntEnvBase : public LocomotionEnv<EnvSpecT>, public MujocoEnv {
     // step
     mjtNum x_before = data_->xpos[id_torso_ * 3];
     mjtNum y_before = data_->xpos[id_torso_ * 3 + 1];
-    const auto* act = MujocoStep(action["action"_]);
+    const mjtNum ctrl_cost = MujocoStep(action["action"_], ctrl_cost_weight_);
     mjtNum x_after = data_->xpos[id_torso_ * 3];
     mjtNum y_after = data_->xpos[id_torso_ * 3 + 1];
 
-    // ctrl_cost
-    mjtNum ctrl_cost = 0.0;
-    for (int i = 0; i < model_->nu; ++i) {
-      ctrl_cost += ctrl_cost_weight_ * act[i] * act[i];
-    }
     // xv and yv
     mjtNum dt = frame_skip_ * model_->opt.timestep;
     mjtNum xv = (x_after - x_before) / dt;

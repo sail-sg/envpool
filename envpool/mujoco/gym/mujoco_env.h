@@ -20,7 +20,6 @@
 #include <mjxmacro.h>
 #include <mujoco.h>
 
-#include <algorithm>
 #include <array>
 #include <cstring>
 #include <fstream>
@@ -157,10 +156,15 @@ class MujocoEnv : public RenderableEnv {
   }
 
   template <typename T>
-  const T* MujocoStep(const TArray<T>& action) {
+  mjtNum MujocoStep(const TArray<T>& action, mjtNum ctrl_cost_weight) {
     const auto* values = static_cast<const T*>(action.Data());
     MujocoStep(values);
-    return values;
+    // Penalize the supplied action even if the actuator clamps the control.
+    mjtNum cost = 0;
+    for (int i = 0; i < model_->nu; ++i) {
+      cost += ctrl_cost_weight * values[i] * values[i];
+    }
+    return cost;
   }
 
   template <typename T>
@@ -181,10 +185,14 @@ class MujocoEnv : public RenderableEnv {
       int width, int height, int camera_id, unsigned char* rgb,
       const mjvOption* options = nullptr,
       const envpool::mujoco::OffscreenRenderer::DecorateScene& decorate = {}) {
-    mjvCamera camera_override;
-    InitializeRenderCamera(&camera_override);
-    mjvCamera* camera =
-        RenderCamera(&camera_override) ? &camera_override : nullptr;
+    mjvCamera camera;
+    const mjvCamera* camera_override = nullptr;
+    if (camera_id == -1) {
+      envpool::mujoco::InitializeGymCamera(model_, data_, &camera);
+      if (RenderCamera(&camera)) {
+        camera_override = &camera;
+      }
+    }
     if (renderer_ == nullptr) {
       // The owned WGL context moves between workers while its window stays
       // on the window thread. Keep the context and model uploads per env.
@@ -194,8 +202,8 @@ class MujocoEnv : public RenderableEnv {
           /*prefer_offline_cgl_context=*/false, /*resize_offscreen=*/true,
           /*borrow_wgl_context=*/false);
     }
-    renderer_->Render(model_, data_, width, height, camera_id, rgb, camera,
-                      options, false, decorate);
+    renderer_->Render(model_, data_, width, height, camera_id, rgb,
+                      camera_override, options, false, decorate);
   }
 
   bool CopyCachedRender(int width, int height, int camera_id,
@@ -232,36 +240,9 @@ class MujocoEnv : public RenderableEnv {
   }
 
  protected:
-  static mjtNum MedianGeomPosition(const mjData* data, int ngeom, int axis) {
-    std::vector<mjtNum> positions(ngeom);
-    for (int geom_id = 0; geom_id < ngeom; ++geom_id) {
-      positions[geom_id] = data->geom_xpos[geom_id * 3 + axis];
-    }
-    std::sort(positions.begin(), positions.end());
-    int mid = ngeom / 2;
-    if (ngeom % 2 == 0) {
-      return (positions[mid - 1] + positions[mid]) * static_cast<mjtNum>(0.5);
-    }
-    return positions[mid];
-  }
-
   virtual bool RenderCamera(mjvCamera* camera) {
     (void)camera;
     return false;
-  }
-
-  void InitializeRenderCamera(mjvCamera* camera) const {
-    mjv_defaultCamera(camera);
-    camera->type = mjCAMERA_FREE;
-    camera->fixedcamid = -1;
-    camera->trackbodyid = -1;
-    camera->distance = model_->stat.extent;
-    if (model_->ngeom == 0) {
-      return;
-    }
-    for (int axis = 0; axis < 3; ++axis) {
-      camera->lookat[axis] = MedianGeomPosition(data_, model_->ngeom, axis);
-    }
   }
 
   void ApplyGymnasiumDefaultCameraId(mjvCamera* camera) const {

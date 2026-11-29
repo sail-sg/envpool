@@ -31,6 +31,9 @@ enum class CameraPolicy : std::uint8_t {
   kDmControl,
 };
 
+void InitializeGymCamera(const mjModel* model, const mjData* data,
+                         mjvCamera* camera);
+
 class GlContext {
  public:
   virtual ~GlContext() = default;

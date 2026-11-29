@@ -38,7 +38,7 @@ struct NavigationFns {
   static auto StateSpec(const Config& config) {
     const auto& s = GetScene(config["task_name"_]);
     if (config["max_num_players"_] != 1 ||
-        (config["debug"_] && s.robot->low.size() != 2)) {
+        (config["debug"_] && (kVision || s.robot->low.size() != 2))) {
       throw std::invalid_argument(
           "Unsupported Safety-Gymnasium player or Debug configuration");
     }

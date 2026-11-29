@@ -134,6 +134,8 @@ def export(directory: Path, catalog: Path) -> None:
         if not entry.startswith("safety_gymnasium.") or "Gymnasium-" in name:
             continue
         options: dict[str, Any] = {"max_episode_steps": spec.max_episode_steps}
+        if spec.reward_threshold is not None:
+            options["reward_threshold"] = spec.reward_threshold
         if "safe_velocity" in entry:
             robot = name.removeprefix("Safety").partition("Velocity")[0]
             env = load_env_creator(entry)()

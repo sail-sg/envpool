@@ -15,6 +15,7 @@
 """Native Safety-Gymnasium tasks with named views of Vision observations."""
 
 import json
+from collections.abc import Iterator
 from functools import cached_property
 from math import prod
 from pathlib import Path
@@ -25,7 +26,9 @@ import gymnasium
 import numpy as np
 
 from envpool.python.api import py_env
+from envpool.python.data import dm_spec_transform, gym_spec_transform
 from envpool.python.glfw_context import preload_windows_gl_dlls
+from envpool.python.protocol import ArraySpec
 
 preload_windows_gl_dlls(strict=True)
 
@@ -62,38 +65,34 @@ def _unpack(spec: Any, sensors: np.ndarray, pixels: np.ndarray) -> dict:
     return obs
 
 
+def _vision_fields(spec: Any) -> Iterator[tuple[str, ArraySpec]]:
+    state = spec.state_array_spec
+    sensors = state["obs:obs.sensors"]
+    for name, shape, part in spec._layout:
+        bounds = (
+            sensors.minimum[part].reshape(shape),
+            sensors.maximum[part].reshape(shape),
+        )
+        yield name, ArraySpec(sensors.dtype, list(shape), bounds, (None, None))
+    yield "vision", state["obs:obs.vision"]
+
+
 def _vision_wrappers(spec: Any, dm: Any, gym: Any) -> None:
     get_spec = spec.observation_spec
     to_dm = dm._to
     to_gym = gym._to
 
     def observation_spec(self: Any) -> Any:
-        state = get_spec(self)
-        sensors = state.obs.sensors
         fields = {
-            name: dm_env.specs.BoundedArray(
-                shape,
-                sensors.dtype,
-                sensors.minimum[part].reshape(shape),
-                sensors.maximum[part].reshape(shape),
-                name=name,
-            )
-            for name, shape, part in self._layout
+            name: dm_spec_transform(name, field, "obs")
+            for name, field in _vision_fields(self)
         }
-        fields["vision"] = state.obs.vision
-        return state._replace(obs=fields)
+        return get_spec(self)._replace(obs=fields)
 
     def observation_space(self: Any) -> gymnasium.spaces.Dict:
         return gymnasium.spaces.Dict([
-            (
-                name,
-                gymnasium.spaces.Box(
-                    np.broadcast_to(field.minimum, field.shape),
-                    np.broadcast_to(field.maximum, field.shape),
-                    dtype=field.dtype,
-                ),
-            )
-            for name, field in self.observation_spec().obs.items()
+            (name, gym_spec_transform(name, field, "obs"))
+            for name, field in _vision_fields(self)
         ])
 
     def unpack_dm(self: Any, *args: Any, **kwargs: Any) -> dm_env.TimeStep:

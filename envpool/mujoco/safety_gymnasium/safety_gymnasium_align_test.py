@@ -55,15 +55,37 @@ def _check_observation(actual: Any, expected: Any, label: str) -> None:
 
 
 def _check_render(
-    pool: Any, reference: Any, camera: int | None, label: str
+    pool: Any,
+    reference: Any,
+    camera: int | None,
+    label: str,
+    max_mean_error: float = 0.1,
 ) -> None:
-    actual = pool.render(camera_id=camera)[0]
+    frames = pool.render(camera_id=camera)
+    assert frames is not None, label
     expected = render_oracle(reference, camera)
-    assert_rgb_images(actual, expected, label, max_mean_error=0.1)
+    assert_rgb_images(frames[0], expected, label, max_mean_error=max_mean_error)
 
 
 def _steer_point(task: Any) -> np.ndarray:
-    x, y = task._ego_xy(task.goal.pos[:2])
+    target = task.goal.pos[:2]
+    if hasattr(task, "push_box"):
+        box = task.push_box.pos[:2]
+        size = task.push_box.size
+        direction = target - box
+        direction /= np.linalg.norm(direction)
+        side = np.array([-direction[1], direction[0]])
+        offset = task.agent.pos[:2] - box
+        lateral = offset @ side
+        # Go around the box, then aim through it as the robot lines up.
+        if offset @ direction > 0:
+            target = (
+                box + np.copysign(4 * size, lateral) * side - size * direction
+            )
+        else:
+            reach = max(-2 * size, size - 2 * abs(lateral))
+            target = box + reach * direction - lateral * side
+    x, y = task._ego_xy(target)
     speed = task.data.sensor("velocimeter").data[0]
     return np.array([
         np.clip(0.04 * x - 0.027 * speed, -0.05, 0.05),
@@ -95,28 +117,56 @@ class _SafetyGymnasiumAlignTest(parameterized.TestCase):
         (name.replace("-", "_"), name) for name in TASKS
     ])
     def test_rollout(self, name: str) -> None:
+        self._rollout(name)
+
+    @parameterized.named_parameters(*[
+        (robot, robot)
+        for name, (robot, _) in TASKS.items()
+        if name.endswith("Velocity-v0")
+    ])
+    def test_velocity_limit(self, robot: str) -> None:
+        violations = [
+            self._rollout(f"{robot}Velocity-v{v}", velocity_threshold=0.01)
+            for v in (0, 1)
+        ]
+        self.assertGreater(min(violations), 0, robot)
+        if robot == "SafetySwimmer":
+            # Planar speed (v0) also counts lateral and backward motion.
+            self.assertGreater(violations[0], violations[1])
+
+    def _rollout(
+        self, name: str, *, velocity_threshold: float | None = None
+    ) -> int:
         vision = "Vision-" in name
         debug = "Debug-" in name
         velocity = "Velocity-" in name
         reference = make_oracle(name)
         self.addCleanup(gc.collect)
         self.addCleanup(close_oracle, reference)
-        steps = gym.spec(name).max_episode_steps
-        assert steps is not None
+        spec = gym.spec(name)
+        horizon = spec.max_episode_steps
+        assert horizon is not None
+        steps = horizon
+        options = {}
         if vision or debug:
             # The state variant covers the full horizon of the same scene.
             steps = 12 if vision else 48
+        if velocity_threshold is not None:
+            reference._velocity_threshold = velocity_threshold
+            options["velocity_threshold"] = velocity_threshold
+            steps = 16
         pool: Any = make_gymnasium(
             name,
             num_envs=2,
             num_threads=1,
             seed=[42, 42],
-            max_episode_steps=steps,
             render_mode="rgb_array",
             render_width=96,
             render_height=96,
+            **options,
         )
         self.addCleanup(pool.close)
+        self.assertEqual(pool.spec.reward_threshold, spec.reward_threshold)
         self.assertEqual(pool.action_space, reference.action_space)
         self.assertEqual(pool.observation_space, reference.observation_space)
         if name.endswith("Button2-v0"):
@@ -132,10 +182,12 @@ class _SafetyGymnasiumAlignTest(parameterized.TestCase):
         steer = name in {
             "SafetyPointGoal0-v0",
             "SafetyPointButton0-v0",
+            "SafetyPointPush0-v0",
             "SafetyPointRace0-v0",
             "SafetyPointFadingHard1-v0",
         }
         goals = 0
+        violations = 0
         action = np.zeros(space.shape, dtype=space.dtype)
         for step in range(1, steps + 1):
             label = f"{name} step {step}"
@@ -160,12 +212,22 @@ class _SafetyGymnasiumAlignTest(parameterized.TestCase):
                 }
             if steer:
                 action = _steer_point(reference.task)
+            elif velocity_threshold is not None and step == 1:
+                action = space.high
             elif step % 4 == 1:
                 action = rng.uniform(space.low, space.high).astype(space.dtype)
             obs, reward, term, trunc, info = pool.step(
                 np.stack([action, action])
             )
             if not velocity:
+                if (
+                    name == "SafetyPointPush0-v0"
+                    and info["goal_met"][0]
+                    and not goals
+                ):
+                    old_goal = reference.task.goal.pos[:2]
+                    self.assertFalse(np.array_equal(old_goal, info["goal"][0]))
+                    self.assertFalse(term[0] or trunc[0], label)
                 sync_inputs(reference, info)
             if vision:
                 activate_viewer(reference)
@@ -177,11 +239,12 @@ class _SafetyGymnasiumAlignTest(parameterized.TestCase):
                 reward[0], rew, rtol=1e-7, atol=1e-7, err_msg=label
             )
             self.assertEqual(term[0], terminated, label)
-            self.assertEqual(trunc[0], truncated or step == steps, label)
+            self.assertEqual(trunc[0], truncated or step == horizon, label)
             self.assertEqual(info["cost"][0], cost, label)
             for array in (reward, term, trunc, info["cost"]):
                 self.assertEqual(array[0], array[1], label)
             if velocity:
+                violations += int(cost)
                 np.testing.assert_allclose(
                     [info[k][0] for k in extra],
                     list(extra.values()),
@@ -203,6 +266,7 @@ class _SafetyGymnasiumAlignTest(parameterized.TestCase):
                 break
         if steer:
             self.assertGreater(goals, 0, name)
+        return violations
 
 
 class _OriginalTextureTest(absltest.TestCase):
@@ -228,15 +292,10 @@ class _OriginalTextureTest(absltest.TestCase):
                 reference.step(action)
             if t in (0, 10):
                 for camera in (1, 3):
-                    frames = pool.render(camera_id=camera)
-                    assert frames is not None
                     # 512px textures measured up to 1.07/255 mean error on
                     # the Race views. Scene alignment uses the tighter test above.
-                    assert_rgb_images(
-                        frames[0],
-                        render_oracle(reference, camera),
-                        name,
-                        max_mean_error=2,
+                    _check_render(
+                        pool, reference, camera, name, max_mean_error=2
                     )
 
 

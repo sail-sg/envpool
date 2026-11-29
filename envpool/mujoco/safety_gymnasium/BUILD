@@ -77,7 +77,9 @@ py_library(
     imports = ["../../.."],
     deps = [
         "//envpool/python:api",
+        "//envpool/python:data",
         "//envpool/python:glfw_context",
+        "//envpool/python:protocol",
         requirement("dm-env"),
         requirement("gymnasium"),
         requirement("numpy"),

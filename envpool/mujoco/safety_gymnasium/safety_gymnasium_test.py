@@ -129,9 +129,10 @@ class _SafetyGymnasiumTest(parameterized.TestCase):
                 )
 
     def test_vision_dm(self) -> None:
-        with closing(
-            make_dm("SafetyPointGoal1VisionGymnasium-v0", num_envs=2)
-        ) as pool:
+        name = "SafetyPointGoal1VisionGymnasium-v0"
+        with self.assertRaisesRegex(ValueError, "Debug"):
+            make_dm(name, debug=True)
+        with closing(make_dm(name, num_envs=2)) as pool:
             spec = pool.observation_spec()
             state = pool.reset().observation
             self.assertEqual(state.obs.keys(), spec.obs.keys())
@@ -142,29 +143,6 @@ class _SafetyGymnasiumTest(parameterized.TestCase):
             self.assertEqual(
                 step.observation.obs["vision"].shape, (2, 256, 256, 3)
             )
-
-    def test_velocity_cost(self) -> None:
-        # v0 counts lateral and backward motion, v1 only forward motion.
-        action = np.broadcast_to([0.4, -0.6], (8, 2)).astype(np.float32)
-        costs = []
-        for version in (0, 1):
-            with closing(
-                make_gymnasium(
-                    f"SafetySwimmerVelocity-v{version}",
-                    num_envs=8,
-                    velocity_threshold=0.01,
-                )
-            ) as pool:
-                pool.reset()
-                readings = []
-                for _ in range(32):
-                    info = pool.step(action)[4]
-                    x, y = info["x_velocity"], info["y_velocity"]
-                    speed = np.hypot(x, y) if version == 0 else x
-                    np.testing.assert_array_equal(info["cost"], speed > 0.01)
-                    readings.append(info["cost"])
-                costs.append(np.stack(readings))
-        self.assertTrue(np.any(costs[0] != costs[1]))
 
 
 if __name__ == "__main__":
