@@ -39,9 +39,6 @@ Simulation::Simulation(Options options)
       scene_(options_.asset_path, options_.labmaze_asset_path),
       layout_(ObservationLayout(options_.task, options_.team_size)),
       players_(task_.task == Task::kSoccer ? options_.team_size * 2 : 1) {
-  if (options_.team_size < 1 || options_.team_size > 11) {
-    throw std::invalid_argument("Soccer team_size must be in [1, 11]");
-  }
   continuous.resize(players_ * StorageSize(layout_, 0));
   discrete.resize(players_ * StorageSize(layout_, 1));
   pixels.resize(players_ * StorageSize(layout_, 2));
@@ -204,18 +201,6 @@ void Simulation::CacheIds() {
   if (task_.task == Task::kSoccer) {
     ball_joint_ = Id(mjOBJ_JOINT, "soccer_ball/");
     ball_geom_ = Id(mjOBJ_GEOM, "soccer_ball/geom");
-    geom_player_.assign(model_->ngeom, -1);
-    for (int geom = 0; geom < model_->ngeom; ++geom) {
-      const char* name = mj_id2name(model_.get(), mjOBJ_GEOM, geom);
-      if (name == nullptr) {
-        continue;
-      }
-      for (int player = 0; player < players_; ++player) {
-        if (std::string(name).find(walkers_[player].prefix) == 0) {
-          geom_player_[geom] = player;
-        }
-      }
-    }
   }
 }
 
@@ -339,7 +324,7 @@ void Simulation::Reset() {
   } else if (task_.task == Task::kSoccer) {
     scene_.Soccer(task_, options_.team_size, options_.enable_field_box,
                   options_.keep_aspect_ratio, options_.disable_walker_contacts,
-                  &random_);
+                  options_.pitch, &random_);
   } else {
     throw std::runtime_error("Unsupported locomotion scene: " + options_.task);
   }

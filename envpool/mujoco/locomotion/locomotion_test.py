@@ -14,7 +14,7 @@
 """Exercise every native task through EnvPool's batched public APIs."""
 
 from collections.abc import Callable
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
 from typing import Any
 
 import numpy as np
@@ -148,6 +148,33 @@ def check_reset_randomization(
             )
 
 
+def soccer_pitch(obs: dict[str, np.ndarray], info: dict) -> np.ndarray:
+    """Measure each match's pitch from its first player's landmarks.
+
+    Return pitch half-length, pitch half-width and goal width in env ID order.
+    Project the egocentric landmarks onto the pitch axes.
+    """
+    # The pinned BoxHead/Ant goal is 32/6 deep whatever the pitch size. Goal
+    # centers sit half a goal depth inside the pitch, and the field ends one
+    # goal depth inside it.
+    depth = 32 / 6
+    _, first = np.unique(info["players"]["env_id"], return_index=True)
+
+    def span(start: str, end: str) -> np.ndarray:
+        return obs[end][first, 0, :2] - obs[start][first, 0, :2]
+
+    along = span("team_goal_mid", "opponent_goal_mid")
+    length = np.linalg.norm(along, axis=1)
+    across = np.column_stack((-along[:, 1], along[:, 0])) / length[:, None]
+    field = span("field_back_right", "field_front_left")
+    goal = span("team_goal_back_right", "team_goal_front_left")
+    return np.column_stack((
+        (length + depth) / 2,
+        np.abs((field * across).sum(axis=1)) / 2 + depth,
+        np.abs((goal * across).sum(axis=1)),
+    ))
+
+
 class LocomotionTest(parameterized.TestCase):
     """Check public batching, rendering, and repeatable complete rollouts."""
 
@@ -170,6 +197,9 @@ class LocomotionTest(parameterized.TestCase):
         left = make_gymnasium(
             f"dm_control/locomotion/{task}", num_threads=1, **kwargs
         )
+        if task.startswith("soccer_"):
+            # Explicit unit scales must match the defaults across resets.
+            kwargs.update(pitch_scale=1.0, goal_scale=1.0)
         right = make_gymnasium(
             f"dm_control/locomotion/{task}", num_threads=2, **kwargs
         )
@@ -267,6 +297,137 @@ class LocomotionTest(parameterized.TestCase):
         _, reward, _, _, _ = env.step(np.zeros((4, 3)))
         self.assertEqual(reward.shape, (4,))
         env.close()
+
+    def test_soccer_pitch_scale(self) -> None:
+        """Scale the sampled pitch, and with it the goal, by pitch_scale."""
+        first = {}
+        for scale in (1.0, 0.35, 1.5):
+            with closing(
+                make_gymnasium(
+                    "DmcSoccerBoxhead-v1",
+                    pitch_scale=scale,
+                    seed=7,
+                    num_envs=8,
+                    num_threads=2,
+                )
+            ) as env:
+                first[scale] = soccer_pitch(*env.reset())
+                # At scale 0.35, seed 7 used to start inside the away goal.
+                _, reward, terminated, _, _ = env.step(np.zeros((32, 3)))
+                np.testing.assert_array_equal(reward, 0)
+                self.assertFalse(np.any(terminated))
+                samples = [soccer_pitch(*env.reset()) for _ in range(3)]
+            sampled = np.concatenate([first[scale], *samples])
+            # RandomizedPitch draws half-sizes from [32, 48] x [24, 36], and
+            # the goal spans 0.33 of the pitch width to either side.
+            self.assertTrue(np.all(sampled[:, 0] >= 32 * scale - 1e-9), scale)
+            self.assertTrue(np.all(sampled[:, 0] <= 48 * scale + 1e-9), scale)
+            self.assertTrue(np.all(sampled[:, 1] >= 24 * scale - 1e-9), scale)
+            self.assertTrue(np.all(sampled[:, 1] <= 36 * scale + 1e-9), scale)
+            self.assertGreater(np.ptp(sampled[:, 0]), 4 * scale)
+            self.assertGreater(np.ptp(sampled[:, 1]), 3 * scale)
+            # Rotating landmarks into a player's frame only rounds them.
+            np.testing.assert_allclose(
+                sampled[:, 2], 2 * 0.33 * sampled[:, 1], rtol=1e-9
+            )
+        # The first pitch of a seed uses the same two uniform draws at every
+        # scale. Later resets may redraw player positions a different number
+        # of times, so only the first is compared across scales.
+        for scale in (0.35, 1.5):
+            np.testing.assert_allclose(
+                first[scale], scale * first[1.0], rtol=1e-9
+            )
+
+    @parameterized.named_parameters(
+        ("default", {}), ("scaled", dict(pitch_scale=0.8, team_size=4))
+    )
+    def test_soccer_top_down(self, options: dict) -> None:
+        """The skybox must leave the pitch visible in the overhead camera."""
+        with closing(
+            make_gymnasium(
+                "DmcSoccerHumanoid-v1",
+                seed=0,
+                render_mode="rgb_array",
+                render_width=96,
+                render_height=96,
+                **options,
+            )
+        ) as env:
+            env.reset()
+            frame = env.render(camera_id=0)  # top_down
+            assert frame is not None
+            red, green, blue = frame[0, 32:64, 32:64].transpose(2, 0, 1)
+            self.assertGreater(np.mean((green > red) & (green > blue)), 0.5)
+
+    def test_soccer_goal_scale(self) -> None:
+        """Change the goal width alone, leaving pitch and players in place."""
+        kwargs = dict(num_envs=8, num_threads=2, seed=3, pitch_scale=0.6)
+        env = make_gymnasium("DmcSoccerBoxhead-v1", **kwargs)
+        base, base_info = env.reset()
+        env.close()
+        env = make_gymnasium("DmcSoccerBoxhead-v1", goal_scale=1.5, **kwargs)
+        wide, wide_info = env.reset()
+        env.close()
+        base_width = soccer_pitch(base, base_info)[:, 2]
+        wide_width = soccer_pitch(wide, wide_info)[:, 2]
+        np.testing.assert_allclose(wide_width, 1.5 * base_width, rtol=1e-9)
+        bi = np.argsort(base_info["players"]["env_id"], kind="stable")
+        wi = np.argsort(wide_info["players"]["env_id"], kind="stable")
+        self.assertEqual(base.keys(), wide.keys())
+        changed = {
+            k for k in base if not np.array_equal(base[k][bi], wide[k][wi])
+        }
+        corners = {
+            "team_goal_back_right",
+            "team_goal_front_left",
+            "opponent_goal_back_left",
+            "opponent_goal_front_right",
+        }
+        self.assertSetEqual(changed, corners)
+
+    @parameterized.named_parameters(
+        ("zero_pitch", dict(pitch_scale=0.0), "positive"),
+        ("negative_pitch", dict(pitch_scale=-1.0), "positive"),
+        ("nan_pitch", dict(pitch_scale=float("nan")), "positive"),
+        ("infinite_pitch", dict(pitch_scale=float("inf")), "positive"),
+        ("zero_goal", dict(goal_scale=0.0), "positive"),
+        ("nan_goal", dict(goal_scale=float("nan")), "positive"),
+        # No playing field is left between the two goal-depth borders.
+        ("no_field", dict(pitch_scale=0.1), "no room for the goal"),
+        # The smallest sampled pitch is too narrow for its own goal.
+        ("narrow_pitch", dict(pitch_scale=0.3), "no room for the goal"),
+        ("wide_goal", dict(goal_scale=3.1), "no room for the goal"),
+        ("tiny_goal", dict(goal_scale=1e-20), "ball to pass"),
+        ("overlapping_posts", dict(goal_scale=0.01), "ball to pass"),
+        ("narrowest_goal", dict(goal_scale=0.05), "ball to pass"),
+        (
+            "humanoid_goal",
+            dict(goal_scale=0.05),
+            "ball to pass",
+            "DmcSoccerHumanoid-v1",
+        ),
+        # Thicker posts on the widest pitch lower the crossbar.
+        ("low_crossbar", dict(pitch_scale=18.0), "ball to pass"),
+        ("flat_camera", dict(pitch_scale=1e20), "field of view"),
+        ("overflow", dict(pitch_scale=1e308), "field of view"),
+        (
+            "crowded_kickoff",
+            dict(pitch_scale=0.35, team_size=3),
+            "too little room to place the players",
+        ),
+        # Twenty-two players would not fit without overlap on reset.
+        (
+            "crowded",
+            dict(pitch_scale=0.5, team_size=11),
+            "too little room to place the players",
+        ),
+    )
+    def test_soccer_pitch_validation(
+        self, options: dict, error: str, task: str = "DmcSoccerBoxhead-v1"
+    ) -> None:
+        """Reject impossible pitches while creating the pool."""
+        with self.assertRaisesRegex(ValueError, error):
+            make_gymnasium(task, **options)
 
 
 if __name__ == "__main__":

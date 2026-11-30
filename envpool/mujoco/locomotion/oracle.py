@@ -34,8 +34,24 @@ _ORACLE_ASSETS = (
 )
 
 
+def _scaled_pitch(pitch_scale: float, goal_scale: float) -> Any:
+    """Scale the official pitch bounds and its fixed or relative goal width."""
+
+    class ScaledPitch(soccer.RandomizedPitch):
+        def __init__(self, **kwargs: Any) -> None:
+            for bound in ("min_size", "max_size"):
+                kwargs[bound] = tuple(pitch_scale * np.asarray(kwargs[bound]))
+            super().__init__(**kwargs)
+
+        def _get_goal_size(self) -> tuple[float, float, float]:
+            depth, width, height = super()._get_goal_size()
+            return depth, goal_scale * width, height
+
+    return ScaledPitch
+
+
 def make_oracle(task: str, seed: int = 0, **kwargs: Any) -> Any:
-    """Construct the pinned official factory with only its assets redirected."""
+    """Construct the pinned factory with local assets and any pitch overrides."""
     # Upstream's maze/two-touch factories additionally use NumPy's module RNG.
     # EnvPool isolates that stream per environment, with the same seed.
     np.random.seed(seed)
@@ -52,14 +68,26 @@ def make_oracle(task: str, seed: int = 0, **kwargs: Any) -> Any:
         mock.patch.object(arena, "_ARENA_XML_PATH", arena_xml),
     ):
         if task.startswith("soccer_"):
-            return soccer.load(
-                team_size=kwargs.pop("team_size", 2),
-                walker_type=soccer.WalkerType[
-                    task.removeprefix("soccer_").upper()
-                ],
-                random_state=seed,
-                **kwargs,
+            # soccer.load has no pitch_scale or goal_scale; the default path
+            # leaves the official factory untouched.
+            scales = (
+                kwargs.pop("pitch_scale", 1.0),
+                kwargs.pop("goal_scale", 1.0),
             )
+            pitch = (
+                soccer.RandomizedPitch
+                if scales == (1.0, 1.0)
+                else _scaled_pitch(*scales)
+            )
+            with mock.patch.object(soccer, "RandomizedPitch", pitch):
+                return soccer.load(
+                    team_size=kwargs.pop("team_size", 2),
+                    walker_type=soccer.WalkerType[
+                        task.removeprefix("soccer_").upper()
+                    ],
+                    random_state=seed,
+                    **kwargs,
+                )
         module = next(
             module for module in EXAMPLE_MODULES if hasattr(module, task)
         )
@@ -369,6 +397,9 @@ def reset_from_native(official: Any, env: Any) -> dict:
                 )
             stack.enter_context(mock.patch.object(arena, "_min_size", size))
             stack.enter_context(mock.patch.object(arena, "_max_size", size))
+            stack.enter_context(
+                _soccer_spawn(official, state, env.config["pitch_scale"])
+            )
         elif task == "cmu_humanoid_tracking":
             clip = state["reference_clip"]
             start = (
@@ -446,33 +477,75 @@ def reset_from_native(official: Any, env: Any) -> dict:
             atol=1e-12,
             err_msg=f"{task}: {name}",
         )
-    sync_physics(official, state)
-    if task.startswith("soccer_"):
-        for camera in official.task._tracking_cameras:
-            camera.initialize_episode(
-                official.task._tracked_entity_positions(official.physics)
-            )
+    if not task.startswith("soccer_"):
+        sync_physics(official, state)
     return state
 
 
-def _soccer_spawn(official: Any, state: dict) -> None:
-    """Check actual spawn poses while keeping goal and tracker state separate."""
-    sync_physics(official, state)
-    task = official.task
-    extent = np.asarray(task.arena.size) * task._initializer._spawn_ratio
-    for entity in [task.ball, *(player.walker for player in task.players)]:
-        position, quaternion = entity.get_pose(official.physics)
-        _bounds(position[:2], -extent, extent)
+def _soccer_drop(physics: Any) -> np.ndarray:
+    """Check clearance and measure the bottom of the sphere in the oracle."""
+    ball = physics.model.ptr.geom("soccer_ball/geom")
+    for contact in physics.data.contact:
+        if ball.id in contact.geom:
+            assert contact.dist >= 0, (contact.geom, contact.dist)
+    position = physics.data.geom_xpos[ball.id].copy()
+    position[2] -= ball.size[0]
+    return position
+
+
+def _soccer_spawn(official: Any, state: dict, pitch_scale: float) -> Any:
+    """Sync a checked kickoff before detectors and cameras see the ball."""
+    initializer = official.task._initializer
+
+    def spawn(task: Any, physics: Any, random_state: Any) -> None:
+        initializer(task, physics, random_state)
+        model = physics.model.ptr
+        # Both free roots and BoxHead's slide joints start with x and y.
+        roots = model.body_jntadr[
+            (model.body_parentid == 0) & (model.body_jntnum > 0)
+        ]
+        assert len(roots) == 1 + len(task.players)
+        xy = state["qpos"][model.jnt_qposadr[roots, None] + [0, 1]]
+        assert np.all(np.abs(xy) < task.arena.field.upper[:2])
+        ball = physics.data.ptr.joint("soccer_ball/")
+        orientation = ball.qpos[3:].copy()
+        sync_physics(official, state)
         np.testing.assert_allclose(
-            np.linalg.norm(quaternion), 1, rtol=0, atol=1e-12
+            ball.qpos[3:], orientation, rtol=0, atol=1e-12
         )
-    position, _ = task.ball.get_pose(official.physics)
-    np.testing.assert_allclose(position[2], task._initializer._init_ball_z)
-    for contact in official.physics.data.contact:
-        assert not any(
-            task._initializer._has_relevant_contact(contact, ids)
-            for ids in task._initializer._walker_geom_ids
-        )
+        np.testing.assert_array_equal(ball.qvel, 0)
+        for player in task.players:
+            _, quaternion = player.walker.get_pose(physics)
+            np.testing.assert_allclose(
+                np.linalg.norm(quaternion), 1, rtol=0, atol=1e-12
+            )
+        position = ball.qpos[:3]
+        if pitch_scale < 1:
+            position = _soccer_drop(physics)
+            xy[roots == ball.id] = position[:2]
+            radius = model.geom("soccer_ball/geom").size[0]
+            assert np.all(
+                np.abs(position[:2]) + radius <= task.arena.field.upper
+            )
+        extent = np.asarray(task.arena.size) * initializer._spawn_ratio
+        _bounds(xy, -extent, extent)
+        np.testing.assert_allclose(position[2], initializer._init_ball_z)
+        # Players can touch the ground but must clear the goals and walls.
+        ground = model.geom("ground").id
+        clearance = model.body_weldid[model.geom_bodyid] == 0
+        for contact in physics.data.contact:
+            if ground not in contact.geom and clearance[contact.geom].any():
+                assert contact.dist >= 0, (
+                    model.geom(contact.geom1).name,
+                    model.geom(contact.geom2).name,
+                    contact.dist,
+                )
+            assert not any(
+                initializer._has_relevant_contact(contact, ids)
+                for ids in initializer._walker_geom_ids
+            )
+
+    return mock.patch.object(official.task, "_initializer", spawn)
 
 
 def step_from_native(
@@ -512,35 +585,34 @@ def step_from_native(
                 mock.patch.object(official.task, "_randomize_targets", targets)
             )
         elif task.startswith("soccer_"):
+            pitch_scale = env.config["pitch_scale"]
             original_throw = official.task._throw_in
-            original_spawn = official.task._initializer
 
             def throw_in(physics: Any, random_state: Any, ball: Any) -> None:
-                before = physics.bind(ball.geom).xpos.copy()
+                before = physics.bind(ball.geom).xpos[:2].copy()
                 position = np.asarray(state["throw_in_position"])
                 assert position.shape == (3,)
-                _bounds(
-                    position[:2],
-                    np.minimum(before[:2] * 0.7, before[:2] * 0.9),
-                    np.maximum(before[:2] * 0.7, before[:2] * 0.9),
-                )
-                np.testing.assert_allclose(position[2], 0.5)
                 original_throw(physics, random_state, ball)
                 ball.set_pose(physics, position)
+                if pitch_scale < 1:
+                    physics.forward()
+                    position = _soccer_drop(physics)
+                    assert position[2] >= 0.5 - 1e-12
+                    field = official.task.arena.field
+                    before = np.clip(before, field.lower, field.upper)
+                else:
+                    np.testing.assert_allclose(position[2], 0.5)
+                _bounds(
+                    position[:2],
+                    np.minimum(before * 0.7, before * 0.9),
+                    np.maximum(before * 0.7, before * 0.9),
+                )
                 throw_ins.append(position)
-
-            def spawn(task: Any, physics: Any, random_state: Any) -> None:
-                original_spawn(task, physics, random_state)
-                # Validate with the real initializer, not its temporary wrapper.
-                with mock.patch.object(task, "_initializer", original_spawn):
-                    _soccer_spawn(official, state)
 
             stack.enter_context(
                 mock.patch.object(official.task, "_throw_in", throw_in)
             )
-            stack.enter_context(
-                mock.patch.object(official.task, "_initializer", spawn)
-            )
+            stack.enter_context(_soccer_spawn(official, state, pitch_scale))
         activate_oracle_context(official)
         expected = official.step(
             action if task.startswith("soccer_") else action[0]

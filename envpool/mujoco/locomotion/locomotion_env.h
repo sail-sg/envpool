@@ -35,7 +35,8 @@ struct LocomotionEnvFns {
         "task_name"_.Bind(std::string("cmu_humanoid_run_walls")),
         "team_size"_.Bind(2), "time_limit"_.Bind(-1.0),
         "disable_walker_contacts"_.Bind(false), "enable_field_box"_.Bind(false),
-        "keep_aspect_ratio"_.Bind(false), "terminate_on_goal"_.Bind(true));
+        "keep_aspect_ratio"_.Bind(false), "terminate_on_goal"_.Bind(true),
+        "pitch_scale"_.Bind(1.0), "goal_scale"_.Bind(1.0));
   }
 
   template <typename Config>
@@ -68,15 +69,20 @@ class LocomotionEnvSpec : public EnvSpec<LocomotionEnvFns> {
 
  public:
   explicit LocomotionEnvSpec(const ConfigValues& values)
-      : Base(Normalize(values)) {}
+      : Base(Normalize(values)),
+        kPitch(MakeSoccerPitch(GetTaskConfig(config["task_name"_]),
+                               config["team_size"_], config["pitch_scale"_],
+                               config["goal_scale"_])) {}
   LocomotionEnvSpec() : LocomotionEnvSpec(kDefaultConfig.AllValues()) {}
+
+  const SoccerPitch kPitch;
 
  private:
   static ConfigValues Normalize(const ConfigValues& values) {
     Config config(values);
     const auto task = GetTaskConfig(config["task_name"_]);
     const int team = config["team_size"_];
-    if (team < 1 || team > 11) {
+    if (team < 1 || team > kMaxTeamSize) {
       throw std::invalid_argument("team_size must be between 1 and 11");
     }
     config["max_num_players"_] = task.task == Task::kSoccer ? 2 * team : 1;
@@ -155,7 +161,8 @@ class LocomotionEnv : public Env<LocomotionEnvSpec>, public RenderableEnv {
             config["disable_walker_contacts"_],
             config["enable_field_box"_],
             config["keep_aspect_ratio"_],
-            config["terminate_on_goal"_]};
+            config["terminate_on_goal"_],
+            spec.kPitch};
   }
 
   void WriteState() {

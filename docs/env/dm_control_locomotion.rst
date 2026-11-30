@@ -175,6 +175,40 @@ The ``disable_walker_contacts``, ``enable_field_box``, ``keep_aspect_ratio``, an
 inside the same episode. Out-of-bounds balls are returned to play on the next
 control step unless the field box is enabled.
 
+``pitch_scale`` and ``goal_scale`` are EnvPool additions to those options. Both
+default to ``1.0``, which preserves the upstream pitch and goal dimensions.
+``pitch_scale`` multiplies the bounds from which each reset samples the pitch
+length and width, so ``pitch_scale=0.6`` gives a smaller pitch of the same
+shape for faster experiments or a size curriculum. Goal depth and height keep
+their size. The BoxHead and Ant goal width is a fixed share of the pitch width
+and scales with it. The humanoid goal starts at a fixed width. ``goal_scale``
+then multiplies the width for all three walker types.
+
+.. code-block:: python
+
+   small = envpool.make_gymnasium(
+       "DmcSoccerBoxhead-v1", num_envs=8, pitch_scale=0.6, goal_scale=1.5
+   )
+
+On small pitches, the kickoff region narrows to keep the ball and players
+inside the field. The ``top_down`` camera moves closer and adjusts its field
+of view so the pitch stays visible.
+
+At reset and after a goal, EnvPool resamples the kickoff if the ball or a
+player overlaps a goal frame or wall. With ``pitch_scale < 1``, it also
+rejects kickoffs where the ball overlaps a player. On these smaller pitches,
+the bottom of the ball starts 0.5 m above the ground regardless of its
+rotation. Throw-ins move the ball's center in from the nearest point on the
+field. If a player or goal frame occupies the drop point, EnvPool releases
+the ball above the obstacle.
+
+EnvPool validates the entire size range when creating the pool. Both scales
+must be finite and positive. Every pitch must fit the goal, leave room for
+the ball between the posts and under the crossbar, and have a valid camera
+field of view. The number of player pairs per unit of kickoff area must stay
+within the limit set by the smallest default pitch with eleven players per
+team. Invalid settings raise ``ValueError``.
+
 Reproducibility and assets
 --------------------------
 
