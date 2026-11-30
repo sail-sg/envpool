@@ -124,6 +124,8 @@ class Simulation {
   void GenerateBowl();
   void RandomizeTouchTarget();
   void TouchReward();
+  double* PlaceSoccerBall(const std::array<double, 2>& xy);
+  int SoccerBallObstacle() const;
   void InitializeSoccer();
   void BeforeSoccerStep();
   void SoccerDetections();

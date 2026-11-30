@@ -146,10 +146,24 @@ class LocomotionAlignTest(parameterized.TestCase):
             native, oracle, rtol=1e-10, atol=1e-10, err_msg=context
         )
 
-    def assert_observations(
-        self, native: dict, oracle: dict, task: str, context: str
-    ) -> None:
-        """Compare derived values numerically and discrete observations exactly."""
+    def checked_step(
+        self, official: Any, env: Any, action: np.ndarray, context: str
+    ) -> tuple[Any, Any, dict]:
+        """Compare the transition before the next step synchronizes state."""
+        timestep, expected, state = step_from_native(official, env, action)
+        np.testing.assert_array_equal(
+            timestep.discount,
+            np.broadcast_to(expected.discount, (len(action),)),
+        )
+        self.assertEqual(bool(timestep.last()[0]), expected.last(), context)
+        for key in ("qpos", "qvel", "act"):
+            self.assert_numerical(
+                state[key],
+                getattr(official.physics.data, key),
+                f"{context}, {key}",
+            )
+        native = timestep.observation.obs
+        oracle = oracle_observations(expected.observation)
         self.assertEqual(native.keys(), oracle.keys())
         for key in native:
             a, b = native[key], oracle[key]
@@ -161,6 +175,7 @@ class LocomotionAlignTest(parameterized.TestCase):
                 self.assert_numerical(a, b, f"{context}, {key}")
             else:
                 np.testing.assert_array_equal(a, b, err_msg=f"{context}, {key}")
+        return timestep, expected, state
 
     @parameterized.named_parameters(
         (f"{task}_{pattern}", task, pattern)
@@ -273,36 +288,16 @@ class LocomotionAlignTest(parameterized.TestCase):
                     * 0.37
                     + step * 0.21
                 )
-            # EnvPool render() can temporarily use the calling thread's GL
-            # context. Invalidate DMC's cached binding before its next render.
-            timestep, oracle_ts, state = step_from_native(official, env, action)
+            timestep, oracle_ts, _ = self.checked_step(
+                official, env, action, f"{task}, {pattern}, step {step}"
+            )
             self.assertEqual(timestep.reward.dtype, env.reward_spec().dtype)
             self.assertEqual(timestep.discount.dtype, env.discount_spec().dtype)
-            self.assert_observations(
-                timestep.observation.obs,
-                oracle_observations(oracle_ts.observation),
-                task,
-                f"{task}, {pattern}, step {step}",
-            )
             self.assert_numerical(
                 timestep.reward,
                 oracle_ts.reward,
                 f"{task}, reward step {step}",
             )
-            np.testing.assert_array_equal(
-                timestep.discount,
-                np.broadcast_to(oracle_ts.discount, (player_count,)),
-            )
-            self.assertEqual(bool(timestep.last()[0]), oracle_ts.last())
-            state = env._snapshot()
-            for key in ("qpos", "qvel", "act"):
-                np.testing.assert_allclose(
-                    state[key],
-                    getattr(official.physics.data, key),
-                    rtol=1e-10,
-                    atol=1e-10,
-                    err_msg=f"{task}, physics {key}, step {step}",
-                )
             if step in (0, 3, 31, 127) or oracle_ts.last():
                 frame = env.render(camera_id=camera)[0]
                 activate_oracle_context(official)
@@ -469,29 +464,11 @@ class LocomotionAlignTest(parameterized.TestCase):
         rewards = []
         for step in range(12):
             action = np.full((1, *env.action_spec().shape), 0.05 * np.sin(step))
-            timestep, oracle_ts, snapshot = step_from_native(
-                official, env, action
-            )
-            self.assert_observations(
-                timestep.observation.obs,
-                oracle_observations(oracle_ts.observation),
-                task,
-                f"{task}, {scenario}, step {step}",
+            timestep, oracle_ts, _ = self.checked_step(
+                official, env, action, f"{task}, {scenario}, step {step}"
             )
             np.testing.assert_array_equal(timestep.reward, [oracle_ts.reward])
-            np.testing.assert_array_equal(
-                timestep.discount, [oracle_ts.discount]
-            )
-            self.assertEqual(bool(timestep.last()[0]), oracle_ts.last())
             rewards.append(float(timestep.reward[0]))
-            snapshot = env._snapshot()
-            for key in ("qpos", "qvel", "act"):
-                np.testing.assert_allclose(
-                    snapshot[key],
-                    getattr(official.physics.data, key),
-                    rtol=1e-10,
-                    atol=1e-10,
-                )
             frame = env.render()[0]
             activate_oracle_context(official)
             np.testing.assert_array_equal(
@@ -555,33 +532,14 @@ class LocomotionAlignTest(parameterized.TestCase):
                 action[0, 8:] = 1
             elif step >= 4 and (retouch_step is None or step < retouch_step):
                 action[0, 8:] = -1
-            timestep, oracle_ts, snapshot = step_from_native(
-                official, env, action
-            )
-            self.assert_observations(
-                timestep.observation.obs,
-                oracle_observations(oracle_ts.observation),
-                task,
-                f"two_touch, outcome {outcome}, step {step}",
+            timestep, oracle_ts, _ = self.checked_step(
+                official, env, action, f"{task}, outcome {outcome}, step {step}"
             )
             self.assert_numerical(
                 timestep.reward,
                 oracle_ts.reward,
                 f"two_touch, outcome {outcome}, reward step {step}",
             )
-            np.testing.assert_array_equal(
-                timestep.discount, [oracle_ts.discount]
-            )
-            self.assertEqual(bool(timestep.last()[0]), oracle_ts.last())
-            snapshot = env._snapshot()
-            for key in ("qpos", "qvel", "act"):
-                np.testing.assert_allclose(
-                    snapshot[key],
-                    getattr(official.physics.data, key),
-                    rtol=1e-10,
-                    atol=1e-10,
-                    err_msg=f"two_touch, {key}, step {step}",
-                )
             touch = int(timestep.observation.obs["task_logic"].item())
             if not events or events[-1] != touch:
                 events.append(touch)
@@ -612,32 +570,55 @@ class LocomotionAlignTest(parameterized.TestCase):
             "offcourt",
             dict(seed=1592, pitch_scale=0.26, goal_scale=0.3),
         ),
+        (
+            "boxhead_offcourt_occupied",
+            "boxhead",
+            "occupied",
+            dict(pitch_scale=0.26, goal_scale=0.3),
+            1.3,
+        ),
+        (
+            "boxhead_multiturn_unboxed",
+            "boxhead",
+            "multiturn",
+            dict(pitch_scale=0.35, goal_scale=0.2),
+            1.3,
+        ),
         *(
             (f"{walker}_{scenario}{suffix}", walker, scenario, options)
             for walker in ("boxhead", "ant", "humanoid")
-            for scenarios, scales in (
-                (("goal", "multiturn"), dict(pitch_scale=0.35, goal_scale=0.2)),
+            for scenario, scaled in (
+                ("goal", dict(pitch_scale=0.35, goal_scale=0.2)),
+                # At seed 163 the rotated ball used to overlap the end wall.
                 (
-                    ("offcourt", "field_box"),
-                    dict(pitch_scale=0.6, goal_scale=1.2),
+                    "multiturn",
+                    dict(
+                        pitch_scale=0.35,
+                        goal_scale=0.2,
+                        seed=163,
+                        enable_field_box=True,
+                    ),
                 ),
+                ("offcourt", dict(pitch_scale=0.6, goal_scale=1.2)),
+                ("field_box", dict(pitch_scale=0.6, goal_scale=1.2)),
             )
-            for scenario in scenarios
-            for suffix, options in (("", {}), ("_scaled", scales))
+            for suffix, options in (("", {}), ("_scaled", scaled))
         ),
     )
     def test_soccer_transitions(
-        self, walker: str, scenario: str, options: dict
+        self,
+        walker: str,
+        scenario: str,
+        options: dict,
+        distance: float | None = None,
     ) -> None:
         """Exercise goals, respawns, and throw-ins after one reset fixture."""
         task = f"soccer_{walker}"
-        # At seed 163 the rotated ball used to respawn inside the end wall.
-        boxed_respawn = scenario == "multiturn" and bool(options)
         kwargs = {
-            "seed": 163 if boxed_respawn else 0,
+            "seed": 0,
             "team_size": 1,
             "terminate_on_goal": scenario != "multiturn",
-            "enable_field_box": scenario == "field_box" or boxed_respawn,
+            "enable_field_box": scenario == "field_box",
             "disable_walker_contacts": True,
             "keep_aspect_ratio": True,
             **options,
@@ -645,65 +626,58 @@ class LocomotionAlignTest(parameterized.TestCase):
         official = make_oracle(task, **kwargs)
         env: Any = make_dm(f"dm_control/locomotion/{task}", **kwargs)
         env.reset()
-        state = reset_from_native(official, env)
+        reset_from_native(official, env)
         model = official.physics.model.ptr
+        data = official.physics.data.ptr
         ball = model.geom("soccer_ball/geom")
-        diameter = 2 * ball.size[0]
+        joint = data.joint("soccer_ball/")
+        if distance is None:
+            distance = 2 * ball.size[0]
         sideline = official.task.arena.field.upper[1]
-        joint = model.joint("soccer_ball/").id
-        address = model.jnt_qposadr[joint]
-        qpos = state["qpos"]
-        qvel = state["qvel"]
-        velocity = model.jnt_dofadr[joint]
-        qvel[velocity : velocity + 6] = 0
-        # Roll from one ball diameter inside the goal line or sideline.
+        # The longer rolls turn the joint origin above the ball's center.
         if scenario in {"goal", "multiturn"}:
             goal_line = official.task.arena.home_goal.upper[0]
-            qpos[address : address + 3] = [goal_line + diameter, 0, 0]
-            qvel[velocity] = -4
+            joint.qpos[:3] = [goal_line + distance, 0, 0]
+            joint.qvel[0] = -4
         else:
-            qpos[address : address + 3] = [0, sideline - diameter, 0]
-            qvel[velocity + 1] = 4
-        env._set_reset_state(0, qpos, qvel)
+            joint.qpos[:3] = [0, sideline - distance, 0]
+            joint.qvel[1] = 4
+            if scenario == "occupied":
+                # The roll clears the defender, whose head covers the whole
+                # 70-90% throw-in region at the usual drop height.
+                joint.qpos[0] = -4
+                data.joint("away0/root_x/").qpos[0] = 0.8 * joint.qpos[0]
+                data.joint("away0/root_y/").qpos[0] = 0.8 * sideline
+                data.joint("away0/steer").qpos[0] = np.pi / 2
+        env._set_reset_state(0, data.qpos, data.qvel)
         action = np.zeros((2, *env.action_spec().shape))
         saw_goal = False
         ball_y = []
         throws = []
         for step in range(20):
-            timestep, oracle_ts, snapshot = step_from_native(
-                official, env, action
-            )
-            self.assert_observations(
-                timestep.observation.obs,
-                oracle_observations(oracle_ts.observation),
-                task,
-                f"{task}, {scenario}, step {step}",
+            timestep, oracle_ts, snapshot = self.checked_step(
+                official, env, action, f"{task}, {scenario}, step {step}"
             )
             np.testing.assert_array_equal(timestep.reward, oracle_ts.reward)
-            np.testing.assert_array_equal(
-                timestep.discount, np.full(2, oracle_ts.discount)
-            )
-            self.assertEqual(bool(timestep.last()[0]), oracle_ts.last())
-            ball_y.append(official.physics.data.geom_xpos[ball.id, 1])
+            ball_y.append(data.geom_xpos[ball.id, 1])
             if snapshot["throw_in_position"]:
                 throws.append(step)
+                bottom = data.geom_xpos[ball.id, 2] - ball.size[0]
+                if scenario == "occupied":
+                    head = model.geom("away0/head")
+                    top = data.geom_xpos[head.id, 2] + head.size[2]
+                    self.assertGreater(bottom, top)
+                elif scenario == "offcourt" and env.config["pitch_scale"] < 1:
+                    self.assertLess(bottom, 0.5)  # Free fall.
             saw_goal |= bool(np.any(timestep.reward))
             if step == 0:
                 self.assertFalse(saw_goal)
-            for key in ("qpos", "qvel", "act"):
-                np.testing.assert_allclose(
-                    snapshot[key],
-                    getattr(official.physics.data, key),
-                    rtol=1e-10,
-                    atol=1e-10,
-                    err_msg=f"{scenario}, {key}, step {step}",
-                )
             if oracle_ts.last():
                 self.assertEqual(scenario, "goal")
                 break
         self.assertEqual(saw_goal, scenario in {"goal", "multiturn"})
         outside = np.flatnonzero(np.abs(ball_y) >= sideline)
-        if scenario == "offcourt":
+        if scenario in {"offcourt", "occupied"}:
             self.assertLen(outside, 1)
             self.assertEqual(throws, [outside[0] + 1])
         elif scenario == "field_box":
@@ -712,7 +686,7 @@ class LocomotionAlignTest(parameterized.TestCase):
             self.assertLess(ball_y[-1], max(ball_y))
         # Native fixtures remain immutable after reset; only oracle inputs sync.
         with self.assertRaisesRegex(RuntimeError, "only change reset state"):
-            env._set_reset_state(0, qpos, qvel)
+            env._set_reset_state(0, data.qpos, data.qvel)
         official.close()
         env.close()
 

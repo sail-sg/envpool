@@ -482,6 +482,17 @@ def reset_from_native(official: Any, env: Any) -> dict:
     return state
 
 
+def _soccer_drop(physics: Any) -> np.ndarray:
+    """Check clearance and measure the bottom of the sphere in the oracle."""
+    ball = physics.model.ptr.geom("soccer_ball/geom")
+    for contact in physics.data.contact:
+        if ball.id in contact.geom:
+            assert contact.dist >= 0, (contact.geom, contact.dist)
+    position = physics.data.geom_xpos[ball.id].copy()
+    position[2] -= ball.size[0]
+    return position
+
+
 def _soccer_spawn(official: Any, state: dict, pitch_scale: float) -> Any:
     """Sync a checked kickoff before detectors and cameras see the ball."""
     initializer = official.task._initializer
@@ -496,21 +507,32 @@ def _soccer_spawn(official: Any, state: dict, pitch_scale: float) -> Any:
         assert len(roots) == 1 + len(task.players)
         xy = state["qpos"][model.jnt_qposadr[roots, None] + [0, 1]]
         assert np.all(np.abs(xy) < task.arena.field.upper[:2])
-        extent = np.asarray(task.arena.size) * initializer._spawn_ratio
-        _bounds(xy, -extent, extent)
+        ball = physics.data.ptr.joint("soccer_ball/")
+        orientation = ball.qpos[3:].copy()
         sync_physics(official, state)
-        for entity in [task.ball, *(player.walker for player in task.players)]:
-            _, quaternion = entity.get_pose(physics)
+        np.testing.assert_allclose(
+            ball.qpos[3:], orientation, rtol=0, atol=1e-12
+        )
+        np.testing.assert_array_equal(ball.qvel, 0)
+        for player in task.players:
+            _, quaternion = player.walker.get_pose(physics)
             np.testing.assert_allclose(
                 np.linalg.norm(quaternion), 1, rtol=0, atol=1e-12
             )
-        position, _ = task.ball.get_pose(physics)
+        position = ball.qpos[:3]
+        if pitch_scale < 1:
+            position = _soccer_drop(physics)
+            xy[roots == ball.id] = position[:2]
+            radius = model.geom("soccer_ball/geom").size[0]
+            assert np.all(
+                np.abs(position[:2]) + radius <= task.arena.field.upper
+            )
+        extent = np.asarray(task.arena.size) * initializer._spawn_ratio
+        _bounds(xy, -extent, extent)
         np.testing.assert_allclose(position[2], initializer._init_ball_z)
-        # Check the official arena's recomputed contacts with fixed geometry
-        # and, on reduced pitches, between the ball and players.
+        # Players can touch the ground but must clear the goals and walls.
         ground = model.geom("ground").id
         clearance = model.body_weldid[model.geom_bodyid] == 0
-        clearance[model.geom("soccer_ball/geom").id] = pitch_scale < 1
         for contact in physics.data.contact:
             if ground not in contact.geom and clearance[contact.geom].any():
                 assert contact.dist >= 0, (
@@ -570,20 +592,21 @@ def step_from_native(
                 before = physics.bind(ball.geom).xpos[:2].copy()
                 position = np.asarray(state["throw_in_position"])
                 assert position.shape == (3,)
-                xy = position[:2]
+                original_throw(physics, random_state, ball)
+                ball.set_pose(physics, position)
                 if pitch_scale < 1:
-                    # Use the oracle's rotation to recover the new ball center.
-                    xy = xy + (before - ball.get_pose(physics)[0][:2])
+                    physics.forward()
+                    position = _soccer_drop(physics)
+                    assert position[2] >= 0.5 - 1e-12
                     field = official.task.arena.field
                     before = np.clip(before, field.lower, field.upper)
+                else:
+                    np.testing.assert_allclose(position[2], 0.5)
                 _bounds(
-                    xy,
+                    position[:2],
                     np.minimum(before * 0.7, before * 0.9),
                     np.maximum(before * 0.7, before * 0.9),
                 )
-                np.testing.assert_allclose(position[2], 0.5)
-                original_throw(physics, random_state, ball)
-                ball.set_pose(physics, position)
                 throw_ins.append(position)
 
             stack.enter_context(

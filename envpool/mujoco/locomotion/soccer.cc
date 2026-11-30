@@ -27,6 +27,36 @@
 
 namespace mujoco_locomotion {
 
+double* Simulation::PlaceSoccerBall(const std::array<double, 2>& xy) {
+  double* ball = data_->qpos + model_->jnt_qposadr[ball_joint_];
+  ball[0] = xy[0];
+  ball[1] = xy[1];
+  ball[2] = .5;
+  if (options_.pitch.scale < 1) {
+    // The joint is at the bottom of an upright ball. Retain its rotation
+    // while placing the sphere where an upright ball would land.
+    const double* upright = model_->geom_pos + 3 * ball_geom_;
+    std::array<double, 3> offset;
+    mju_rotVecQuat(offset.data(), upright, ball + 3);
+    for (int i = 0; i < 3; ++i) {
+      ball[i] += upright[i] - offset[i];
+    }
+  }
+  mju_zero(data_->qvel + model_->jnt_dofadr[ball_joint_], 6);
+  return ball;
+}
+
+int Simulation::SoccerBallObstacle() const {
+  for (int i = 0; i < data_->ncon; ++i) {
+    const auto& contact = data_->contact[i];
+    const auto [a, b] = contact.geom;
+    if (contact.dist < 0 && (a == ball_geom_ || b == ball_geom_)) {
+      return a == ball_geom_ ? b : a;
+    }
+  }
+  return -1;
+}
+
 void Simulation::InitializeSoccer() {
   const auto [sx, sy] = scene_.kickoff_size;
   const auto blocks_kickoff = [this](const mjContact& contact) {
@@ -39,19 +69,11 @@ void Simulation::InitializeSoccer() {
       return contact.dist < 0 && a != ground_geoms_.front() &&
              b != ground_geoms_.front();
     }
-    if (a == ball_geom_ || b == ball_geom_) {
-      // The pinned initializer stores a Binding for the ball and allows
-      // player contacts. On reduced pitches, avoid launching an idle ball.
-      return options_.pitch.scale < 1 && contact.dist < 0;
-    }
-    return tree_a != tree_b;  // Each player has one kinematic tree.
+    // The pinned initializer rejects contacts between different players.
+    return tree_a != tree_b && a != ball_geom_ && b != ball_geom_;
   };
   for (int attempt = 0; attempt <= 100; ++attempt) {
-    double* ball = data_->qpos + model_->jnt_qposadr[ball_joint_];
-    ball[0] = random_.Uniform(-sx, sx);
-    ball[1] = random_.Uniform(-sy, sy);
-    ball[2] = .5;
-    mju_zero(data_->qvel + model_->jnt_dofadr[ball_joint_], 6);
+    PlaceSoccerBall({random_.Uniform(-sx, sx), random_.Uniform(-sy, sy)});
     for (int player = 0; player < players_; ++player) {
       const auto& walker = walkers_[player];
       ResetWalker(player);
@@ -83,6 +105,9 @@ void Simulation::InitializeSoccer() {
       }
     }
     mj_forward(model_.get(), data_.get());
+    if (options_.pitch.scale < 1 && SoccerBallObstacle() >= 0) {
+      continue;
+    }
     if (std::none_of(data_->contact, data_->contact + data_->ncon,
                      blocks_kickoff)) {
       return;
@@ -93,25 +118,35 @@ void Simulation::InitializeSoccer() {
 
 void Simulation::BeforeSoccerStep() {
   if (off_court_) {
-    double* qpos = data_->qpos + model_->jnt_qposadr[ball_joint_];
+    const bool reduced = options_.pitch.scale < 1;
     const double* center = data_->geom_xpos + 3 * ball_geom_;
     const double* upper = model_->site_pos + 3 * Id(mjOBJ_SITE, "field/upper");
+    std::array<double, 2> xy;
     for (int axis = 0; axis < 2; ++axis) {
-      const double shrink = random_.Uniform(.7, .9);
-      if (options_.pitch.scale < 1) {
-        // A rolled ball's center can be offset from its joint by more than
-        // the throw-in margin. Move the center in from the field boundary.
-        const double edge = std::clamp(center[axis], -upper[axis], upper[axis]);
-        qpos[axis] += edge * shrink - center[axis];
-      } else {
-        qpos[axis] = center[axis] * shrink;
+      const double start =
+          reduced ? std::clamp(center[axis], -upper[axis], upper[axis])
+                  : center[axis];
+      xy[axis] = start * random_.Uniform(.7, .9);
+    }
+    double* qpos = PlaceSoccerBall(xy);
+    if (reduced) {
+      // A player can cover the entire throw-in region. Each lift clears
+      // a blocking geom's bounding sphere without moving the players.
+      const double initial_z = qpos[2];
+      for (;;) {
+        // Refresh contacts and velocities before the first mj_step2.
+        mj_step1(model_.get(), data_.get());
+        const int obstacle = SoccerBallObstacle();
+        if (obstacle < 0) {
+          break;
+        }
+        qpos[2] = initial_z + data_->geom_xpos[3 * obstacle + 2] +
+                  model_->geom_rbound[obstacle];
       }
     }
-    qpos[2] = .5;
 #ifdef ENVPOOL_TEST
     throw_in_position_.assign(qpos, qpos + 3);
 #endif
-    mju_zero(data_->qvel + model_->jnt_dofadr[ball_joint_], 6);
   }
   goals_.fill(false);
   scoring_team_ = -1;
