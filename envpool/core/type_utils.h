@@ -26,7 +26,8 @@ template <class T, class TupleTs>
 struct any_match;
 
 template <class T, template <typename...> class Tuple, typename... Ts>
-struct any_match<T, Tuple<Ts...>> : std::disjunction<std::is_same<T, Ts>...> {};
+struct any_match<T, Tuple<Ts...>>
+    : std::bool_constant<(std::is_same_v<T, Ts> || ...)> {};
 
 template <class T, class TupleTs>
 struct all_match;
