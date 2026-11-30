@@ -94,8 +94,19 @@ void Simulation::InitializeSoccer() {
 void Simulation::BeforeSoccerStep() {
   if (off_court_) {
     double* qpos = data_->qpos + model_->jnt_qposadr[ball_joint_];
-    qpos[0] = data_->geom_xpos[3 * ball_geom_] * random_.Uniform(.7, .9);
-    qpos[1] = data_->geom_xpos[3 * ball_geom_ + 1] * random_.Uniform(.7, .9);
+    const double* center = data_->geom_xpos + 3 * ball_geom_;
+    const double* upper = model_->site_pos + 3 * Id(mjOBJ_SITE, "field/upper");
+    for (int axis = 0; axis < 2; ++axis) {
+      const double shrink = random_.Uniform(.7, .9);
+      if (options_.pitch.scale < 1) {
+        // A rolled ball's center can be offset from its joint by more than
+        // the throw-in margin. Move the center in from the field boundary.
+        const double edge = std::clamp(center[axis], -upper[axis], upper[axis]);
+        qpos[axis] += edge * shrink - center[axis];
+      } else {
+        qpos[axis] = center[axis] * shrink;
+      }
+    }
     qpos[2] = .5;
 #ifdef ENVPOOL_TEST
     throw_in_position_.assign(qpos, qpos + 3);

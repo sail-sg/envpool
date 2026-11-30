@@ -196,7 +196,9 @@ of view so the pitch stays visible.
 
 At reset and after a goal, EnvPool resamples the kickoff if the ball or a
 player overlaps a goal frame or wall. With ``pitch_scale < 1``, it also
-rejects kickoffs where the ball overlaps a player.
+rejects kickoffs where the ball overlaps a player. On these smaller pitches,
+throw-ins move the ball's center in from the nearest point on the field,
+accounting for how far the ball rolled past the line.
 
 EnvPool validates the entire size range when creating the pool. Both scales
 must be finite and positive. Every pitch must fit the goal, leave room for

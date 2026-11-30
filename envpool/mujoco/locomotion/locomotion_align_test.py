@@ -604,66 +604,71 @@ class LocomotionAlignTest(parameterized.TestCase):
             reset_from_native(official, env)
 
     @parameterized.named_parameters(
-        (f"{walker}_{scenario}{suffix}", walker, scenario, scales)
-        for walker in ("boxhead", "ant", "humanoid")
-        for scenario in ("goal", "multiturn", "offcourt", "field_box")
-        # pitch_scale and goal_scale are EnvPool options. The oracle applies
-        # them through the official RandomizedPitch's size bounds and goal.
-        for suffix, scales in (
-            ("", {}),
-            (
-                "_scaled",
-                dict(pitch_scale=0.35, goal_scale=0.2)
-                if scenario in {"goal", "multiturn"}
-                else dict(pitch_scale=0.6, goal_scale=1.2),
-            ),
-        )
+        # On this narrow pitch a rolling ball used to stay outside for
+        # repeated throw-ins, even with its joint back inside the field.
+        (
+            "boxhead_offcourt_narrow",
+            "boxhead",
+            "offcourt",
+            dict(seed=1592, pitch_scale=0.26, goal_scale=0.3),
+        ),
+        *(
+            (f"{walker}_{scenario}{suffix}", walker, scenario, options)
+            for walker in ("boxhead", "ant", "humanoid")
+            for scenarios, scales in (
+                (("goal", "multiturn"), dict(pitch_scale=0.35, goal_scale=0.2)),
+                (
+                    ("offcourt", "field_box"),
+                    dict(pitch_scale=0.6, goal_scale=1.2),
+                ),
+            )
+            for scenario in scenarios
+            for suffix, options in (("", {}), ("_scaled", scales))
+        ),
     )
     def test_soccer_transitions(
-        self, walker: str, scenario: str, scales: dict[str, float]
+        self, walker: str, scenario: str, options: dict
     ) -> None:
         """Exercise goals, respawns, and throw-ins after one reset fixture."""
         task = f"soccer_{walker}"
         # At seed 163 the rotated ball used to respawn inside the end wall.
-        boxed_respawn = scenario == "multiturn" and bool(scales)
-        kwargs: dict[str, Any] = dict(
-            seed=163 if boxed_respawn else 0,
-            team_size=1,
-            terminate_on_goal=scenario != "multiturn",
-            enable_field_box=scenario == "field_box" or boxed_respawn,
-            disable_walker_contacts=True,
-            keep_aspect_ratio=True,
-            **scales,
-        )
+        boxed_respawn = scenario == "multiturn" and bool(options)
+        kwargs = {
+            "seed": 163 if boxed_respawn else 0,
+            "team_size": 1,
+            "terminate_on_goal": scenario != "multiturn",
+            "enable_field_box": scenario == "field_box" or boxed_respawn,
+            "disable_walker_contacts": True,
+            "keep_aspect_ratio": True,
+            **options,
+        }
         official = make_oracle(task, **kwargs)
         env: Any = make_dm(f"dm_control/locomotion/{task}", **kwargs)
         env.reset()
         state = reset_from_native(official, env)
         model = official.physics.model.ptr
+        ball = model.geom("soccer_ball/geom")
+        diameter = 2 * ball.size[0]
+        sideline = official.task.arena.field.upper[1]
         joint = model.joint("soccer_ball/").id
         address = model.jnt_qposadr[joint]
         qpos = state["qpos"]
         qvel = state["qvel"]
         velocity = model.jnt_dofadr[joint]
         qvel[velocity : velocity + 6] = 0
+        # Roll from one ball diameter inside the goal line or sideline.
         if scenario in {"goal", "multiturn"}:
-            # Start a ball diameter inside the field and roll between the posts.
-            radius = model.geom("soccer_ball/geom").size[0]
-            qpos[address : address + 3] = [
-                official.task.root_entity.home_goal.upper[0] + 2 * radius,
-                0,
-                0,
-            ]
+            goal_line = official.task.arena.home_goal.upper[0]
+            qpos[address : address + 3] = [goal_line + diameter, 0, 0]
             qvel[velocity] = -4
         else:
-            qpos[address : address + 3] = [
-                0,
-                official.task.root_entity.field.upper[1] + 0.2,
-                0.5,
-            ]
+            qpos[address : address + 3] = [0, sideline - diameter, 0]
+            qvel[velocity + 1] = 4
         env._set_reset_state(0, qpos, qvel)
         action = np.zeros((2, *env.action_spec().shape))
         saw_goal = False
+        ball_y = []
+        throws = []
         for step in range(20):
             timestep, oracle_ts, snapshot = step_from_native(
                 official, env, action
@@ -679,6 +684,9 @@ class LocomotionAlignTest(parameterized.TestCase):
                 timestep.discount, np.full(2, oracle_ts.discount)
             )
             self.assertEqual(bool(timestep.last()[0]), oracle_ts.last())
+            ball_y.append(official.physics.data.geom_xpos[ball.id, 1])
+            if snapshot["throw_in_position"]:
+                throws.append(step)
             saw_goal |= bool(np.any(timestep.reward))
             if step == 0:
                 self.assertFalse(saw_goal)
@@ -694,15 +702,14 @@ class LocomotionAlignTest(parameterized.TestCase):
                 self.assertEqual(scenario, "goal")
                 break
         self.assertEqual(saw_goal, scenario in {"goal", "multiturn"})
+        outside = np.flatnonzero(np.abs(ball_y) >= sideline)
         if scenario == "offcourt":
-            # The first step detects off-court; the next action performs a
-            # throw-in and zeros ball velocity before physics resumes.
-            self.assertLess(
-                abs(snapshot["qpos"][address + 1]),
-                official.task.root_entity.field.upper[1],
-            )
-        if scenario == "field_box":
-            self.assertFalse(oracle_ts.last())
+            self.assertLen(outside, 1)
+            self.assertEqual(throws, [outside[0] + 1])
+        elif scenario == "field_box":
+            self.assertEmpty(outside)
+            self.assertEmpty(throws)
+            self.assertLess(ball_y[-1], max(ball_y))
         # Native fixtures remain immutable after reset; only oracle inputs sync.
         with self.assertRaisesRegex(RuntimeError, "only change reset state"):
             env._set_reset_state(0, qpos, qvel)

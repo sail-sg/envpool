@@ -363,28 +363,27 @@ class LocomotionTest(parameterized.TestCase):
         """Change the goal width alone, leaving pitch and players in place."""
         kwargs = dict(num_envs=8, num_threads=2, seed=3, pitch_scale=0.6)
         env = make_gymnasium("DmcSoccerBoxhead-v1", **kwargs)
-        base_obs, base_info = env.reset()
+        base, base_info = env.reset()
         env.close()
         env = make_gymnasium("DmcSoccerBoxhead-v1", goal_scale=1.5, **kwargs)
-        wide_obs, wide_info = env.reset()
+        wide, wide_info = env.reset()
         env.close()
-        base = soccer_pitch(base_obs, base_info)
-        wide = soccer_pitch(wide_obs, wide_info)
-        np.testing.assert_allclose(wide[:, :2], base[:, :2], rtol=1e-9)
-        np.testing.assert_allclose(wide[:, 2], 1.5 * base[:, 2], rtol=1e-9)
+        base_width = soccer_pitch(base, base_info)[:, 2]
+        wide_width = soccer_pitch(wide, wide_info)[:, 2]
+        np.testing.assert_allclose(wide_width, 1.5 * base_width, rtol=1e-9)
         bi = np.argsort(base_info["players"]["env_id"], kind="stable")
         wi = np.argsort(wide_info["players"]["env_id"], kind="stable")
+        self.assertEqual(base.keys(), wide.keys())
+        changed = {
+            k for k in base if not np.array_equal(base[k][bi], wide[k][wi])
+        }
         corners = {
             "team_goal_back_right",
             "team_goal_front_left",
             "opponent_goal_back_left",
             "opponent_goal_front_right",
         }
-        self.assertTrue(corners <= set(base_obs))
-        for key in sorted(set(base_obs) - corners):
-            np.testing.assert_array_equal(
-                wide_obs[key][wi], base_obs[key][bi], err_msg=key
-            )
+        self.assertSetEqual(changed, corners)
 
     @parameterized.named_parameters(
         ("zero_pitch", dict(pitch_scale=0.0), "positive"),
