@@ -48,6 +48,9 @@ struct MountainCarFns {
   static auto StateSpec(const Config& conf) {
     return MakeDict(
         TerminationSpec(conf),
+#ifdef ENVPOOL_TEST
+        "info:position"_.Bind(Spec<double>({})),
+#endif
         "obs"_.Bind(Spec<float>({2}, {{-1.2, -0.07}, {0.6, 0.07}})));
   }
 
@@ -160,6 +163,9 @@ class MountainCar : public TimeLimitEnv<EnvSpec<MountainCarFns<kContinuous>>>,
 
  private:
   void WriteObservation(const typename Base::State& state) const {
+#ifdef ENVPOOL_TEST
+    state["info:position"_] = pos_;
+#endif
     state["obs"_][0] = static_cast<float>(pos_);
     state["obs"_][1] = static_cast<float>(vel_);
   }

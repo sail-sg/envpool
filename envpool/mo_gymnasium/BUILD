@@ -29,7 +29,7 @@ genrule(
         "font.inc",
         "sprites.inc",
     ],
-    cmd = "$(execpath //third_party/mo_gymnasium:generate) $(location @mo_gymnasium_upstream//:LICENSE) $(@D)",
+    cmd = "$(execpath //third_party/mo_gymnasium:generate) $(execpath @mo_gymnasium_upstream//:LICENSE) $(@D)",
     tools = ["//third_party/mo_gymnasium:generate"],
 )
 

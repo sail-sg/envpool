@@ -160,8 +160,8 @@ class _ClassicControlEnvPoolTest(absltest.TestCase):
         @no_type_check
         def reset_fn(env0: gym.Env, env1: Any) -> None:
             env0.reset()
-            obs, _ = env1.reset()
-            env0.unwrapped.state = obs[0]
+            _, info = env1.reset()
+            env0.unwrapped.state[0] = info["position"][0]
 
         env0 = gym.make("MountainCar-v0")
         env1 = make_gym("MountainCar-v0")

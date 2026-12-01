@@ -88,7 +88,11 @@ def reset_pair(pool: Any, env: Any) -> tuple[Any, Any]:
     elif hasattr(base, "road"):
         _patch_oracle(env, _debug_state(pool))
         expected = base.observation_type.observe()
-    elif "mountaincar" in env.spec.id or env.spec.id == "water-reservoir-v0":
+    elif "mountaincar" in env.spec.id:
+        # Rounding the initial position can accumulate over several swings.
+        base.state[0] = info["position"][0]
+        expected = base.state.astype(expected.dtype)
+    elif env.spec.id == "water-reservoir-v0":
         base.state = obs[0].copy()
         expected = base.state
     return obs, expected
