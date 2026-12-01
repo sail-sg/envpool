@@ -103,9 +103,7 @@ stable version through `envpool.readthedocs.io/en/stable/
    env/xminigrid
    env/gymnasium_robotics
    env/metaworld
-   env/mo_gymnasium
    env/mujoco_gym
-   env/safety_gymnasium
    env/myosuite
    env/pgx
    env/procgen
@@ -113,6 +111,8 @@ stable version through `envpool.readthedocs.io/en/stable/
    env/vizdoom
    env/mujoco_playground
    env/mjlab
+   env/safety_gymnasium
+   env/mo_gymnasium
 
 
 Indices and tables
