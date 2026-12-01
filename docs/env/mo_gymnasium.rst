@@ -162,9 +162,11 @@ In v5 all four targets start at rest. Each mining task randomizes the
 orientation of the mine sprites once per environment. Its RGB
 reset observation shows the empty cart at the depot.
 
-The tests synchronize the oracle's initial physics or traffic state.
-During a rollout they supply the native engine dispersion, event
-draws, reservoir inflow or standard normal ore samples as needed.
+The tests synchronize the initial MuJoCo state or highway traffic.
+For LunarLander, Gymnasium builds its own terrain and lander from
+the native height samples and launch force. During a rollout the
+tests supply engine dispersion, event draws, reservoir inflow or
+standard normal ore samples as needed.
 The oracle independently updates the state, computes rewards and
 decides when the episode ends. Separate native tests check the
 randomized components, outcome frequencies and replay across resets.

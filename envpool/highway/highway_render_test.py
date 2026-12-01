@@ -20,11 +20,10 @@ from typing import Any, cast
 import numpy as np
 from absl.testing import absltest
 
-from envpool.highway.highway_align_test import (
-    _debug_state,
-    _make_oracle,
-    _patch_oracle,
-    _straight_road_config,
+from envpool.highway.highway_oracle_util import (
+    make_straight_road_oracle,
+    straight_road_config,
+    sync_highway,
 )
 from envpool.registration import make_gymnasium
 
@@ -123,7 +122,9 @@ class _HighwayRenderTest(absltest.TestCase):
             render_mode="rgb_array",
             **config,
         )
-        oracle = _make_oracle(oracle_env_id, _straight_road_config(**config))
+        oracle = make_straight_road_oracle(
+            oracle_env_id, straight_road_config(**config)
+        )
         try:
             env.reset()
             oracle.reset(seed=0)
@@ -131,7 +132,7 @@ class _HighwayRenderTest(absltest.TestCase):
             for action in (None, *actions):
                 if action is not None:
                     env.step(np.asarray([action], dtype=np.int64))
-                _patch_oracle(oracle, _debug_state(env))
+                sync_highway(oracle, env)
 
                 frame = _render_array(env)[0]
                 expected = np.asarray(oracle.render(), dtype=np.uint8)
@@ -153,7 +154,7 @@ class _HighwayRenderTest(absltest.TestCase):
                 self.assert_render_matches_upstream_bitwise(
                     task_id,
                     oracle_env_id,
-                    _straight_road_config(**overrides),
+                    straight_road_config(**overrides),
                     actions,
                 )
 

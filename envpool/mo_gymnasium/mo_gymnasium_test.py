@@ -29,7 +29,7 @@ from envpool.mo_gymnasium.oracle import (
     step_oracle,
 )
 from envpool.mujoco.render_test_utils import assert_rgb_images
-from envpool.registration import make_dm, make_gymnasium
+from envpool.registration import make_dm, make_gymnasium, make_spec
 
 
 def _check_sprites(
@@ -80,6 +80,18 @@ def _check_obs(actual: Any, expected: Any, label: str, atol: float) -> None:
         )
 
 
+def _check_info(actual: dict, expected: dict, label: str, atol: float) -> None:
+    if "x_position" in expected:
+        assert "x_position" in actual, label
+    for key in expected.keys() & actual.keys():
+        value = expected[key]
+        if key == "status":
+            value = ("small", "tall", "fireball").index(value)
+        np.testing.assert_allclose(
+            actual[key], value, atol=atol, rtol=1e-6, err_msg=f"{label} {key}"
+        )
+
+
 def _check_render(pool: Any, reference: Any, label: str) -> None:
     if reference.render_mode is None:  # FishWood's renderer returns text.
         return
@@ -109,6 +121,7 @@ class _MOGymnasiumTest(parameterized.TestCase):
         self._rollout(name)
 
     @parameterized.parameters(
+        ("mo-highway-v0", {"max_episode_steps": 1}),
         ("fruit-tree-v0", {"depth": 5}),
         ("fruit-tree-v0", {"depth": 7}),
         ("water-reservoir-v0", {"nO": 4, "penalize": True}),
@@ -136,11 +149,15 @@ class _MOGymnasiumTest(parameterized.TestCase):
                 self.assertEqual(
                     getattr(pool, key), getattr(ref.unwrapped, key)
                 )
-            obs, expected_obs = reset_pair(pool, ref)
+            (obs, info), (expected_obs, extra) = reset_pair(pool, ref)
+            if "qpos0" in info:
+                pixels = make_spec(name, from_pixels=True, **kwargs)
+                self.assertEqual(pixels.action_space, ref.action_space)
             # Box2D uses float32 body states and weights the shaping terms by
             # 100. Keep its existing rollout tolerance, including at contact.
             tol = 2e-4 if "lunar" in name else 1e-6
             _check_obs(obs, expected_obs, name, tol)
+            _check_info(info, extra, f"{name} reset", tol)
             _check_render(pool, ref, f"{name} reset")
             ref.action_space.seed(7)
             for t in range(1000):
@@ -161,17 +178,7 @@ class _MOGymnasiumTest(parameterized.TestCase):
                 )
                 np.testing.assert_equal(term, [end, end], err_msg=label)
                 np.testing.assert_equal(trunc, [limit, limit], err_msg=label)
-                for key in extra.keys() & info.keys():
-                    value = extra[key]
-                    if key == "status":
-                        value = ("small", "tall", "fireball").index(value)
-                    np.testing.assert_allclose(
-                        info[key],
-                        value,
-                        atol=tol,
-                        rtol=1e-6,
-                        err_msg=f"{label} {key}",
-                    )
+                _check_info(info, extra, label, tol)
                 if t == 4 or end or limit:
                     _check_render(pool, ref, label)
                 if end or limit:
@@ -321,16 +328,15 @@ class _MOGymnasiumTest(parameterized.TestCase):
             abs(np.corrcoef(levels[1:].flat, levels[:-1].flat)[0, 1]), 0.2
         )
 
-    @parameterized.parameters(
-        "minecart-v0", "minecart-rgb-v0", "minecart-deterministic-v0"
-    )
-    def test_ore_sales(self, name: str) -> None:
+    def _ore_sales(
+        self, name: str, trips: int
+    ) -> tuple[np.ndarray, np.ndarray]:
         sales = []
         samples = []
         with closing(
             make_gymnasium(name, seed=[3, 3, 4, 5], num_envs=4)
         ) as pool:
-            for _ in range(8):
+            for _ in range(trips):
                 _, info = pool.reset()
                 rotations = info["rotations"]
                 self.assertTrue(((rotations >= 0) & (rotations < 360)).all())
@@ -344,15 +350,20 @@ class _MOGymnasiumTest(parameterized.TestCase):
                 np.testing.assert_array_equal(r[0], r[1])
                 np.testing.assert_allclose(r[:, :2].sum(axis=1), 1.5)
                 sales.append(r[1:, :2].copy())
-        if "deterministic" in name:
-            np.testing.assert_array_equal(sales, 0.75)
-        else:
-            for axis in (0, 1):
-                self.assertTrue((np.ptp(sales, axis=axis) > 0).all())
-            noise = np.asarray(samples)
-            np.testing.assert_allclose(noise.mean(axis=0), 0, atol=0.4)
-            np.testing.assert_allclose(noise.std(axis=0), 1, atol=0.3)
-            self.assertLess(abs(np.corrcoef(noise.T)[0, 1]), 0.4)
+        return np.asarray(sales), np.asarray(samples)
+
+    def test_ore_sales(self) -> None:
+        sales, noise = self._ore_sales("minecart-v0", 8)
+        for axis in (0, 1):
+            self.assertTrue((np.ptp(sales, axis=axis) > 0).all())
+        np.testing.assert_allclose(noise.mean(axis=0), 0, atol=0.4)
+        np.testing.assert_allclose(noise.std(axis=0), 1, atol=0.3)
+        self.assertLess(abs(np.corrcoef(noise.T)[0, 1]), 0.4)
+
+        rgb, _ = self._ore_sales("minecart-rgb-v0", 2)
+        np.testing.assert_array_equal(rgb, sales[:2])
+        fixed, _ = self._ore_sales("minecart-deterministic-v0", 2)
+        np.testing.assert_array_equal(fixed, 0.75)
 
 
 if __name__ == "__main__":

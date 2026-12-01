@@ -13,87 +13,20 @@
 # limitations under the License.
 """Official Gymnasium alignment tests for Box2D environments."""
 
-import importlib.machinery
-import importlib.util
 import math
-import re
-import sys
-import types
-from collections.abc import Iterator
-from contextlib import contextmanager
-from pathlib import Path
 from typing import Any, cast
 
 import gymnasium as gym
 import numpy as np
 from absl.testing import absltest
 
-import envpool.box2d.registration as box2d_registration
+import envpool.box2d.registration  # noqa: F401
+from envpool.box2d.oracle import lunar_draws, prepare_box2d_import
 from envpool.registration import make_gym
 
-assert box2d_registration is not None
-
-_BOX2D_SWIGCONSTANT_RE = re.compile(r"_Box2D\.(\w+_swigconstant)\(")
 _SCALE = 30.0
 
-
-def _patch_box2d_swigconstant_shims(module: Any, pathname: str) -> None:
-    wrapper_path = Path(pathname).with_name("Box2D.py")
-    try:
-        names = set(_BOX2D_SWIGCONSTANT_RE.findall(wrapper_path.read_text()))
-    except OSError:
-        return
-    for attr in names:
-        if not hasattr(module, attr):
-            setattr(module, attr, lambda _target, _attr=attr: None)
-
-
-def _install_imp_compat() -> None:
-    try:
-        import imp  # noqa: F401
-
-        return
-    except ModuleNotFoundError:
-        pass
-
-    compat_imp: Any = types.ModuleType("imp")
-    compat_imp.C_EXTENSION = 3
-
-    def find_module(
-        name: str, path: Any = None
-    ) -> tuple[Any, str, tuple[str, str, int]]:
-        spec = importlib.machinery.PathFinder.find_spec(name, path)
-        if spec is None or spec.origin is None:
-            raise ImportError(name)
-        return (
-            open(spec.origin, "rb"),
-            spec.origin,
-            ("", "rb", compat_imp.C_EXTENSION),
-        )
-
-    def load_module(
-        name: str, file: Any, pathname: str, description: Any
-    ) -> Any:
-        del file, description
-        module = sys.modules.get(name)
-        if module is not None:
-            return module
-        spec = importlib.util.spec_from_file_location(name, pathname)
-        if spec is None or spec.loader is None:
-            raise ImportError(pathname)
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[name] = module
-        spec.loader.exec_module(module)
-        if name == "_Box2D":
-            _patch_box2d_swigconstant_shims(module, pathname)
-        return module
-
-    compat_imp.find_module = find_module
-    compat_imp.load_module = load_module
-    sys.modules["imp"] = compat_imp
-
-
-_install_imp_compat()
+prepare_box2d_import()
 
 
 def _render_array(env: Any) -> np.ndarray:
@@ -112,179 +45,6 @@ def _set_body_state(body: Any, state: np.ndarray) -> None:
     body.linearVelocity = (float(state[3]), float(state[4]))
     body.angularVelocity = float(state[5])
     body.awake = bool(state[6] > 0.5)
-
-
-class _UniformReplay:
-    def __init__(self, original: Any):
-        self._original = original
-        self._values: list[float] = []
-
-    def set_values(self, values: np.ndarray) -> None:
-        self._values = [float(v) for v in np.ravel(values)]
-
-    def uniform(
-        self,
-        low: float = 0.0,
-        high: float = 1.0,
-        size: Any = None,
-        *args: Any,
-        **kwargs: Any,
-    ) -> Any:
-        if (
-            not args
-            and not kwargs
-            and size is None
-            and low == -1.0
-            and high == 1.0
-            and self._values
-        ):
-            return self._values.pop(0)
-        return self._original.uniform(low, high, size, *args, **kwargs)
-
-    def assert_consumed(self) -> None:
-        if self._values:
-            raise AssertionError(
-                f"unused uniform replay values: {self._values!r}"
-            )
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._original, name)
-
-
-@contextmanager
-def _replay_lunar_uniforms(base: Any, values: np.ndarray) -> Iterator[None]:
-    replay = getattr(base, "_envpool_uniform_replay", None)
-    if replay is None:
-        replay = _UniformReplay(base.np_random)
-        base._envpool_uniform_replay = replay
-        base._np_random = replay
-    replay.set_values(values)
-    yield
-    replay.assert_consumed()
-
-
-def _patch_lunar_lander(base: Any, info: dict[str, Any]) -> None:
-    import Box2D
-    from Box2D.b2 import edgeShape, fixtureDef, polygonShape, revoluteJointDef
-    from gymnasium.envs.box2d import lunar_lander
-
-    sky_polys = np.asarray(info["sky_polys"][0], dtype=np.float64)
-    base._destroy()
-    base.world = Box2D.b2World(gravity=(0, base.gravity))
-    base.world.contactListener_keepref = lunar_lander.ContactDetector(base)
-    base.world.contactListener = base.world.contactListener_keepref
-    base.game_over = False
-    base.prev_shaping = None
-    base.particles = []
-
-    w = lunar_lander.VIEWPORT_W / lunar_lander.SCALE
-    h = lunar_lander.VIEWPORT_H / lunar_lander.SCALE
-    chunks = 11
-    chunk_x = [w / (chunks - 1) * i for i in range(chunks)]
-    base.helipad_x1 = chunk_x[chunks // 2 - 1]
-    base.helipad_x2 = chunk_x[chunks // 2 + 1]
-    base.helipad_y = h / 4
-    base.moon = base.world.CreateStaticBody(
-        shapes=edgeShape(vertices=[(0.0, 0.0), (w, 0.0)])
-    )
-    base.sky_polys = []
-    for poly in sky_polys:
-        p1 = tuple(float(v) for v in poly[0])
-        p2 = tuple(float(v) for v in poly[1])
-        base.moon.CreateEdgeFixture(vertices=[p1, p2], density=0, friction=0.1)
-        base.sky_polys.append([
-            tuple(float(v) for v in point) for point in poly
-        ])
-    base.moon.color1 = (0.0, 0.0, 0.0)
-    base.moon.color2 = (0.0, 0.0, 0.0)
-
-    base.lander = base.world.CreateDynamicBody(
-        position=(w / 2, h),
-        angle=0.0,
-        fixtures=fixtureDef(
-            shape=polygonShape(
-                vertices=[
-                    (x / lunar_lander.SCALE, y / lunar_lander.SCALE)
-                    for x, y in lunar_lander.LANDER_POLY
-                ]
-            ),
-            density=5.0,
-            friction=0.1,
-            categoryBits=0x0010,
-            maskBits=0x001,
-            restitution=0.0,
-        ),
-    )
-    base.lander.color1 = (128, 102, 230)
-    base.lander.color2 = (77, 77, 128)
-    initial_force = np.asarray(info["initial_force"])[0]
-    base.lander.ApplyForceToCenter(tuple(float(v) for v in initial_force), True)
-
-    base.legs = []
-    for sign in [-1, +1]:
-        leg = base.world.CreateDynamicBody(
-            position=(
-                w / 2 - sign * lunar_lander.LEG_AWAY / lunar_lander.SCALE,
-                h,
-            ),
-            angle=(sign * 0.05),
-            fixtures=fixtureDef(
-                shape=polygonShape(
-                    box=(
-                        lunar_lander.LEG_W / lunar_lander.SCALE,
-                        lunar_lander.LEG_H / lunar_lander.SCALE,
-                    )
-                ),
-                density=1.0,
-                restitution=0.0,
-                categoryBits=0x0020,
-                maskBits=0x001,
-            ),
-        )
-        leg.ground_contact = False
-        leg.color1 = (128, 102, 230)
-        leg.color2 = (77, 77, 128)
-        rjd = revoluteJointDef(
-            bodyA=base.lander,
-            bodyB=leg,
-            localAnchorA=(0, 0),
-            localAnchorB=(
-                sign * lunar_lander.LEG_AWAY / lunar_lander.SCALE,
-                lunar_lander.LEG_DOWN / lunar_lander.SCALE,
-            ),
-            enableMotor=True,
-            enableLimit=True,
-            maxMotorTorque=lunar_lander.LEG_SPRING_TORQUE,
-            motorSpeed=+0.3 * sign,
-        )
-        if sign == -1:
-            rjd.lowerAngle = +0.9 - 0.5
-            rjd.upperAngle = +0.9
-        else:
-            rjd.lowerAngle = -0.9
-            rjd.upperAngle = -0.9 + 0.5
-        leg.joint = base.world.CreateJoint(rjd)
-        base.legs.append(leg)
-    base.drawlist = [base.lander] + base.legs
-    reset_action = np.array([0, 0]) if base.continuous else 0
-    base.step(reset_action)
-
-    _set_body_state(base.lander, np.asarray(info["lander_state"][0]))
-    for leg, state in zip(
-        base.legs,
-        np.asarray(info["leg_states"][0]),
-        strict=True,
-    ):
-        _set_body_state(leg, state)
-    for leg, contact in zip(
-        base.legs,
-        np.asarray(info["ground_contact"][0]),
-        strict=True,
-    ):
-        leg.ground_contact = bool(contact > 0.5)
-    base.game_over = bool(np.asarray(info["game_over"])[0] > 0.5)
-    base.prev_shaping = float(np.asarray(info["prev_shaping"])[0])
-    base.drawlist = [base.lander] + base.legs
 
 
 def _patch_bipedal_walker(base: Any, info: dict[str, Any]) -> None:
@@ -587,10 +347,39 @@ class Box2DOfficialAlignTest(absltest.TestCase):
         self.assertEqual(bool(env_term[0]), oracle_term)
         self.assertEqual(bool(env_trunc[0]), oracle_trunc)
 
-    def test_lunar_lander_rollout_matches_official_after_reset_state_sync(
-        self,
-    ) -> None:
-        """Check LunarLander rollout after reset state synchronization."""
+    def test_lunar_lander_random_inputs(self) -> None:
+        """The draws passed to the oracle should be independent uniforms."""
+        from gymnasium.envs.box2d import lunar_lander as ll
+
+        env = make_gym("LunarLander-v3", num_envs=32, num_threads=2)
+        self.addCleanup(env.close)
+        samples = []
+        for _ in range(16):
+            _, launch = env.reset()
+            *_, flight = env.step(np.full(32, 2))
+            h = launch["terrain_heights"] / (ll.VIEWPORT_H / ll.SCALE / 4) - 1
+            # The five central heights form the fixed landing pad.
+            mid = (h.shape[1] - 1) // 2
+            pad = slice(mid - 2, mid + 3)
+            np.testing.assert_array_equal(h[:, pad], 0)
+            samples.append(
+                np.column_stack((
+                    np.delete(h, pad, axis=1),
+                    launch["initial_force"] / ll.INITIAL_RANDOM,
+                    launch["last_dispersion"],
+                    flight["last_dispersion"],
+                ))
+            )
+        draws = np.concatenate(samples)
+        self.assertTrue((np.abs(draws) <= 1).all())
+        # About six standard errors for 512 draws from U(-1, 1).
+        np.testing.assert_allclose(draws.mean(axis=0), 0, atol=0.15)
+        np.testing.assert_allclose(
+            np.cov(draws.T), np.eye(draws.shape[1]) / 3, atol=0.09
+        )
+
+    def test_lunar_lander_matches_official_from_launch_to_contact(self) -> None:
+        """Both simulations build their own terrain and resolve contacts."""
         actions: dict[str, list[Any]] = {
             "LunarLander-v3": [0, 2, 1, 3, 0, 2, 3, 1],
             "LunarLanderContinuous-v3": [
@@ -606,18 +395,16 @@ class Box2DOfficialAlignTest(absltest.TestCase):
                 oracle = gym.make(task_id)
                 try:
                     env_obs, info = env.reset()
-                    oracle.reset(seed=0)
-                    base = _unwrap(oracle)
-                    _patch_lunar_lander(base, info)
-                    for step in range(80):
+                    with lunar_draws(oracle, info, reset=True):
+                        expected, _ = oracle.reset()
+                    np.testing.assert_allclose(env_obs[0], expected, atol=2e-4)
+                    for step in range(env.config["max_episode_steps"]):
                         action = action_cycle[step % len(action_cycle)]
                         env_action = np.asarray([action])
                         env_obs, env_rew, env_term, env_trunc, info = env.step(
                             env_action
                         )
-                        with _replay_lunar_uniforms(
-                            base, np.asarray(info["last_dispersion"][0])
-                        ):
+                        with lunar_draws(oracle, info):
                             (
                                 oracle_obs,
                                 oracle_rew,
@@ -769,14 +556,16 @@ class Box2DOfficialAlignTest(absltest.TestCase):
                 oracle = gym.make(task_id, render_mode="rgb_array")
                 try:
                     _, info = env.reset()
-                    oracle.reset(seed=0)
-                    base = _unwrap(oracle)
                     if task_id.startswith("LunarLander"):
-                        _patch_lunar_lander(base, info)
-                    elif task_id.startswith("BipedalWalker"):
-                        _patch_bipedal_walker(base, info)
+                        with lunar_draws(oracle, info, reset=True):
+                            oracle.reset()
                     else:
-                        _patch_car_racing(base, info)
+                        oracle.reset(seed=0)
+                        base = _unwrap(oracle)
+                        if task_id.startswith("BipedalWalker"):
+                            _patch_bipedal_walker(base, info)
+                        else:
+                            _patch_car_racing(base, info)
                     frame = _render_array(env)[0].astype(np.int16)
                     expected = np.asarray(oracle.render(), dtype=np.int16)
                     self.assertEqual(frame.shape, expected.shape)

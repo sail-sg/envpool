@@ -22,6 +22,10 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+from envpool.mujoco.oracle import (
+    configure_mujoco_package_shared_lib,
+    set_initial_state,
+)
 from envpool.mujoco.render_oracle import (
     activate_viewer,
     configure_gymnasium_renderer,
@@ -30,6 +34,7 @@ from envpool.mujoco.render_oracle import (
     close_oracle as close_oracle,
 )
 
+configure_mujoco_package_shared_lib(include_linux=True)
 configure_gymnasium_renderer()
 
 import gymnasium as gym
@@ -90,8 +95,7 @@ def reset_oracle(env: Any, info: dict) -> Any:
     """Rebuild the official world from the native initial random draws."""
     if "qpos0" in info:
         env.reset(seed=1)
-        mujoco.mj_resetData(env.model, env.data)
-        env.set_state(info["qpos0"][0], info["qvel0"][0])
+        set_initial_state(env, info["qpos0"][0], info["qvel0"][0])
         return env._get_obs()
 
     task = env.task

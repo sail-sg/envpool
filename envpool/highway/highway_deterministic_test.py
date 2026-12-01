@@ -20,14 +20,12 @@ from typing import Any
 import numpy as np
 from absl.testing import absltest
 
-from envpool.highway.highway_oracle_util import register_highway_envs
+import envpool.highway.registration  # noqa: F401
 from envpool.python.seed_test_utils import (
     check_seeded_resets,
     registered_task_ids,
 )
 from envpool.registration import make_gymnasium
-
-register_highway_envs()
 
 _ALL_TASKS = registered_task_ids("envpool.highway")
 _ALL_TASKS_DETERMINISTIC_STEPS = 500

@@ -23,16 +23,8 @@ import numpy as np
 from absl.testing import absltest
 from gymnasium import spaces
 
-from envpool.highway.highway_align_test import _debug_state, _patch_oracle
-from envpool.highway.highway_official_coverage_test import _Case
-from envpool.highway.highway_oracle_util import (
-    prepare_official_oracle_import,
-    register_highway_envs,
-)
+from envpool.highway.highway_oracle_util import _Case, sync_highway
 from envpool.registration import make_gymnasium
-
-register_highway_envs()
-prepare_official_oracle_import()
 
 _OFFICIAL_ALIGN_STEPS = 128
 _EXIT_ALIGN_STEPS = 120
@@ -54,8 +46,6 @@ class _Step(NamedTuple):
 
 
 def _make_oracle(official_id: str, config: dict[str, Any] | None = None) -> Any:
-    import highway_env  # noqa: F401
-
     try:
         wrapper = cast(Any, gym.make(official_id, render_mode="rgb_array"))
     except TypeError:
@@ -214,7 +204,7 @@ def _render_rgb(env: Any) -> np.ndarray:
 
 
 def _patch_oracle_from_envpool(oracle: gym.Env, envpool_env: Any) -> None:
-    _patch_oracle(oracle, _debug_state(envpool_env))
+    sync_highway(oracle, envpool_env)
 
 
 def _official_idm_is_intersection_tuned(official_id: str) -> bool:

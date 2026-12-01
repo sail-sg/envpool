@@ -11,31 +11,34 @@
 """Pinned MO-Gymnasium oracle, shared with the render comparisons."""
 
 from collections.abc import Iterator
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 from typing import Any
 from unittest.mock import patch
 
+from envpool.mujoco.oracle import (
+    configure_mujoco_package_shared_lib,
+    set_initial_state,
+)
 from envpool.mujoco.render_oracle import (
     activate_viewer,
     close_oracle,
     configure_gymnasium_renderer,
 )
 
+configure_mujoco_package_shared_lib(include_linux=True)
 configure_gymnasium_renderer()
 
 import gymnasium as gym
 import mo_gymnasium
-import mujoco
 import numpy as np
 from scipy.stats import norm
 
 import envpool.mo_gymnasium.registration  # noqa: F401
-from envpool.box2d.box2d_align_test import (
-    _patch_lunar_lander,
-    _replay_lunar_uniforms,
-)
-from envpool.highway.highway_align_test import _debug_state, _patch_oracle
+from envpool.box2d.oracle import lunar_draws, prepare_box2d_import
+from envpool.highway.highway_oracle_util import sync_highway
 from envpool.registration import make_gymnasium
+
+prepare_box2d_import()
 
 # Reach the diagonal mine, fill the cart and steer back to the depot.
 MINE_TRIP = [3, 3, 5, 5, 5, 5, 4, 0, 0] + [2] * 4 + [3] + [2, 1] * 7
@@ -67,27 +70,30 @@ def paired_envs(name: str, **kwargs: Any) -> Iterator[tuple[Any, Any]]:
         pool.close()
 
 
-def reset_pair(pool: Any, env: Any) -> tuple[Any, Any]:
+def reset_pair(
+    pool: Any, env: Any
+) -> tuple[tuple[Any, dict], tuple[Any, dict]]:
     """Transfer initial random state. The oracle computes subsequent transitions."""
     base = env.unwrapped
     obs, info = pool.reset()
-    if "rotations" in info:
+    if "terrain_heights" in info:
+        with lunar_draws(env, info, reset=True):
+            expected, extra = env.reset()
+    elif "rotations" in info:
         with patch("numpy.random.randint", side_effect=info["rotations"][0]):
-            expected, _ = env.reset(seed=9)
+            expected, extra = env.reset(seed=9)
             env.render()  # Mine sprites initialize lazily in vector mode.
     else:
-        expected, _ = env.reset(seed=9)
+        expected, extra = env.reset(seed=9)
     if "qvel0" in info:
         qpos = info["qpos0"][0] if "qpos0" in info else base.data.qpos.copy()
-        mujoco.mj_resetData(base.model, base.data)
-        base.set_state(qpos, info["qvel0"][0])
+        set_initial_state(base, qpos, info["qvel0"][0])
         expected = base._get_obs()
-    elif "lander_state" in info:
-        _patch_lunar_lander(base, info)
-        expected = obs[0]
+        extra = base._get_reset_info()
     elif hasattr(base, "road"):
-        _patch_oracle(env, _debug_state(pool))
+        sync_highway(env, pool)
         expected = base.observation_type.observe()
+        extra = base._info(expected)
     elif "mountaincar" in env.spec.id:
         # Rounding the initial position can accumulate over several swings.
         base.state[0] = info["position"][0]
@@ -95,7 +101,7 @@ def reset_pair(pool: Any, env: Any) -> tuple[Any, Any]:
     elif env.spec.id == "water-reservoir-v0":
         base.state = obs[0].copy()
         expected = base.state
-    return obs, expected
+    return (obs, info), (expected, extra)
 
 
 def step_oracle(env: Any, action: Any, info: dict[str, Any]) -> Any:
@@ -116,13 +122,10 @@ def step_oracle(env: Any, action: Any, info: dict[str, Any]) -> Any:
             type(norm), "_rvs", side_effect=info["noise"][0].flat
         ):
             return env.step(action)
-    replay = (
-        _replay_lunar_uniforms(base, info["last_dispersion"][0])
-        if "last_dispersion" in info
-        else nullcontext()
-    )
-    with replay:
-        return env.step(action)
+    if "last_dispersion" in info:
+        with lunar_draws(env, info):
+            return env.step(action)
+    return env.step(action)
 
 
 def action_for(name: str, env: Any, obs: Any, step: int) -> Any:
@@ -135,10 +138,9 @@ def action_for(name: str, env: Any, obs: Any, step: int) -> Any:
             return np.array([direction * 0.9], dtype=np.float32)
         return direction + 1
     if name.startswith("mo-lunar-lander-continuous"):
-        return np.array(
-            [[0, 0], [0.8, 0], [-0.2, 0.9], [0.5, -0.7]][step % 4],
-            dtype=np.float32,
-        )
+        from gymnasium.envs.box2d.lunar_lander import heuristic
+
+        return np.asarray(heuristic(env, obs[0]), dtype=np.float32)
     if name == "water-reservoir-v0":
         scale = 1 if env.unwrapped.normalized_action else 100
         return np.array([scale * (step % 8) / 7], dtype=np.float32)

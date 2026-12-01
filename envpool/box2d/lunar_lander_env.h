@@ -55,9 +55,10 @@ class LunarLanderBox2dEnv : public RenderableEnv {
   const double kSideEngineAway = 12.0;
   const double kViewportW = 600;
   const double kViewportH = 400;
-  static const int kChunks = 11;
-
   friend class LunarLanderContactDetector;
+
+ public:
+  static constexpr int kChunks = 11;
 
  protected:
   double reward_, prev_shaping_;
@@ -65,7 +66,10 @@ class LunarLanderBox2dEnv : public RenderableEnv {
   bool continuous_, terminated_{false};
   std::array<float, 8> obs_;
   std::array<double, 2> last_dispersion_{};
-  std::array<float, 2> initial_force_{0.0f, 0.0f};
+#ifdef ENVPOOL_TEST
+  std::array<double, kChunks + 1> terrain_heights_;
+  std::array<float, 2> initial_force_;
+#endif
 
   // box2d related
   std::unique_ptr<b2World> world_;
@@ -78,8 +82,6 @@ class LunarLanderBox2dEnv : public RenderableEnv {
   double helipad_x2_{0};
   double helipad_y_{0};
   std::vector<std::array<b2Vec2, 4>> sky_polys_;
-  [[nodiscard]] std::array<float, 7> BodyState(const b2Body* body) const;
-  [[nodiscard]] std::vector<float> SkyPolyState() const;
 
  public:
   explicit LunarLanderBox2dEnv(bool continuous);

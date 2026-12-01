@@ -620,7 +620,7 @@ class _MakeTest(absltest.TestCase):
             fields = envpool.make_spec(name).state_array_spec
             draws = {
                 k: expected
-                for k in ("qpos0", "qvel0", "initial_force", "sky_polys")
+                for k in ("qpos0", "qvel0", "initial_force", "terrain_heights")
                 if "info:" + k in fields
             }
             check_seeded_resets(

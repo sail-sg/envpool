@@ -24,12 +24,10 @@ from typing import Any, ClassVar
 
 
 def configure_gymnasium_renderer() -> None:
-    """Load the same engine and GL backend for native and Gymnasium tasks."""
-    from envpool.mujoco.oracle import configure_mujoco_package_shared_lib
+    """Register the native offscreen GL backend with Gymnasium."""
     from envpool.python.glfw_context import preload_windows_gl_dlls
 
     preload_windows_gl_dlls(strict=True)
-    configure_mujoco_package_shared_lib(include_linux=True)
     configure_linux_mujoco_gl()
 
     import mujoco

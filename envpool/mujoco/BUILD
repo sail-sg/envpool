@@ -865,6 +865,8 @@ py_test(
     deps = [
         ":mujoco_gym",
         ":mujoco_gym_registration",
+        ":mujoco_oracle",
+        ":mujoco_render_oracle",
         requirement("numpy"),
         requirement("absl-py"),
         requirement("gymnasium"),

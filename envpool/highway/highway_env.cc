@@ -17,8 +17,10 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <numeric>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -400,15 +402,30 @@ void DrawPolygonOutline(unsigned char* rgb, int width, int height,
 
 }  // namespace
 
+HighwayEnvSpec::HighwayEnvSpec(const ConfigValues& values)
+    : EnvSpec<HighwayEnvFns>(values) {
+  if (config["lanes_count"_] < 1) {
+    throw std::invalid_argument("lanes_count must be positive");
+  }
+  const int frequency = config["policy_frequency"_];
+  if (frequency < 1 || config["simulation_frequency"_] < frequency) {
+    throw std::invalid_argument(
+        "simulation_frequency must be >= positive policy_frequency");
+  }
+  const std::int64_t duration = config["duration"_];
+  if (duration < 1) {
+    throw std::invalid_argument("duration must be positive");
+  }
+  int& limit = config["max_episode_steps"_];
+  limit = static_cast<int>(std::min<std::int64_t>(limit, duration * frequency));
+}
+
 HighwayEnv::HighwayEnv(const Spec& spec, int env_id)
     : TimeLimitEnv(spec, env_id),
       lanes_count_(spec.config["lanes_count"_]),
       traffic_vehicle_count_(spec.config["vehicles_count"_]),
       obs_vehicle_count_(spec.config["observation_vehicles_count"_]),
       initial_lane_id_(spec.config["initial_lane_id"_]),
-      max_episode_steps_(
-          std::max(1, static_cast<int>(spec.config["duration"_]) *
-                          static_cast<int>(spec.config["policy_frequency"_]))),
       simulation_frequency_(spec.config["simulation_frequency"_]),
       policy_frequency_(spec.config["policy_frequency"_]),
       ego_spacing_(spec.config["ego_spacing"_]),
@@ -421,18 +438,7 @@ HighwayEnv::HighwayEnv(const Spec& spec, int env_id)
       normalize_reward_(spec.config["normalize_reward"_]),
       offroad_terminal_(spec.config["offroad_terminal"_]),
       other_vehicles_check_collisions_(
-          spec.config["other_vehicles_check_collisions"_]),
-      uniform01_(0.0, 1.0) {
-  if (lanes_count_ < 1) {
-    throw std::invalid_argument("lanes_count must be positive");
-  }
-  if (policy_frequency_ < 1 || simulation_frequency_ < policy_frequency_) {
-    throw std::invalid_argument(
-        "simulation_frequency must be >= positive policy_frequency");
-  }
-}
-
-int HighwayEnv::CurrentMaxEpisodeSteps() const { return max_episode_steps_; }
+          spec.config["other_vehicles_check_collisions"_]) {}
 
 double HighwayEnv::Uniform(double low, double high) {
   return low + (high - low) * uniform01_(gen_);

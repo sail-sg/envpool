@@ -31,8 +31,6 @@ _NATIVE_COMMON = {
 register(
     task_id="Highway-v0",
     aliases=["highway-v0"],
-    max_episode_steps=40,
-    duration=40,
     **_COMMON,
 )
 
@@ -399,7 +397,6 @@ register(
 register(
     task_id="HighwayFast-v0",
     aliases=["highway-fast-v0"],
-    max_episode_steps=30,
     duration=30,
     simulation_frequency=5,
     lanes_count=3,

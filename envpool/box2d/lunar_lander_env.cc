@@ -67,30 +67,6 @@ std::pair<int, int> LunarLanderBox2dEnv::RenderSize(int width,
           height > 0 ? height : static_cast<int>(kViewportH)};
 }
 
-std::array<float, 7> LunarLanderBox2dEnv::BodyState(const b2Body* body) const {
-  const auto pos = body->GetPosition();
-  const auto vel = body->GetLinearVelocity();
-  return {pos.x,
-          pos.y,
-          body->GetAngle(),
-          vel.x,
-          vel.y,
-          body->GetAngularVelocity(),
-          body->IsAwake() ? 1.0f : 0.0f};
-}
-
-std::vector<float> LunarLanderBox2dEnv::SkyPolyState() const {
-  std::vector<float> data;
-  data.reserve(sky_polys_.size() * 4 * 2);
-  for (const auto& poly : sky_polys_) {
-    for (const auto& vertex : poly) {
-      data.emplace_back(vertex.x);
-      data.emplace_back(vertex.y);
-    }
-  }
-  return data;
-}
-
 void LunarLanderBox2dEnv::ResetBox2d(std::mt19937* gen) {
   // Gymnasium recreates the Box2D world on every reset because fully
   // tearing down the prior world can still leave stale state behind.
@@ -117,8 +93,9 @@ void LunarLanderBox2dEnv::ResetBox2d(std::mt19937* gen) {
   }
   for (int i = 0; i < kChunks; ++i) {
     chunk_x[i] = w / (kChunks - 1) * i;
+    // Gymnasium's smoothing coefficient also sets the pad's collision height.
     smooth_y[i] =
-        (height[i == 0 ? kChunks : i - 1] + height[i] + height[i + 1]) / 3;
+        0.33 * (height[i == 0 ? kChunks : i - 1] + height[i] + height[i + 1]);
   }
   helipad_x1_ = chunk_x[kChunks / 2 - 1];
   helipad_x2_ = chunk_x[kChunks / 2 + 1];
@@ -176,7 +153,10 @@ void LunarLanderBox2dEnv::ResetBox2d(std::mt19937* gen) {
     lander_->CreateFixture(&fd);
     b2Vec2 force = Vec2(RandUniform(-kInitialRandom, kInitialRandom)(*gen),
                         RandUniform(-kInitialRandom, kInitialRandom)(*gen));
+#ifdef ENVPOOL_TEST
+    terrain_heights_ = height;
     initial_force_ = {force.x, force.y};
+#endif
     lander_->ApplyForceToCenter(force, true);
   }
 

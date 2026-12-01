@@ -38,9 +38,9 @@ Options
 ``Highway-v0`` and ``HighwayFast-v0`` additionally expose these straight-road
 options:
 
-* ``max_episode_steps (int)``: the maximum number of policy decisions in one
-  episode. ``Highway-v0`` defaults to ``40`` and ``HighwayFast-v0`` defaults
-  to ``30``;
+* Episodes last up to ``duration * policy_frequency`` decisions, by default
+  ``40`` for ``Highway-v0`` and ``30`` for ``HighwayFast-v0``. A shorter
+  ``max_episode_steps`` truncates the episode earlier.
 * ``lanes_count (int)``: number of parallel lanes, default to ``4``;
 * ``vehicles_count (int)``: number of traffic vehicles, default to ``50``;
 * ``observation_vehicles_count (int)``: number of rows in the kinematic

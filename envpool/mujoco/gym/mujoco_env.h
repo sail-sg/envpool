@@ -83,17 +83,36 @@ class LocomotionEnv : public TimeLimitEnv<EnvSpecT> {
   using TimeLimitEnv<EnvSpecT>::TimeLimitEnv;
 
  protected:
+  struct RewardTerms {
+    mjtNum forward;
+    mjtNum ctrl_cost;
+    float total;
+  };
+
+  RewardTerms ComputeReward(mjtNum vx, mjtNum energy, mjtNum healthy = 0,
+                            mjtNum contact_cost = 0) const {
+    const auto& config = this->spec_.config;
+    const mjtNum forward = vx * config["forward_reward_weight"_];
+    const mjtNum ctrl_cost = energy * config["ctrl_cost_weight"_];
+    return {forward, ctrl_cost,
+            static_cast<float>(forward + healthy - ctrl_cost - contact_cost)};
+  }
+
+  std::pair<mjtNum, bool> Survival(bool healthy) const {
+    const auto& config = this->spec_.config;
+    const bool terminated = !healthy && config["terminate_when_unhealthy"_];
+    const bool bonus =
+        healthy || (terminated && config["legacy_healthy_reward"_]);
+    return {bonus ? config["healthy_reward"_] : 0.0, terminated};
+  }
+
   // Gymnasium v5 reports the root coordinates even when velocity is
   // measured at the torso or the center of mass.
   void WritePosition(const typename Env<EnvSpecT>::State& state,
-                     const mjData* data, mjtNum x, mjtNum y) const {
-    if (this->spec_.config["gymnasium_version"_] == 5) {
-      x = data->qpos[0];
-      y = data->qpos[1];
-    }
-    state["info:x_position"_] = x;
-    state["info:y_position"_] = y;
-    state["info:distance_from_origin"_] = std::hypot(x, y);
+                     const mjtNum* position) const {
+    state["info:x_position"_] = position[0];
+    state["info:y_position"_] = position[1];
+    state["info:distance_from_origin"_] = std::hypot(position[0], position[1]);
   }
 
   virtual typename Env<EnvSpecT>::State VelocityTransition(float reward,

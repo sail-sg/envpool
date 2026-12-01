@@ -71,6 +71,13 @@ py_library(
     ],
 )
 
+py_library(
+    name = "oracle",
+    testonly = True,
+    srcs = ["oracle.py"],
+    imports = ["../.."],
+)
+
 py_test(
     name = "box2d_align_test",
     size = "enormous",
@@ -79,6 +86,7 @@ py_test(
     deps = [
         ":box2d",
         ":box2d_registration",
+        ":oracle",
         requirement("absl-py"),
         requirement("box2d"),
         requirement("gymnasium"),
@@ -108,6 +116,7 @@ py_test(
     deps = [
         ":box2d",
         ":box2d_registration",
+        ":oracle",
         requirement("absl-py"),
         requirement("box2d"),
         requirement("gymnasium"),
@@ -124,6 +133,7 @@ py_test(
     deps = [
         ":box2d",
         ":box2d_registration",
+        ":oracle",
         requirement("absl-py"),
         requirement("box2d"),
         requirement("gymnasium"),

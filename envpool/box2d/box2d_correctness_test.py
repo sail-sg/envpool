@@ -13,13 +13,8 @@
 # limitations under the License.
 """Unit tests for box2d environments correctness check."""
 
-import importlib.machinery
-import importlib.util
 import platform
-import re
 import sys
-import types
-from pathlib import Path
 from typing import Any, no_type_check
 
 import gymnasium as gym
@@ -30,77 +25,15 @@ from absl.testing import absltest
 from pygame import gfxdraw
 
 import envpool.box2d.registration  # noqa: F401
+from envpool.box2d.oracle import prepare_box2d_import
 from envpool.registration import make_gym
 
 _LINUX_ARM64 = sys.platform == "linux" and platform.machine().lower() in (
     "aarch64",
     "arm64",
 )
-_BOX2D_SWIGCONSTANT_RE = re.compile(r"_Box2D\.(\w+_swigconstant)\(")
 
-
-def _patch_box2d_swigconstant_shims(module: Any, pathname: str) -> None:
-    wrapper_path = Path(pathname).with_name("Box2D.py")
-    try:
-        names = set(_BOX2D_SWIGCONSTANT_RE.findall(wrapper_path.read_text()))
-    except OSError:
-        return
-    for attr in names:
-        if not hasattr(module, attr):
-            # Box2D 2.3.2 ships a stale Python wrapper on Linux arm64, while
-            # the source build regenerates only the C extension with modern
-            # SWIG. The newer extension already exposes the constants
-            # directly, so the legacy *_swigconstant hooks can be harmless
-            # no-ops.
-            setattr(module, attr, lambda _target, _attr=attr: None)
-
-
-def _install_imp_compat() -> None:
-    try:
-        import imp  # noqa: F401
-
-        return
-    except ModuleNotFoundError:
-        pass
-
-    compat_imp: Any = types.ModuleType("imp")
-    compat_imp.C_EXTENSION = 3
-
-    def find_module(
-        name: str, path: Any = None
-    ) -> tuple[Any, str, tuple[str, str, int]]:
-        spec = importlib.machinery.PathFinder.find_spec(name, path)
-        if spec is None or spec.origin is None:
-            raise ImportError(name)
-        return (
-            open(spec.origin, "rb"),
-            spec.origin,
-            ("", "rb", compat_imp.C_EXTENSION),
-        )
-
-    def load_module(
-        name: str, file: Any, pathname: str, description: Any
-    ) -> Any:
-        del file, description
-        module = sys.modules.get(name)
-        if module is not None:
-            return module
-        spec = importlib.util.spec_from_file_location(name, pathname)
-        if spec is None or spec.loader is None:
-            raise ImportError(pathname)
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[name] = module
-        spec.loader.exec_module(module)
-        if name == "_Box2D":
-            _patch_box2d_swigconstant_shims(module, pathname)
-        return module
-
-    compat_imp.find_module = find_module
-    compat_imp.load_module = load_module
-    sys.modules["imp"] = compat_imp
-
-
-_install_imp_compat()
+prepare_box2d_import()
 
 
 class _Box2dEnvPoolCorrectnessTest(absltest.TestCase):
@@ -134,33 +67,14 @@ class _Box2dEnvPoolCorrectnessTest(absltest.TestCase):
         env1 = make_gym("CarRacing-v3")
         self.run_space_check(env0, env1)
 
-    @staticmethod
-    def heuristic_lunar_lander_policy(s: np.ndarray, continuous: bool) -> Any:
-        angle_targ = np.clip(s[0] * 0.5 + s[2] * 1.0, -0.4, 0.4)
-        hover_targ = 0.55 * np.abs(s[0])
-        angle_todo = (angle_targ - s[4]) * 0.5 - s[5] * 1.0
-        hover_todo = (hover_targ - s[1]) * 0.5 - s[3] * 0.5
-
-        if s[6] or s[7]:
-            angle_todo = 0
-            hover_todo = -(s[3]) * 0.5
-
-        if continuous:
-            action = np.array([hover_todo * 20 - 1, -angle_todo * 20])
-            return np.clip(action, -1, 1)
-        if hover_todo > np.abs(angle_todo) and hover_todo > 0.05:
-            return 2
-        if angle_todo < -0.05:
-            return 3
-        if angle_todo > 0.05:
-            return 1
-        return 0
-
     def solve_lunar_lander(self, num_envs: int, continuous: bool) -> None:
-        if continuous:
-            env = make_gym("LunarLanderContinuous-v3", num_envs=num_envs)
-        else:
-            env = make_gym("LunarLander-v3", num_envs=num_envs)
+        from gymnasium.envs.box2d.lunar_lander import heuristic
+
+        name = "LunarLanderContinuous-v3" if continuous else "LunarLander-v3"
+        oracle = gym.make(name)
+        self.addCleanup(oracle.close)
+        env = make_gym(name, num_envs=num_envs)
+        self.addCleanup(env.close)
         # each env run two episodes
         for _ in range(2):
             env_id = np.arange(num_envs)
@@ -168,10 +82,7 @@ class _Box2dEnvPoolCorrectnessTest(absltest.TestCase):
             obs, _ = env.reset(env_id)
             rewards = np.zeros(num_envs)
             while not np.all(done):
-                action = np.array([
-                    self.heuristic_lunar_lander_policy(s, continuous)
-                    for s in obs
-                ])
+                action = np.array([heuristic(oracle, s) for s in obs])
                 obs, rew, terminated, truncated, info = env.step(action, env_id)
                 done = np.logical_or(terminated, truncated)
                 env_id = info["env_id"]

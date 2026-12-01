@@ -173,7 +173,11 @@ class HighwayEnvFns {
   }
 };
 
-using HighwayEnvSpec = EnvSpec<HighwayEnvFns>;
+class HighwayEnvSpec : public EnvSpec<HighwayEnvFns> {
+ public:
+  explicit HighwayEnvSpec(
+      const ConfigValues& values = kDefaultConfig.AllValues());
+};
 
 enum class VehicleKind : std::uint8_t { kMDP = 0, kIDM = 1 };
 
@@ -216,15 +220,11 @@ class HighwayEnv : public TimeLimitEnv<HighwayEnvSpec>, public RenderableEnv {
 
   [[nodiscard]] HighwayDebugState DebugState() const;
 
- protected:
-  [[nodiscard]] int CurrentMaxEpisodeSteps() const override;
-
  private:
   int lanes_count_;
   int traffic_vehicle_count_;
   int obs_vehicle_count_;
   int initial_lane_id_;
-  int max_episode_steps_;
   int simulation_frequency_;
   int policy_frequency_;
   double time_{0.0};
