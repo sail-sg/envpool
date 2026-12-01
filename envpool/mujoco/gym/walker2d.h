@@ -28,13 +28,13 @@
 
 namespace mujoco_gym {
 
-class Walker2dEnvFns {
+class Walker2dEnvFns : public LocomotionFns {
  public:
   static decltype(auto) DefaultConfig() {
     return MakeDict(
         "frame_skip"_.Bind(4), "frame_stack"_.Bind(1),
-        "post_constraint"_.Bind(true), "ctrl_cost_weight"_.Bind(0.001),
-        "terminate_when_unhealthy"_.Bind(true),
+        "multi_objective"_.Bind(false), "post_constraint"_.Bind(true),
+        "ctrl_cost_weight"_.Bind(0.001), "terminate_when_unhealthy"_.Bind(true),
         "exclude_current_positions_from_observation"_.Bind(true),
         "legacy_healthy_reward"_.Bind(true),
         "xml_file"_.Bind(std::string("walker2d.xml")),
@@ -145,13 +145,14 @@ class Walker2dEnvBase : public LocomotionEnv<EnvSpecT>, public MujocoEnv {
 
   void Reset() override {
     MujocoReset();
-    WriteState(0.0, 0.0, 0.0, false);
+    WriteState(0, 0, 0, 0, 0, false);
   }
 
   void Step(const Action& action) override {
     // step
     mjtNum x_before = data_->qpos[0];
-    const mjtNum ctrl_cost = MujocoStep(action["action"_], ctrl_cost_weight_);
+    const mjtNum energy = MujocoStep(action["action"_], 1.0);
+    const mjtNum ctrl_cost = ctrl_cost_weight_ * energy;
     mjtNum x_after = data_->qpos[0];
 
     // xv
@@ -167,7 +168,7 @@ class Walker2dEnvBase : public LocomotionEnv<EnvSpecT>, public MujocoEnv {
     auto reward = static_cast<float>(xv * forward_reward_weight_ +
                                      healthy_reward - ctrl_cost);
     const bool terminated = terminate_when_unhealthy_ && !is_healthy;
-    WriteState(reward, xv, x_after, terminated);
+    WriteState(reward, xv, x_after, energy, healthy_reward, terminated);
   }
 
  private:
@@ -182,9 +183,14 @@ class Walker2dEnvBase : public LocomotionEnv<EnvSpecT>, public MujocoEnv {
     return true;
   }
 
-  void WriteState(float reward, mjtNum xv, mjtNum x_after, bool terminated) {
+  void WriteState(float reward, mjtNum xv, mjtNum x_after, mjtNum energy,
+                  mjtNum healthy_reward, bool terminated) {
     const bool reset = this->CurrentStep() == 0;
     auto state = this->VelocityTransition(reward, terminated, xv, 0);
+    if (state["reward"_].size > 1) {
+      state["reward"_](0, 0) = xv + healthy_reward;
+      state["reward"_](0, 1) = -energy + healthy_reward;
+    }
     // obs
     if constexpr (kFromPixels) {
       auto obs_pixels = state["obs:pixels"_];

@@ -21,8 +21,10 @@
 #include <mujoco.h>
 
 #include <array>
+#include <cmath>
 #include <cstring>
 #include <fstream>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -41,6 +43,38 @@ using envpool::mujoco::RenderHeightOrDefault;
 using envpool::mujoco::RenderWidthOrDefault;
 using envpool::mujoco::StackSpec;
 
+struct LocomotionFns {
+  template <typename Config>
+  static Spec<float> RewardSpec(const Config& conf) {
+    if (!conf["multi_objective"_]) {
+      return common_state_spec["reward"_];
+    }
+    int n = 2;
+    if constexpr (any_match<decltype("cost_objective"_),
+                            typename Config::Keys>::value) {
+      n += conf["cost_objective"_];
+    }
+    const float inf = std::numeric_limits<float>::infinity();
+    return Spec<float>({-1, n}, {-inf, inf});
+  }
+};
+
+// Ant and Hopper either penalize both motion objectives by the weighted
+// control cost or return the negative unweighted energy as a third objective.
+inline void WriteCostObjectives(const TArray<float>& reward, mjtNum x, mjtNum y,
+                                mjtNum energy, mjtNum ctrl_cost, mjtNum bonus) {
+  if (reward.size == 1) {
+    return;
+  }
+  if (reward.size == 3) {
+    reward(0, 2) = -energy + bonus;
+  } else {
+    bonus -= ctrl_cost;
+  }
+  reward(0, 0) = x + bonus;
+  reward(0, 1) = y + bonus;
+}
+
 // The six locomotion tasks measure velocity in different frames. Publish
 // exactly the velocity used for reward, including in speed-limited variants.
 template <typename EnvSpecT>
@@ -49,6 +83,19 @@ class LocomotionEnv : public TimeLimitEnv<EnvSpecT> {
   using TimeLimitEnv<EnvSpecT>::TimeLimitEnv;
 
  protected:
+  // Gymnasium v5 reports the root coordinates even when velocity is
+  // measured at the torso or the center of mass.
+  void WritePosition(const typename Env<EnvSpecT>::State& state,
+                     const mjData* data, mjtNum x, mjtNum y) const {
+    if (this->spec_.config["gymnasium_version"_] == 5) {
+      x = data->qpos[0];
+      y = data->qpos[1];
+    }
+    state["info:x_position"_] = x;
+    state["info:y_position"_] = y;
+    state["info:distance_from_origin"_] = std::hypot(x, y);
+  }
+
   virtual typename Env<EnvSpecT>::State VelocityTransition(float reward,
                                                            bool terminated,
                                                            mjtNum vx,

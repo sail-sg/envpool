@@ -28,11 +28,12 @@
 
 namespace mujoco_gym {
 
-class HumanoidEnvFns {
+class HumanoidEnvFns : public LocomotionFns {
  public:
   static decltype(auto) DefaultConfig() {
     return MakeDict(
         "frame_skip"_.Bind(5), "frame_stack"_.Bind(1),
+        "multi_objective"_.Bind(false), "gymnasium_version"_.Bind(4),
         "post_constraint"_.Bind(true), "legacy_healthy_reward"_.Bind(true),
         "exclude_worldbody_observations"_.Bind(false),
         "exclude_root_actuator_forces"_.Bind(false),
@@ -168,7 +169,8 @@ class HumanoidEnvBase : public LocomotionEnv<EnvSpecT>, public MujocoEnv {
   void Step(const Action& action) override {
     // step
     const auto& before = GetMassCenter();
-    const mjtNum ctrl_cost = MujocoStep(action["action"_], ctrl_cost_weight_);
+    const mjtNum energy = MujocoStep(action["action"_], 1.0);
+    const mjtNum ctrl_cost = ctrl_cost_weight_ * energy;
     const auto& after = GetMassCenter();
 
     // xv and yv
@@ -195,7 +197,7 @@ class HumanoidEnvBase : public LocomotionEnv<EnvSpecT>, public MujocoEnv {
     auto reward = static_cast<float>(xv * forward_reward_weight_ +
                                      healthy_reward - ctrl_cost - contact_cost);
     const bool terminated = terminate_when_unhealthy_ && !is_healthy;
-    WriteState(reward, xv, yv, ctrl_cost, contact_cost, after[0], after[1],
+    WriteState(reward, xv, yv, energy, contact_cost, after[0], after[1],
                healthy_reward, terminated);
   }
 
@@ -217,11 +219,18 @@ class HumanoidEnvBase : public LocomotionEnv<EnvSpecT>, public MujocoEnv {
     return {mass_x / mass_sum, mass_y / mass_sum};
   }
 
-  void WriteState(float reward, mjtNum xv, mjtNum yv, mjtNum ctrl_cost,
+  void WriteState(float reward, mjtNum xv, mjtNum yv, mjtNum energy,
                   mjtNum contact_cost, mjtNum x_after, mjtNum y_after,
                   mjtNum healthy_reward, bool terminated) {
     const bool reset = this->CurrentStep() == 0;
     auto state = this->VelocityTransition(reward, terminated, xv, yv);
+    const mjtNum ctrl_cost = ctrl_cost_weight_ * energy;
+    if (state["reward"_].size > 1) {
+      const bool legacy = spec_.config["gymnasium_version"_] == 4;
+      const mjtNum bonus = healthy_reward - (legacy ? 0 : contact_cost);
+      state["reward"_](0, 0) = xv + bonus;
+      state["reward"_](0, 1) = bonus - (legacy ? 10 * ctrl_cost : energy);
+    }
     // obs
     if constexpr (kFromPixels) {
       auto obs_pixels = state["obs:pixels"_];
@@ -260,10 +269,7 @@ class HumanoidEnvBase : public LocomotionEnv<EnvSpecT>, public MujocoEnv {
     state["info:reward_quadctrl"_] = -ctrl_cost;
     state["info:reward_alive"_] = healthy_reward;
     state["info:reward_impact"_] = -contact_cost;
-    state["info:x_position"_] = x_after;
-    state["info:y_position"_] = y_after;
-    state["info:distance_from_origin"_] =
-        std::sqrt(x_after * x_after + y_after * y_after);
+    this->WritePosition(state, data_, x_after, y_after);
 #ifdef ENVPOOL_TEST
     state["info:qpos0"_].Assign(qpos0_, model_->nq);
     state["info:qvel0"_].Assign(qvel0_, model_->nv);

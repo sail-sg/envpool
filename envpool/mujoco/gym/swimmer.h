@@ -28,11 +28,12 @@
 
 namespace mujoco_gym {
 
-class SwimmerEnvFns {
+class SwimmerEnvFns : public LocomotionFns {
  public:
   static decltype(auto) DefaultConfig() {
     return MakeDict("reward_threshold"_.Bind(360.0), "frame_skip"_.Bind(4),
-                    "frame_stack"_.Bind(1), "post_constraint"_.Bind(true),
+                    "frame_stack"_.Bind(1), "multi_objective"_.Bind(false),
+                    "gymnasium_version"_.Bind(4), "post_constraint"_.Bind(true),
                     "exclude_current_positions_from_observation"_.Bind(true),
                     "xml_file"_.Bind(std::string("swimmer.xml")),
                     "gymnasium_v5_render_camera"_.Bind(false),
@@ -123,7 +124,8 @@ class SwimmerEnvBase : public LocomotionEnv<EnvSpecT>, public MujocoEnv {
     // step
     mjtNum x_before = data_->qpos[0];
     mjtNum y_before = data_->qpos[1];
-    const mjtNum ctrl_cost = MujocoStep(action["action"_], ctrl_cost_weight_);
+    const mjtNum energy = MujocoStep(action["action"_], 1.0);
+    const mjtNum ctrl_cost = ctrl_cost_weight_ * energy;
     mjtNum x_after = data_->qpos[0];
     mjtNum y_after = data_->qpos[1];
 
@@ -134,13 +136,18 @@ class SwimmerEnvBase : public LocomotionEnv<EnvSpecT>, public MujocoEnv {
 
     // reward and done
     auto reward = static_cast<float>(xv * forward_reward_weight_ - ctrl_cost);
-    WriteState(reward, xv, yv, ctrl_cost, x_after, y_after, false);
+    WriteState(reward, xv, yv, energy, x_after, y_after, false);
   }
 
  private:
-  void WriteState(float reward, mjtNum xv, mjtNum yv, mjtNum ctrl_cost,
+  void WriteState(float reward, mjtNum xv, mjtNum yv, mjtNum energy,
                   mjtNum x_after, mjtNum y_after, bool reset) {
     auto state = this->VelocityTransition(reward, false, xv, yv);
+    const mjtNum ctrl_cost = ctrl_cost_weight_ * energy;
+    if (state["reward"_].size > 1) {
+      state["reward"_](0, 0) = xv;
+      state["reward"_](0, 1) = -energy;
+    }
     // obs
     if constexpr (kFromPixels) {
       auto obs_pixels = state["obs:pixels"_];
@@ -158,10 +165,7 @@ class SwimmerEnvBase : public LocomotionEnv<EnvSpecT>, public MujocoEnv {
     }
     state["info:reward_fwd"_] = xv * forward_reward_weight_;
     state["info:reward_ctrl"_] = -ctrl_cost;
-    state["info:x_position"_] = x_after;
-    state["info:y_position"_] = y_after;
-    state["info:distance_from_origin"_] =
-        std::sqrt(x_after * x_after + y_after * y_after);
+    this->WritePosition(state, data_, x_after, y_after);
 #ifdef ENVPOOL_TEST
     state["info:qpos0"_].Assign(qpos0_, model_->nq);
     state["info:qvel0"_].Assign(qvel0_, model_->nv);

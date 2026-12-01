@@ -19,6 +19,8 @@
 
 #include <limits>
 #include <string>
+#include <type_traits>
+#include <utility>
 
 #include "envpool/core/array.h"
 #include "envpool/core/dict.h"
@@ -41,6 +43,14 @@ inline auto common_state_spec =
              "reward"_.Bind(Spec<float>({-1})),
              "discount"_.Bind(Spec<float>({-1}, {0.0, 1.0})),
              "step_type"_.Bind(Spec<int>({})), "trunc"_.Bind(Spec<bool>({})));
+
+template <typename Fns, typename Config, typename = void>
+struct HasRewardSpec : std::false_type {};
+
+template <typename Fns, typename Config>
+struct HasRewardSpec<
+    Fns, Config, std::void_t<decltype(Fns::RewardSpec(std::declval<Config>()))>>
+    : std::true_type {};
 
 /**
  * EnvSpec function, it constructs the env spec when a Config is passed.
@@ -72,6 +82,10 @@ class EnvSpec {
         state_spec(ConcatDict(common_state_spec, EnvFns::StateSpec(config))),
         action_spec(
             ConcatDict(common_action_spec, EnvFns::ActionSpec(config))) {
+    // Vector rewards occupy the same buffer slot as scalar rewards.
+    if constexpr (HasRewardSpec<EnvFns, Config>::value) {
+      state_spec["reward"_] = EnvFns::RewardSpec(config);
+    }
     if (config["batch_size"_] > config["num_envs"_]) {
       throw std::invalid_argument(
           "It is required that batch_size <= num_envs, got num_envs = " +

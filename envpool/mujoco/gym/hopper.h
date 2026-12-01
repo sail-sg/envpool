@@ -28,12 +28,13 @@
 
 namespace mujoco_gym {
 
-class HopperEnvFns {
+class HopperEnvFns : public LocomotionFns {
  public:
   static decltype(auto) DefaultConfig() {
     return MakeDict(
         "reward_threshold"_.Bind(6000.0), "frame_skip"_.Bind(4),
-        "frame_stack"_.Bind(1), "post_constraint"_.Bind(true),
+        "frame_stack"_.Bind(1), "multi_objective"_.Bind(false),
+        "cost_objective"_.Bind(true), "post_constraint"_.Bind(true),
         "terminate_when_unhealthy"_.Bind(true),
         "legacy_healthy_reward"_.Bind(true),
         "exclude_current_positions_from_observation"_.Bind(true),
@@ -58,6 +59,8 @@ class HopperEnvFns {
         "info:qpos0"_.Bind(Spec<mjtNum>({6})),
         "info:qvel0"_.Bind(Spec<mjtNum>({6})),
 #endif
+        "info:height_reward"_.Bind(Spec<mjtNum>({-1})),
+        "info:energy_reward"_.Bind(Spec<mjtNum>({-1})),
         "info:x_position"_.Bind(Spec<mjtNum>({-1})),
         "info:x_velocity"_.Bind(Spec<mjtNum>({-1})));
   }
@@ -148,13 +151,14 @@ class HopperEnvBase : public LocomotionEnv<EnvSpecT>, public MujocoEnv {
 
   void Reset() override {
     MujocoReset();
-    WriteState(0.0, 0.0, 0.0, false);
+    WriteState(0, 0, 0, 0, 0, false);
   }
 
   void Step(const Action& action) override {
     // step
     mjtNum x_before = data_->qpos[0];
-    const mjtNum ctrl_cost = MujocoStep(action["action"_], ctrl_cost_weight_);
+    const mjtNum energy = MujocoStep(action["action"_], 1.0);
+    const mjtNum ctrl_cost = ctrl_cost_weight_ * energy;
     mjtNum x_after = data_->qpos[0];
 
     // xv
@@ -170,7 +174,7 @@ class HopperEnvBase : public LocomotionEnv<EnvSpecT>, public MujocoEnv {
     auto reward = static_cast<float>(xv * forward_reward_weight_ +
                                      healthy_reward - ctrl_cost);
     const bool terminated = terminate_when_unhealthy_ && !is_healthy;
-    WriteState(reward, xv, x_after, terminated);
+    WriteState(reward, xv, x_after, energy, healthy_reward, terminated);
   }
 
  private:
@@ -196,9 +200,15 @@ class HopperEnvBase : public LocomotionEnv<EnvSpecT>, public MujocoEnv {
     return true;
   }
 
-  void WriteState(float reward, mjtNum xv, mjtNum x_after, bool terminated) {
+  void WriteState(float reward, mjtNum xv, mjtNum x_after, mjtNum energy,
+                  mjtNum healthy_reward, bool terminated) {
     const bool reset = this->CurrentStep() == 0;
     auto state = this->VelocityTransition(reward, terminated, xv, 0);
+    const mjtNum height = reset ? 0 : 10 * (data_->qpos[1] - init_qpos_[1]);
+    state["info:height_reward"_] = height;
+    state["info:energy_reward"_] = -energy;
+    WriteCostObjectives(state["reward"_], xv, height, energy,
+                        ctrl_cost_weight_ * energy, healthy_reward);
     // obs
     if constexpr (kFromPixels) {
       auto obs_pixels = state["obs:pixels"_];

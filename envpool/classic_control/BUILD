@@ -26,7 +26,6 @@ cc_library(
         "acrobot.h",
         "cartpole.h",
         "mountain_car.h",
-        "mountain_car_continuous.h",
         "pendulum.h",
         "render_utils.h",
     ],

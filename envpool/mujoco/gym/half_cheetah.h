@@ -28,11 +28,12 @@
 
 namespace mujoco_gym {
 
-class HalfCheetahEnvFns {
+class HalfCheetahEnvFns : public LocomotionFns {
  public:
   static decltype(auto) DefaultConfig() {
     return MakeDict("reward_threshold"_.Bind(4800.0), "frame_skip"_.Bind(5),
-                    "frame_stack"_.Bind(1), "post_constraint"_.Bind(true),
+                    "frame_stack"_.Bind(1), "multi_objective"_.Bind(false),
+                    "gymnasium_version"_.Bind(4), "post_constraint"_.Bind(true),
                     "exclude_current_positions_from_observation"_.Bind(true),
                     "xml_file"_.Bind(std::string("half_cheetah.xml")),
                     "gymnasium_v5_render_camera"_.Bind(false),
@@ -132,7 +133,8 @@ class HalfCheetahEnvBase : public LocomotionEnv<EnvSpecT>, public MujocoEnv {
   void Step(const Action& action) override {
     // step
     mjtNum x_before = data_->qpos[0];
-    const mjtNum ctrl_cost = MujocoStep(action["action"_], ctrl_cost_weight_);
+    const mjtNum energy = MujocoStep(action["action"_], 1.0);
+    const mjtNum ctrl_cost = ctrl_cost_weight_ * energy;
     mjtNum x_after = data_->qpos[0];
 
     // xv
@@ -140,13 +142,19 @@ class HalfCheetahEnvBase : public LocomotionEnv<EnvSpecT>, public MujocoEnv {
     mjtNum xv = (x_after - x_before) / dt;
     // reward and done
     auto reward = static_cast<float>(xv * forward_reward_weight_ - ctrl_cost);
-    WriteState(reward, xv, ctrl_cost, x_after, false);
+    WriteState(reward, xv, energy, x_after, false);
   }
 
  private:
-  void WriteState(float reward, mjtNum xv, mjtNum ctrl_cost, mjtNum x_after,
+  void WriteState(float reward, mjtNum xv, mjtNum energy, mjtNum x_after,
                   bool reset) {
     auto state = this->VelocityTransition(reward, false, xv, 0);
+    const mjtNum ctrl_cost = ctrl_cost_weight_ * energy;
+    if (state["reward"_].size > 1) {
+      const bool weighted = spec_.config["gymnasium_version"_] == 4;
+      state["reward"_](0, 0) = weighted ? xv * forward_reward_weight_ : xv;
+      state["reward"_](0, 1) = weighted ? -ctrl_cost : -energy;
+    }
     // obs
     if constexpr (kFromPixels) {
       auto obs_pixels = state["obs:pixels"_];

@@ -286,7 +286,7 @@
   "moduleExtensions": {
     "//envpool:workspace0.bzl%repositories": {
       "general": {
-        "bzlTransitiveDigest": "b+uIHL8N+pWWWMMyR3MDf3SpFFa2/GxhxezAFoK3p7I=",
+        "bzlTransitiveDigest": "bXe3xs1GQ2rWLUUwTlBmIz5coY7pgne7i8keX1+LIsI=",
         "usagesDigest": "SajRKIR8nOGpEzuKj8QlLVuws2HdnARUg1NP1i0Q7/M=",
         "recordedInputs": [
           "REPO_MAPPING:,bazel_tools bazel_tools"
@@ -390,6 +390,53 @@
           "mnist": {
             "repoRuleId": "@@//third_party/gymnax:repo.bzl%_mnist",
             "attributes": {}
+          },
+          "mo_gymnasium_upstream": {
+            "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_archive",
+            "attributes": {
+              "urls": [
+                "https://files.pythonhosted.org/packages/a4/e4/d10bc288e1eb33d4c59581839a3af5e604909512683248af5c588f35801a/mo_gymnasium-1.3.3.tar.gz"
+              ],
+              "sha256": "dbb4359a97d91eda59f9d3afee1fd56ff98a499da70f7d8a70f491313059972f",
+              "strip_prefix": "mo_gymnasium-1.3.3",
+              "build_file": "@@//third_party/mo_gymnasium:mo_gymnasium.BUILD"
+            }
+          },
+          "nes_py": {
+            "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_archive",
+            "attributes": {
+              "type": "tar.gz",
+              "urls": [
+                "https://codeload.github.com/Kautenja/nes-py/tar.gz/refs/tags/8.2.1"
+              ],
+              "sha256": "c139a2d2fb77ed43fa0209d0e6df584c25aa6a76a0be8a5d6900ca2db74cee68",
+              "strip_prefix": "nes-py-8.2.1",
+              "build_file": "@@//third_party/mo_gymnasium:nes.BUILD",
+              "patches": [
+                "@@//third_party/mo_gymnasium:nes.patch"
+              ],
+              "patch_args": [
+                "-p1"
+              ]
+            }
+          },
+          "smb_oracle": {
+            "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_archive",
+            "attributes": {
+              "type": "tar.gz",
+              "urls": [
+                "https://codeload.github.com/Kautenja/gym-super-mario-bros/tar.gz/refs/tags/7.4.0"
+              ],
+              "sha256": "c46872943d3996b323bce82e270ad88490e6d8c234c92dc29b2da8a9ec5bee38",
+              "strip_prefix": "gym-super-mario-bros-7.4.0",
+              "build_file": "@@//third_party/mo_gymnasium:mario.BUILD",
+              "patches": [
+                "@@//third_party/mo_gymnasium:mario.patch"
+              ],
+              "patch_args": [
+                "-p1"
+              ]
+            }
           },
           "safety_gymnasium_source": {
             "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_archive",

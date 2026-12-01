@@ -42,6 +42,7 @@ py_library(
         "//envpool/jumanji:jumanji_registration",
         "//envpool/marlgrid:marlgrid_registration",
         "//envpool/minigrid:minigrid_registration",
+        "//envpool/mo_gymnasium:registration",
         "//envpool/mpe2:registration",
         "//envpool/mujoco:metaworld_registration",
         "//envpool/mujoco:mujoco_dmc_registration",
@@ -78,6 +79,7 @@ py_library(
         "//envpool/jumanji",
         "//envpool/marlgrid",
         "//envpool/minigrid",
+        "//envpool/mo_gymnasium",
         "//envpool/mpe2",
         "//envpool/mujoco",
         "//envpool/pgx",
@@ -93,7 +95,10 @@ py_test(
     name = "make_test",
     timeout = "long",
     srcs = ["make_test.py"],
-    data = ["//:setup_cfg"],
+    data = [
+        "//:setup_cfg",
+        "//third_party/mo_gymnasium:testdata",
+    ],
     imports = [".."],
     deps = [
         ":envpool",

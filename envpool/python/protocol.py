@@ -103,6 +103,10 @@ class EnvSpec(Protocol):
         """Specs of the actions of the environment in gymnasium format."""
 
     @property
+    def reward_space(self) -> Any:
+        """Single-player reward space of a multi-objective task."""
+
+    @property
     def reward_threshold(self) -> float | None:
         """Reward threshold, None for no threshold."""
 
@@ -319,6 +323,9 @@ class EnvPool(Protocol):
 class DMEnvPool(EnvPool, Protocol):
     """dm_env-compatible EnvPool interface."""
 
+    def reward_spec(self) -> Any:
+        """Dm reward spec."""
+
     def observation_spec(self) -> Any:
         """Dm observation spec."""
 
@@ -372,6 +379,14 @@ class GymnasiumEnvPool(EnvPool, Protocol):
     @property
     def single_action_space(self) -> Any:
         """Gymnasium single sub-environment action space."""
+
+    @property
+    def reward_space(self) -> Any:
+        """Single sub-environment objective bounds."""
+
+    @property
+    def reward_dim(self) -> int:
+        """Number of objectives in each reward vector."""
 
     @overload
     def recv(

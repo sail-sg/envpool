@@ -180,6 +180,7 @@ cc_library(
         "gym/humanoid_standup.h",
         "gym/inverted_double_pendulum.h",
         "gym/inverted_pendulum.h",
+        "gym/mo_reacher.h",
         "gym/mujoco_env.h",
         "gym/pusher.h",
         "gym/reacher.h",

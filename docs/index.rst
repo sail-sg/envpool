@@ -103,6 +103,7 @@ stable version through `envpool.readthedocs.io/en/stable/
    env/xminigrid
    env/gymnasium_robotics
    env/metaworld
+   env/mo_gymnasium
    env/mujoco_gym
    env/safety_gymnasium
    env/myosuite

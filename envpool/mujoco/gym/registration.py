@@ -36,6 +36,8 @@ gym_mujoco_envs = [
 for task, versions, max_episode_steps in gym_mujoco_envs:
     for version in versions:
         extra_args: dict[str, Any] = {}
+        if task in ("Ant", "Humanoid", "HalfCheetah", "Swimmer"):
+            extra_args["gymnasium_version"] = int(version[1:])
         if version == "v5":
             extra_args["gymnasium_v5_render_camera"] = True
         if task in ["Ant", "Humanoid"] and version == "v3":

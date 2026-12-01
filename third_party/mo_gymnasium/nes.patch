@@ -1,0 +1,67 @@
+diff --git a/nes_py/nes/include/emulator.hpp b/nes_py/nes/include/emulator.hpp
+--- a/nes_py/nes/include/emulator.hpp
++++ b/nes_py/nes/include/emulator.hpp
+@@ -11,2 +11,3 @@
++#include <memory>
+ #include <string>
+ #include "common.hpp"
+@@ -27,4 +28,5 @@
+     /// the virtual cartridge with ROM and mapper data
+     Cartridge cartridge;
++    std::unique_ptr<Mapper> mapper;
+     /// the 2 controllers on the emulator
+     Controller controllers[2];
+diff --git a/nes_py/nes/include/mapper.hpp b/nes_py/nes/include/mapper.hpp
+--- a/nes_py/nes/include/mapper.hpp
++++ b/nes_py/nes/include/mapper.hpp
+@@ -36,2 +36,3 @@
+     ///
+     explicit Mapper(Cartridge* game) : cartridge(game) { }
++    virtual ~Mapper() = default;
+diff --git a/nes_py/nes/src/emulator.cpp b/nes_py/nes/src/emulator.cpp
+--- a/nes_py/nes/src/emulator.cpp
++++ b/nes_py/nes/src/emulator.cpp
+@@ -34,7 +34,7 @@
+     cartridge.loadFromFile(rom_path);
+     // create the mapper based on the mapper ID in the iNES header of the ROM
+-    auto mapper = MapperFactory(&cartridge, [&](){ picture_bus.update_mirroring(); });
++    mapper.reset(MapperFactory(&cartridge, [&](){ picture_bus.update_mirroring(); }));
+     // give the IO buses a pointer to the mapper
+-    bus.set_mapper(mapper);
+-    picture_bus.set_mapper(mapper);
++    bus.set_mapper(mapper.get());
++    picture_bus.set_mapper(mapper.get());
+ }
+diff --git a/nes_py/nes_env.py b/nes_py/nes_env.py
+--- a/nes_py/nes_env.py
++++ b/nes_py/nes_env.py
+@@ -5,7 +5,7 @@
+ import os
+ import sys
+-import gym
+-from gym.spaces import Box
+-from gym.spaces import Discrete
++import gymnasium as gym
++from gymnasium.spaces import Box
++from gymnasium.spaces import Discrete
+ import numpy as np
+ from ._rom import ROM
+@@ -175,3 +175,3 @@
+         buffer_ = ctypes.cast(address, ctypes.POINTER(RAM_VECTOR)).contents
+-        # create a NumPy array from the buffer
+-        return np.frombuffer(buffer_, dtype='uint8')
++        # RAM arithmetic uses Python integers, including under NumPy 2.
++        return memoryview(buffer_).cast('B')
+diff --git a/nes_py/_rom.py b/nes_py/_rom.py
+--- a/nes_py/_rom.py
++++ b/nes_py/_rom.py
+@@ -58,3 +58,3 @@
+     def prg_rom_size(self):
+         """Return the size of the PRG ROM in KB."""
+-        return 16 * self.header[4]
++        return 16 * int(self.header[4])
+@@ -63,3 +63,3 @@
+     def chr_rom_size(self):
+         """Return the size of the CHR ROM in KB."""
+-        return 8 * self.header[5]
++        return 8 * int(self.header[5])

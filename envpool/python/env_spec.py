@@ -44,10 +44,20 @@ class EnvSpecMixin(ABC):
     @property
     def reward_threshold(self: EnvSpec) -> float | None:
         """Reward threshold, None for no threshold."""
+        if len(self.state_array_spec["reward"].shape) > 1:
+            return None
         try:
             return self.config.reward_threshold
         except AttributeError:
             return None
+
+    @property
+    def reward_space(self: EnvSpec) -> gymnasium.Space:
+        """Single-player reward space of a multi-objective task."""
+        spec = self.state_array_spec["reward"]
+        if len(spec.shape) == 1:
+            raise AttributeError("Scalar rewards have no objective space")
+        return gym_spec_transform("reward", spec, "reward")
 
     @property
     def state_array_spec(self: EnvSpec) -> dict[str, Any]:

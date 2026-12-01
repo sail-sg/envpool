@@ -1,0 +1,321 @@
+# Copyright 2026 Garena Online Private Limited
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#     http://www.apache.org/licenses/LICENSE-2.0
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+"""Default-ID coverage, deterministic rollouts and MO-Gymnasium alignment."""
+
+import sys
+from contextlib import closing
+from typing import Any
+
+import gymnasium as gym
+import numpy as np
+from absl.testing import absltest, parameterized
+from PIL import Image
+
+from envpool.mo_gymnasium import TASKS
+from envpool.mo_gymnasium.oracle import (
+    MINE_TRIP,
+    action_for,
+    paired_envs,
+    render_pair,
+    reset_pair,
+    step_oracle,
+)
+from envpool.mujoco.render_test_utils import assert_rgb_images
+from envpool.registration import make_dm, make_gymnasium
+
+
+def _check_sprites(
+    actual: np.ndarray, expected: np.ndarray, label: str
+) -> None:
+    assert (
+        actual.shape == expected.shape
+        and actual.dtype == expected.dtype == np.uint8
+    ), label
+    # Compare local scene colors across OpenCV/SDL font and edge rasterizers.
+    # The densest fruit tree has 768 labels. On 16x16 patches the measured
+    # worst mean and peak errors were 5.2 and 28 (on a 0-255 scale).
+    a, b = (
+        np.asarray(Image.fromarray(frame).reduce(16))
+        for frame in (actual, expected)
+    )
+    assert_rgb_images(a, b, label, max_mean_error=6)
+    np.testing.assert_allclose(a, b, rtol=0, atol=36, err_msg=label)
+
+
+def _check_obs(actual: Any, expected: Any, label: str, atol: float) -> None:
+    if isinstance(expected, dict):
+        assert actual.keys() == expected.keys()
+        for key, value in expected.items():
+            _check_obs(actual[key], value, label, atol)
+        return
+    assert np.array_equal(actual[0], actual[1]), label
+    if label.startswith("minecart-rgb"):
+        _check_sprites(actual[0], expected, label)
+    elif actual.dtype.kind in "iu":
+        # BreakableBottles uses Python integers and lists for its Dict fields.
+        np.testing.assert_array_equal(
+            actual[0],
+            expected,
+            strict=isinstance(expected, np.ndarray),
+            err_msg=label,
+        )
+    else:
+        np.testing.assert_allclose(
+            actual[0],
+            expected,
+            atol=atol,
+            rtol=1e-6,
+            strict=True,
+            err_msg=label,
+        )
+
+
+def _check_render(pool: Any, reference: Any, label: str) -> None:
+    if reference.render_mode is None:  # FishWood's renderer returns text.
+        return
+    frames, expected = render_pair(pool, reference)
+    assert_rgb_images(frames[0], frames[1], label)
+    if hasattr(reference.unwrapped, "mujoco_renderer"):
+        assert_rgb_images(frames[0], expected, label, max_mean_error=0.1)
+    else:
+        _check_sprites(frames[0], expected, label)
+
+
+class _MOGymnasiumTest(parameterized.TestCase):
+    """Compare independent transitions from the same random inputs."""
+
+    def test_registry(self) -> None:
+        expected = {
+            name
+            for name, spec in gym.registry.items()
+            if str(spec.entry_point).startswith("mo_gymnasium.")
+        }
+        self.assertEqual(set(TASKS), expected)
+
+    @parameterized.named_parameters(*[
+        (name.replace("-", "_"), name) for name in TASKS
+    ])
+    def test_rollout(self, name: str) -> None:
+        self._rollout(name)
+
+    @parameterized.parameters(
+        ("fruit-tree-v0", {"depth": 5}),
+        ("fruit-tree-v0", {"depth": 7}),
+        ("water-reservoir-v0", {"nO": 4, "penalize": True}),
+        (
+            "water-reservoir-v0",
+            {"nO": 3, "normalized_action": True, "initial_state": [15.0]},
+        ),
+        ("minecart-v0", {"incremental_frame_skip": False}),
+        (
+            "breakable-bottles-v0",
+            {"prob_drop": 1.0, "unbreakable_bottles": True},
+        ),
+    )
+    def test_task_options(self, name: str, options: dict) -> None:
+        self._rollout(name, **options)
+
+    def _rollout(self, name: str, **kwargs: Any) -> None:
+        with paired_envs(name, **kwargs) as (pool, ref):
+            for key in (
+                "action_space",
+                "observation_space",
+                "reward_space",
+                "reward_dim",
+            ):
+                self.assertEqual(
+                    getattr(pool, key), getattr(ref.unwrapped, key)
+                )
+            obs, expected_obs = reset_pair(pool, ref)
+            # Box2D uses float32 body states and weights the shaping terms by
+            # 100. Keep its existing rollout tolerance, including at contact.
+            tol = 2e-4 if "lunar" in name else 1e-6
+            _check_obs(obs, expected_obs, name, tol)
+            _check_render(pool, ref, f"{name} reset")
+            ref.action_space.seed(7)
+            for t in range(1000):
+                action = action_for(name, ref, obs, t)
+                obs, reward, term, trunc, info = pool.step(
+                    np.stack([action, action])
+                )
+                o, r, end, limit, extra = step_oracle(ref, action, info)
+                label = f"{name} step {t + 1}"
+                _check_obs(obs, o, label, tol)
+                self.assertEqual(reward.dtype, np.float32)
+                self.assertEqual(reward.shape, (2, ref.unwrapped.reward_dim))
+                np.testing.assert_array_equal(
+                    reward[0], reward[1], err_msg=label
+                )
+                np.testing.assert_allclose(
+                    reward[0], r, atol=tol, rtol=1e-6, err_msg=label
+                )
+                np.testing.assert_equal(term, [end, end], err_msg=label)
+                np.testing.assert_equal(trunc, [limit, limit], err_msg=label)
+                for key in extra.keys() & info.keys():
+                    value = extra[key]
+                    if key == "status":
+                        value = ("small", "tall", "fireball").index(value)
+                    np.testing.assert_allclose(
+                        info[key],
+                        value,
+                        atol=tol,
+                        rtol=1e-6,
+                        err_msg=f"{label} {key}",
+                    )
+                if t == 4 or end or limit:
+                    _check_render(pool, ref, label)
+                if end or limit:
+                    break
+            else:
+                self.fail(f"{name} did not finish")
+
+    def test_vector_autoreset_and_render_selection(self) -> None:
+        # One slot reaches treasure, the other runs into the time limit.
+        with closing(
+            make_dm(
+                "deep-sea-treasure-v0",
+                num_envs=2,
+                max_episode_steps=1,
+                render_mode="rgb_array",
+            )
+        ) as pool:
+            self.assertEqual(pool.reward_spec().shape, (2,))
+            pool.reset()
+            pool.send(np.array([1, 3]))
+            step = pool.recv()
+            np.testing.assert_allclose(
+                step.reward, np.array([[0.7, -1], [0, -1]])
+            )
+            np.testing.assert_array_equal(step.discount, [0, 1])
+            self.assertTrue(step.last().all())
+            frames = pool.render([1, 0])
+            assert frames is not None
+            self.assertFalse(np.array_equal(frames[0], frames[1]))
+            np.testing.assert_array_equal(frames[:1], pool.render(1))
+            step = pool.step(np.array([1, 3]))
+            self.assertTrue(step.first().all())
+            np.testing.assert_array_equal(step.reward, np.zeros((2, 2)))
+            if sys.platform == "linux":
+                import jax
+
+                handle, _, _, advance = pool.xla()
+                _, step = jax.jit(advance)(
+                    handle, np.array([3, 1], dtype=np.int32)
+                )
+                np.testing.assert_allclose(
+                    step.reward, np.array([[0, -1], [0.7, -1]])
+                )
+
+    def test_missing_cartridge(self) -> None:
+        with self.assertRaisesRegex(ValueError, "rom_path"):
+            make_gymnasium("mo-supermario-v0", rom_path="")
+
+    @parameterized.parameters(4, 5)
+    def test_reacher_reset_velocities(self, version: int) -> None:
+        with closing(
+            make_gymnasium(f"mo-reacher-v{version}", num_envs=4)
+        ) as pool:
+            v = np.array([pool.reset()[1]["qvel0"] for _ in range(8)])
+        moving = 8 if version == 4 else 2
+        self.assertTrue((np.abs(v) <= 0.005).all())
+        np.testing.assert_array_equal(v[:, :, moving:], 0)
+        for axis in (0, 1):
+            self.assertTrue((np.ptp(v[:, :, :moving], axis=axis) > 0).all())
+
+    @parameterized.parameters(
+        ("fishwood-v0", [0, 1], 0, 0.1),
+        ("fishwood-v0", [1, 0], 1, 0.9),
+        ("breakable-bottles-v0", [0, 0, 0, 0, 2, 2, 1, 1], 2, 0.1),
+        ("resource-gathering-v0", [0, 0, 0], 0, 0.1),
+    )
+    def test_random_events(
+        self, name: str, actions: list[int], objective: int, p: float
+    ) -> None:
+        # Observe actual outcomes before any oracle sync. Repeat every slot's
+        # seed to verify the whole sequence of episodes.
+        events = []
+        with closing(
+            make_gymnasium(
+                name, seed=list(range(64)) * 2, num_envs=128, num_threads=2
+            )
+        ) as pool:
+            for _ in range(12):
+                pool.reset()
+                for a in actions:
+                    _, reward, _, _, info = pool.step(np.full(128, a))
+                self.assertTrue(
+                    ((info["draw"] >= 0) & (info["draw"] < 1)).all()
+                )
+                np.testing.assert_array_equal(reward[:64], reward[64:])
+                events.append(reward[:64, objective] != 0)
+        outcomes = np.asarray(events)
+        self.assertLess(
+            abs(outcomes.mean() - p), 0.06
+        )  # over five binomial standard errors
+        self.assertTrue((outcomes[1:] != outcomes[:-1]).any())
+        self.assertTrue((outcomes[:, 1:] != outcomes[:, :-1]).any())
+
+    def test_reservoir_inflow(self) -> None:
+        from mo_gymnasium.envs.water_reservoir.dam_env import DamEnv
+
+        with closing(
+            make_gymnasium("water-reservoir-v0", num_envs=32, num_threads=2)
+        ) as pool:
+            levels = np.concatenate([pool.reset()[0] for _ in range(16)])
+            np.testing.assert_array_equal(
+                np.unique(levels), np.sort(np.float32(DamEnv.s_init))
+            )
+            # Release all the water so the next level measures fresh inflow.
+            levels = np.array([
+                pool.step(np.full((32, 1), 200))[0] for _ in range(32)
+            ])
+        self.assertAlmostEqual(float(levels.mean()), 40, delta=2)
+        self.assertAlmostEqual(float(levels.std()), 10, delta=1.5)
+        self.assertLess(
+            abs(np.corrcoef(levels[1:].flat, levels[:-1].flat)[0, 1]), 0.2
+        )
+
+    @parameterized.parameters(
+        "minecart-v0", "minecart-rgb-v0", "minecart-deterministic-v0"
+    )
+    def test_ore_sales(self, name: str) -> None:
+        sales = []
+        samples = []
+        with closing(
+            make_gymnasium(name, seed=[3, 3, 4, 5], num_envs=4)
+        ) as pool:
+            for _ in range(8):
+                _, info = pool.reset()
+                rotations = info["rotations"]
+                self.assertTrue(((rotations >= 0) & (rotations < 360)).all())
+                for a in MINE_TRIP:
+                    _, r, end, _, info = pool.step(np.full(4, a))
+                    if a == 0:
+                        samples.extend(info["noise"][1:].reshape(-1, 2))
+                    if end.all():
+                        break
+                self.assertTrue(end.all())
+                np.testing.assert_array_equal(r[0], r[1])
+                np.testing.assert_allclose(r[:, :2].sum(axis=1), 1.5)
+                sales.append(r[1:, :2].copy())
+        if "deterministic" in name:
+            np.testing.assert_array_equal(sales, 0.75)
+        else:
+            for axis in (0, 1):
+                self.assertTrue((np.ptp(sales, axis=axis) > 0).all())
+            noise = np.asarray(samples)
+            np.testing.assert_allclose(noise.mean(axis=0), 0, atol=0.4)
+            np.testing.assert_allclose(noise.std(axis=0), 1, atol=0.3)
+            self.assertLess(abs(np.corrcoef(noise.T)[0, 1]), 0.4)
+
+
+if __name__ == "__main__":
+    absltest.main()

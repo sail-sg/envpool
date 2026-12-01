@@ -45,6 +45,9 @@ def _maybe_scalar_int(value: Any) -> int | None:
 def _maybe_discrete_range(
     spec: ArraySpec, spec_type: str
 ) -> tuple[int, int] | None:
+    # A one-component observation vector still has a feature axis.
+    if spec_type == "obs" and any(s != -1 for s in spec.shape):
+        return None
     if np.prod(np.abs(spec.shape)) != 1:
         return None
     minimum = _maybe_scalar_int(spec.minimum)

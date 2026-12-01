@@ -142,6 +142,7 @@ class HighwayEnvFns {
         "high_speed_reward"_.Bind(0.4), "lane_change_reward"_.Bind(0.0),
         "reward_speed_low"_.Bind(20.0), "reward_speed_high"_.Bind(30.0),
         "normalize_reward"_.Bind(true), "offroad_terminal"_.Bind(false),
+        "multi_objective"_.Bind(false),
         "other_vehicles_check_collisions"_.Bind(true),
         "screen_width"_.Bind(600), "screen_height"_.Bind(150),
         "centering_position_x"_.Bind(0.3), "centering_position_y"_.Bind(0.5),
@@ -153,9 +154,17 @@ class HighwayEnvFns {
     const float inf = std::numeric_limits<float>::infinity();
     return MakeDict("obs"_.Bind(Spec<float>(
                         {conf["observation_vehicles_count"_], 5}, {-inf, inf})),
-                    "terminated"_.Bind(Spec<bool>({})),
-                    "info:speed"_.Bind(Spec<float>({})),
+                    TerminationSpec(conf), "info:speed"_.Bind(Spec<float>({})),
+                    "info:original_reward"_.Bind(Spec<double>({})),
                     "info:crashed"_.Bind(Spec<bool>({})));
+  }
+
+  template <typename Config>
+  static Spec<float> RewardSpec(const Config& conf) {
+    if (!conf["multi_objective"_]) {
+      return common_state_spec["reward"_];
+    }
+    return Spec<float>({-1, 3}, {{0, 0, -1}, {1, 1, 0}});
   }
 
   template <typename Config>
@@ -194,11 +203,10 @@ struct Vehicle {
   [[nodiscard]] double Vy() const { return speed * std::sin(heading); }
 };
 
-class HighwayEnv : public Env<HighwayEnvSpec>, public RenderableEnv {
+class HighwayEnv : public TimeLimitEnv<HighwayEnvSpec>, public RenderableEnv {
  public:
   HighwayEnv(const Spec& spec, int env_id);
 
-  bool IsDone() override;
   void Reset() override;
   void Step(const Action& action) override;
   [[nodiscard]] std::pair<int, int> RenderSize(int width,
@@ -219,7 +227,6 @@ class HighwayEnv : public Env<HighwayEnvSpec>, public RenderableEnv {
   int max_episode_steps_;
   int simulation_frequency_;
   int policy_frequency_;
-  int elapsed_step_{0};
   double time_{0.0};
   double ego_spacing_;
   double vehicles_density_;
@@ -231,8 +238,6 @@ class HighwayEnv : public Env<HighwayEnvSpec>, public RenderableEnv {
   bool normalize_reward_;
   bool offroad_terminal_;
   bool other_vehicles_check_collisions_;
-  bool done_{true};
-  bool terminated_{false};
 
   std::vector<Vehicle> vehicles_;
 
@@ -284,9 +289,9 @@ class HighwayEnv : public Env<HighwayEnvSpec>, public RenderableEnv {
   void ChangeLanePolicy(int vehicle_index);
   [[nodiscard]] bool Mobil(int vehicle_index, int lane_index) const;
 
-  [[nodiscard]] double Reward(int action) const;
+  void WriteReward(const State& state) const;
   [[nodiscard]] bool EgoOnRoad() const;
-  void WriteState(float reward);
+  void WriteState(bool terminated);
 };
 
 class HighwayEnvPool : public AsyncEnvPool<HighwayEnv> {
