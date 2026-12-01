@@ -96,6 +96,7 @@ py_library(
     deps = [
         "//envpool/mujoco:mujoco_gym",
         "//envpool/python:api",
+        "//envpool/python:glfw_context",
         requirement("gymnasium"),
     ],
 )

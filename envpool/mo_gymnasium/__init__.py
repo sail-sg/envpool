@@ -12,17 +12,22 @@
 
 from typing import Any
 
-import envpool.mo_gymnasium.mo_gymnasium_envpool as _native
 import gymnasium as gym
+
+from envpool.python.api import py_env
+from envpool.python.env_spec import EnvSpecMixin
+from envpool.python.glfw_context import preload_windows_gl_dlls
+
+from .catalog import TASKS
+
+# Bazel family tests can load these extensions before envpool/__init__.py.
+preload_windows_gl_dlls(strict=True)
+
+import envpool.mo_gymnasium.mo_gymnasium_envpool as _native
 from envpool.mujoco.mujoco_gym_envpool import (
     _MOReacherEnvPool,
     _MOReacherEnvSpec,
 )
-
-from envpool.python.api import py_env
-from envpool.python.env_spec import EnvSpecMixin
-
-from .catalog import TASKS
 
 MOReacherEnvSpec, MOReacherDMEnvPool, MOReacherGymnasiumEnvPool = py_env(
     _MOReacherEnvSpec, _MOReacherEnvPool
