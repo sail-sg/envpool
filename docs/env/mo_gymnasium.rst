@@ -32,6 +32,11 @@ The first submarine dives straight down to a treasure worth 0.7.
 The second moves right. Both pay one unit of time. To optimize a
 weighted sum, use ``reward @ weights`` with one weight per objective.
 
+``pool.config["max_episode_steps"]`` gives the effective step limit.
+FishWood ends at 200 steps, the water reservoir at ``time_limit``
+(default 100), and Highway at ``duration * policy_frequency``.
+Passing a shorter ``max_episode_steps`` truncates the episode earlier.
+
 Tasks and objective order
 -------------------------
 

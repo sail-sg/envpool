@@ -12,10 +12,8 @@
 #ifndef ENVPOOL_MO_GYMNASIUM_TASKS_H_
 #define ENVPOOL_MO_GYMNASIUM_TASKS_H_
 
-#include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstdint>
 #include <limits>
 #include <stdexcept>
 #include <utility>
@@ -51,9 +49,9 @@ auto SampledStateSpec(const Config& conf, const Fields&... fields) {
                   fields...);
 }
 
-template <typename Fns>
-class Task : public TimeLimitEnv<EnvSpec<Fns>> {
-  using Base = TimeLimitEnv<EnvSpec<Fns>>;
+template <typename Fns, template <typename> class SpecType = EnvSpec>
+class Task : public TimeLimitEnv<SpecType<Fns>> {
+  using Base = TimeLimitEnv<SpecType<Fns>>;
 
  public:
   using Base::Base;
@@ -204,6 +202,13 @@ class ResourceGathering : public Task<ResourceFns>, public Canvas {
 };
 
 struct FishWoodFns : Discrete<2> {
+  static constexpr int kHorizon = 200;
+
+  template <typename Config>
+  static int EpisodeLimit(const Config&) {
+    return kHorizon;
+  }
+
   static auto DefaultConfig() {
     return MakeDict("fishproba"_.Bind(0.1), "woodproba"_.Bind(0.9));
   }
@@ -224,7 +229,7 @@ struct FishWoodFns : Discrete<2> {
   }
 };
 
-class FishWood : public Task<FishWoodFns> {
+class FishWood : public Task<FishWoodFns, TimeLimitSpec> {
  public:
   using Task::Task;
   void Reset() override;
@@ -232,9 +237,6 @@ class FishWood : public Task<FishWoodFns> {
 
  private:
   int location_{1};
-  int CurrentMaxEpisodeSteps() const override {
-    return std::min(200, spec_.config["max_episode_steps"_]);
-  }
 };
 
 struct BottleFns : Discrete<3> {
@@ -290,6 +292,11 @@ struct DamFns {
   }
 
   template <typename Config>
+  static int EpisodeLimit(const Config& conf) {
+    return conf["time_limit"_];
+  }
+
+  template <typename Config>
   static auto StateSpec(const Config& conf) {
     const auto& initial = conf["initial_state"_];
     if (conf["nO"_] < 2 || conf["nO"_] > 4 || conf["time_limit"_] <= 0 ||
@@ -313,7 +320,7 @@ struct DamFns {
   }
 };
 
-class Dam : public Task<DamFns>, public Canvas {
+class Dam : public Task<DamFns, TimeLimitSpec>, public Canvas {
  public:
   Dam(const Spec& spec, int id) : Task(spec, id), Canvas(300, 200) {}
   void Reset() override;
@@ -321,10 +328,6 @@ class Dam : public Task<DamFns>, public Canvas {
 
  private:
   void Paint(cv::Mat frame) override;
-  int CurrentMaxEpisodeSteps() const override {
-    return std::min(spec_.config["time_limit"_],
-                    spec_.config["max_episode_steps"_]);
-  }
   float level_{0}, release_{0};
   double inflow_{0};
 };

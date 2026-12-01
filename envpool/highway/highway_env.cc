@@ -17,10 +17,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstdint>
 #include <limits>
 #include <numeric>
-#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -401,24 +399,6 @@ void DrawPolygonOutline(unsigned char* rgb, int width, int height,
 }
 
 }  // namespace
-
-HighwayEnvSpec::HighwayEnvSpec(const ConfigValues& values)
-    : EnvSpec<HighwayEnvFns>(values) {
-  if (config["lanes_count"_] < 1) {
-    throw std::invalid_argument("lanes_count must be positive");
-  }
-  const int frequency = config["policy_frequency"_];
-  if (frequency < 1 || config["simulation_frequency"_] < frequency) {
-    throw std::invalid_argument(
-        "simulation_frequency must be >= positive policy_frequency");
-  }
-  const std::int64_t duration = config["duration"_];
-  if (duration < 1) {
-    throw std::invalid_argument("duration must be positive");
-  }
-  int& limit = config["max_episode_steps"_];
-  limit = static_cast<int>(std::min<std::int64_t>(limit, duration * frequency));
-}
 
 HighwayEnv::HighwayEnv(const Spec& spec, int env_id)
     : TimeLimitEnv(spec, env_id),

@@ -139,7 +139,7 @@ void FishWood::Step(const Action& action) {
   const double p =
       location_ == 1 ? spec_.config["woodproba"_] : spec_.config["fishproba"_];
   const double draw = std::uniform_real_distribution<>(0, 1)(gen_);
-  auto state = NewState(CurrentStep() == 200, draw);
+  auto state = NewState(CurrentStep() == FishWoodFns::kHorizon, draw);
   state["reward"_](0, location_) = draw < p ? 1 : 0;
   location_ = std::clamp(static_cast<int>(action["action"_]), 0, 1);
   state["obs"_] = location_;

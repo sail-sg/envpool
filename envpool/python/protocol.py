@@ -126,14 +126,9 @@ class ArraySpec:
         self.dtype = dtype
         self.shape = shape
         self.is_discrete = is_discrete
-        if element_wise_bounds[0]:
-            self.minimum = np.array(element_wise_bounds[0])
-        else:
-            self.minimum = bounds[0]
-        if element_wise_bounds[1]:
-            self.maximum = np.array(element_wise_bounds[1])
-        else:
-            self.maximum = bounds[1]
+        low, high = element_wise_bounds
+        self.minimum = np.asarray(low, dtype=dtype) if low else bounds[0]
+        self.maximum = np.asarray(high, dtype=dtype) if high else bounds[1]
 
     def __repr__(self) -> str:
         """Beautify debug info."""

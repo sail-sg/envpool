@@ -124,7 +124,7 @@ class _MOGymnasiumTest(parameterized.TestCase):
         ("mo-highway-v0", {"max_episode_steps": 1}),
         ("fruit-tree-v0", {"depth": 5}),
         ("fruit-tree-v0", {"depth": 7}),
-        ("water-reservoir-v0", {"nO": 4, "penalize": True}),
+        ("water-reservoir-v0", {"nO": 4, "penalize": True, "time_limit": 120}),
         (
             "water-reservoir-v0",
             {"nO": 3, "normalized_action": True, "initial_state": [15.0]},
@@ -178,6 +178,8 @@ class _MOGymnasiumTest(parameterized.TestCase):
                 )
                 np.testing.assert_equal(term, [end, end], err_msg=label)
                 np.testing.assert_equal(trunc, [limit, limit], err_msg=label)
+                if limit:
+                    self.assertEqual(t + 1, pool.config["max_episode_steps"])
                 _check_info(info, extra, label, tol)
                 if t == 4 or end or limit:
                     _check_render(pool, ref, label)

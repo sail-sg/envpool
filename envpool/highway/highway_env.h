@@ -25,6 +25,7 @@
 #include <limits>
 #include <optional>
 #include <random>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -150,7 +151,25 @@ class HighwayEnvFns {
   }
 
   template <typename Config>
+  static std::int64_t EpisodeLimit(const Config& conf) {
+    const int frequency = conf["policy_frequency"_];
+    if (frequency < 1 || conf["simulation_frequency"_] < frequency) {
+      throw std::invalid_argument(
+          "simulation_frequency must be >= positive policy_frequency");
+    }
+    const std::int64_t duration = conf["duration"_];
+    if (duration < 1) {
+      throw std::invalid_argument("duration must be positive");
+    }
+    return duration * frequency;
+  }
+
+  template <typename Config>
   static decltype(auto) StateSpec(const Config& conf) {
+    if (conf["lanes_count"_] < 1 || conf["observation_vehicles_count"_] < 1) {
+      throw std::invalid_argument(
+          "lanes_count and observation_vehicles_count must be positive");
+    }
     const float inf = std::numeric_limits<float>::infinity();
     return MakeDict("obs"_.Bind(Spec<float>(
                         {conf["observation_vehicles_count"_], 5}, {-inf, inf})),
@@ -173,11 +192,7 @@ class HighwayEnvFns {
   }
 };
 
-class HighwayEnvSpec : public EnvSpec<HighwayEnvFns> {
- public:
-  explicit HighwayEnvSpec(
-      const ConfigValues& values = kDefaultConfig.AllValues());
-};
+using HighwayEnvSpec = TimeLimitSpec<HighwayEnvFns>;
 
 enum class VehicleKind : std::uint8_t { kMDP = 0, kIDM = 1 };
 

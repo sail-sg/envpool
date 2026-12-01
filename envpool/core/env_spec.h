@@ -17,6 +17,8 @@
 #ifndef ENVPOOL_CORE_ENV_SPEC_H_
 #define ENVPOOL_CORE_ENV_SPEC_H_
 
+#include <algorithm>
+#include <cstdint>
 #include <limits>
 #include <string>
 #include <type_traits>
@@ -96,6 +98,27 @@ class EnvSpec {
       config["batch_size"_] = config["num_envs"_];
     }
   }
+};
+
+// Resolve an intrinsic horizon and an optional shorter user limit before
+// building the public config and allocating any state or action buffers.
+template <typename Fns>
+class TimeLimitSpec : public EnvSpec<Fns> {
+  using Base = EnvSpec<Fns>;
+  using Values = typename Base::ConfigValues;
+
+  static Values Limit(const Values& values) {
+    typename Base::Config config(values);
+    int& steps = config["max_episode_steps"_];
+    steps = static_cast<int>(
+        std::min<std::int64_t>(steps, Fns::EpisodeLimit(config)));
+    return config.AllValues();
+  }
+
+ public:
+  explicit TimeLimitSpec(
+      const Values& values = Base::kDefaultConfig.AllValues())
+      : Base(Limit(values)) {}
 };
 
 #endif  // ENVPOOL_CORE_ENV_SPEC_H_
