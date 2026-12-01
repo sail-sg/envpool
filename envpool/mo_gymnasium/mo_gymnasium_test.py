@@ -179,6 +179,42 @@ class _MOGymnasiumTest(parameterized.TestCase):
             else:
                 self.fail(f"{name} did not finish")
 
+    def test_locomotion_control_interfaces(self) -> None:
+        name = "mo-halfcheetah-v5"
+        with (
+            closing(make_gymnasium(name, num_envs=2)) as pool,
+            closing(make_gymnasium(name, num_envs=2)) as ref,
+        ):
+            pool.reset()
+            ref.reset()
+            pool.action_space.seed(7)
+            action = np.stack([pool.action_space.sample() for _ in range(2)])
+            np.testing.assert_equal(
+                pool.step({"action": action}), ref.step(action)
+            )
+            if sys.platform == "linux":
+                import jax
+
+                handle, _, _, step = pool.xla()
+                advance = jax.jit(step)
+                # Controls are float32, while MuJoCo exchanges float64 states.
+                for x64 in (False, True):
+                    with jax.enable_x64(x64):
+                        action = -action
+                        handle, actual = advance(handle, action)
+                        expected = ref.step(action)
+                        obs = expected[0].astype(
+                            np.float64 if x64 else np.float32
+                        )
+                        np.testing.assert_array_equal(
+                            actual[0], obs, strict=True
+                        )
+                        np.testing.assert_array_equal(
+                            actual[1], expected[1], strict=True
+                        )
+                with self.assertRaisesRegex(ValueError, "expected shape"):
+                    advance.lower(handle, action[:1])
+
     def test_vector_autoreset_and_render_selection(self) -> None:
         # One slot reaches treasure, the other runs into the time limit.
         with closing(

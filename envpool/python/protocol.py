@@ -152,7 +152,6 @@ class EnvPool(Protocol):
     _action_names: list[str]
     _check_action_finished: bool
     _all_env_ids: np.ndarray
-    _last_action_name: str
     _last_action_type: Any
     _last_players_env_id: np.ndarray
     spec: Any

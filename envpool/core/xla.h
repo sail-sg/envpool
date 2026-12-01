@@ -40,8 +40,8 @@ constexpr bool HasContainerType(const std::tuple<T...>& /*unused*/) {
   return (is_container_v<typename T::dtype> || ...);
 }
 inline bool HasDynamicDim(const std::vector<int>& shape) {
-  return std::any_of(shape.begin() + 1, shape.end(),
-                     [](int s) { return s == -1; });
+  return shape.size() > 1 &&
+         std::find(shape.begin() + 1, shape.end(), -1) != shape.end();
 }
 template <typename... T>
 inline bool HasDynamicDim(const std::tuple<T...>& state_spec) {
