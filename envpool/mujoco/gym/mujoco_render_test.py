@@ -13,61 +13,28 @@
 # limitations under the License.
 """Tests for the batched MuJoCo render API."""
 
-import ctypes
-import os
-import platform
-import subprocess
-import sys
 from typing import Any, cast
 
 import numpy as np
 from absl.testing import absltest
 
-from envpool.python.glfw_context import preload_windows_gl_dlls
+from envpool.mujoco.oracle import set_initial_state
+from envpool.mujoco.render_oracle import (
+    activate_viewer,
+    close_oracle,
+    configure_gymnasium_renderer,
+)
 
-preload_windows_gl_dlls(strict=True)
-
-
-def _configure_linux_mujoco_gl() -> None:
-    if platform.system() != "Linux":
-        return
-    if os.environ.get("MUJOCO_GL"):
-        if os.environ["MUJOCO_GL"] == "egl":
-            os.environ.setdefault("EGL_PLATFORM", "surfaceless")
-        return
-    for backend in ("egl", "osmesa"):
-        env = dict(os.environ)
-        env["MUJOCO_GL"] = backend
-        if backend == "egl":
-            env.setdefault("EGL_PLATFORM", "surfaceless")
-        result = subprocess.run(
-            [
-                sys.executable,
-                "-c",
-                (
-                    "import mujoco; "
-                    "ctx = mujoco.GLContext(1, 1); "
-                    "ctx.make_current(); "
-                    "ctx.free()"
-                ),
-            ],
-            env=env,
-            check=False,
-            capture_output=True,
-        )
-        if result.returncode == 0:
-            os.environ["MUJOCO_GL"] = backend
-            if backend == "egl":
-                os.environ.setdefault("EGL_PLATFORM", "surfaceless")
-            return
-
-
-_configure_linux_mujoco_gl()
+configure_gymnasium_renderer()
 
 import gymnasium as gym
-import mujoco
 
 import envpool.mujoco.gym.registration as reg
+from envpool.python.render_test_utils import (
+    check_render_batch,
+    render_array,
+    zero_action,
+)
 from envpool.registration import make_gym
 
 _RENDER_STEPS = 3
@@ -83,139 +50,8 @@ _OFFICIAL_RENDER_TASK_IDS = tuple(
 )
 
 
-def _configure_macos_official_renderer() -> None:
-    if platform.system() != "Darwin":
-        return
-
-    from gymnasium.envs.mujoco import mujoco_rendering
-
-    class _CglContext:
-        def __init__(self, width: int, height: int):
-            del width, height
-            from mujoco.cgl import cgl
-
-            self._pixel_format: Any = None
-            self._context: Any = None
-            self._locked = False
-            attrib = cgl.CGLPixelFormatAttribute
-            profile = cgl.CGLOpenGLProfile
-            preferred_attribs = (
-                attrib.CGLPFAOpenGLProfile,
-                profile.CGLOGLPVersion_Legacy,
-                attrib.CGLPFAColorSize,
-                24,
-                attrib.CGLPFAAlphaSize,
-                8,
-                attrib.CGLPFADepthSize,
-                24,
-                attrib.CGLPFAStencilSize,
-                8,
-                attrib.CGLPFAMultisample,
-                attrib.CGLPFASampleBuffers,
-                1,
-                attrib.CGLPFASample,
-                4,
-                attrib.CGLPFAAccelerated,
-                0,  # terminator
-            )
-            offline_attribs = (
-                attrib.CGLPFAOpenGLProfile,
-                profile.CGLOGLPVersion_Legacy,
-                attrib.CGLPFAColorSize,
-                24,
-                attrib.CGLPFAAlphaSize,
-                8,
-                attrib.CGLPFADepthSize,
-                24,
-                attrib.CGLPFAStencilSize,
-                8,
-                attrib.CGLPFAAllowOfflineRenderers,
-                0,  # terminator
-            )
-
-            if not self._choose_pixel_format(
-                cgl, preferred_attribs
-            ) and not self._choose_pixel_format(cgl, offline_attribs):
-                raise RuntimeError("failed to create CGL pixel format")
-
-            self._context = cgl.CGLContextObj()
-            cgl.CGLCreateContext(
-                self._pixel_format,
-                0,
-                ctypes.byref(self._context),
-            )
-            if not self._context:
-                cgl.CGLReleasePixelFormat(self._pixel_format)
-                self._pixel_format = None
-                raise RuntimeError("failed to create CGL context")
-
-        def _choose_pixel_format(
-            self, cgl: Any, attrib_values: tuple[int, ...]
-        ) -> bool:
-            attribs = (ctypes.c_int * len(attrib_values))(*attrib_values)
-            pixel_format = cgl.CGLPixelFormatObj()
-            num_pixel_formats = cgl.GLint()
-            try:
-                cgl.CGLChoosePixelFormat(
-                    attribs,
-                    ctypes.byref(pixel_format),
-                    ctypes.byref(num_pixel_formats),
-                )
-            except cgl.CGLError:
-                return False
-            if not pixel_format or num_pixel_formats.value == 0:
-                return False
-            self._pixel_format = pixel_format
-            return True
-
-        def make_current(self) -> None:
-            from mujoco.cgl import cgl
-
-            cgl.CGLSetCurrentContext(self._context)
-            # Mirror mujoco.cgl.GLContext's pixel format while keeping the
-            # lock lifecycle idempotent for repeated render() calls.
-            if not self._locked:
-                cgl.CGLLockContext(self._context)
-                self._locked = True
-
-        def free(self) -> None:
-            from mujoco.cgl import cgl
-
-            if self._context:
-                if self._locked:
-                    cgl.CGLUnlockContext(self._context)
-                    self._locked = False
-                cgl.CGLSetCurrentContext(None)
-                cgl.CGLReleaseContext(self._context)
-                self._context = None
-            if self._pixel_format:
-                cgl.CGLReleasePixelFormat(self._pixel_format)
-                self._pixel_format = None
-
-        def __del__(self) -> None:
-            self.free()
-
-    def _import_cgl(width: int, height: int) -> Any:
-        return _CglContext(width, height)
-
-    mujoco_rendering._ALL_RENDERERS["cgl"] = _import_cgl
-    os.environ["MUJOCO_GL"] = "cgl"
-
-
-_configure_macos_official_renderer()
-
-
-def _render_array(env: Any, env_ids: Any = None) -> np.ndarray:
-    frame = env.render(env_ids=env_ids)
-    assert frame is not None
-    return cast(np.ndarray, frame)
-
-
 def _render_official_array(env: gym.Env[Any, Any]) -> np.ndarray:
-    base_env = cast(Any, env.unwrapped)
-    viewer = base_env.mujoco_renderer.viewer
-    if viewer is not None:
-        viewer.make_context_current()
+    activate_viewer(env.unwrapped)
     return cast(np.ndarray, env.render())
 
 
@@ -245,14 +81,6 @@ def _official_viewer_debug(
         f"first_second_mean_delta={float(diff.mean()):.3f}, "
         f"first_second_max_delta={int(diff.max()) if diff.size else 0}"
     )
-
-
-def _zero_action(space: Any, num_envs: int) -> np.ndarray:
-    sample = np.asarray(space.sample())
-    zero = np.zeros_like(sample)
-    if sample.ndim == 0:
-        return np.full((num_envs,), zero.item(), dtype=sample.dtype)
-    return np.repeat(zero[np.newaxis, ...], num_envs, axis=0)
 
 
 def _assert_frames_close(
@@ -288,14 +116,6 @@ def _assert_frames_close(
         )
 
 
-def _reset_official_state(
-    env: gym.Env[Any, Any], qpos: np.ndarray, qvel: np.ndarray
-) -> None:
-    base_env = cast(Any, env.unwrapped)
-    mujoco.mj_resetData(base_env.model, base_env.data)
-    base_env.set_state(qpos, qvel)
-
-
 def _render_official_reset_frame(
     task_id: str,
     qpos: np.ndarray,
@@ -312,12 +132,12 @@ def _render_official_reset_frame(
     )
     try:
         oracle.reset(seed=0)
-        _reset_official_state(oracle, qpos, qvel)
+        set_initial_state(oracle.unwrapped, qpos, qvel)
         frame = _render_official_array(oracle)
         frame_again = _render_official_array(oracle)
         return frame, _official_viewer_debug(oracle, frame, frame_again)
     finally:
-        oracle.close()
+        close_oracle(oracle.unwrapped)
 
 
 class MujocoRenderTest(absltest.TestCase):
@@ -335,23 +155,7 @@ class MujocoRenderTest(absltest.TestCase):
             render_height=48,
         )
         try:
-            env.reset()
-            for step_idx in range(_RENDER_STEPS):
-                frame0 = _render_array(env)
-                frame1 = _render_array(env, env_ids=1)
-                frames = _render_array(env, env_ids=[0, 1])
-                frame0_again = _render_array(env)
-
-                self.assertEqual(frame0.shape, (1, 48, 64, 3))
-                self.assertEqual(frame1.shape, (1, 48, 64, 3))
-                self.assertEqual(frame0.dtype, np.uint8)
-                self.assertEqual(frames.shape, (2, 48, 64, 3))
-                self.assertEqual(frames.dtype, np.uint8)
-                _assert_frames_close(frame0[0], frames[0])
-                _assert_frames_close(frame1[0], frames[1])
-                _assert_frames_close(frame0, frame0_again)
-                if step_idx + 1 < _RENDER_STEPS:
-                    env.step(_zero_action(env.action_space, 2))
+            check_render_batch(env, 48, 64, compare=_assert_frames_close)
         finally:
             env.close()
 
@@ -370,8 +174,8 @@ class MujocoRenderTest(absltest.TestCase):
                 try:
                     env.reset()
                     for step_idx in range(_RENDER_STEPS):
-                        frame = _render_array(env)[0]
-                        frame_again = _render_array(env)[0]
+                        frame = render_array(env)[0]
+                        frame_again = render_array(env)[0]
                         self.assertEqual(frame.shape, (72, 96, 3))
                         self.assertEqual(frame_again.shape, (72, 96, 3))
                         self.assertEqual(frame.dtype, np.uint8)
@@ -383,7 +187,7 @@ class MujocoRenderTest(absltest.TestCase):
                             int(frame_again.max()) - int(frame_again.min()), 0
                         )
                         if step_idx + 1 < _RENDER_STEPS:
-                            env.step(_zero_action(env.action_space, 1))
+                            env.step(zero_action(env.action_space, 1))
                 finally:
                     env.close()
 
@@ -405,7 +209,7 @@ class MujocoRenderTest(absltest.TestCase):
                     _, info = env.reset()
                     qpos = info["qpos0"][0]
                     qvel = info["qvel0"][0]
-                    frame = _render_array(env)[0]
+                    frame = render_array(env)[0]
                     expected, official_debug = _render_official_reset_frame(
                         task_id,
                         qpos,

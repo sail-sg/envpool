@@ -26,7 +26,6 @@ cc_library(
         "acrobot.h",
         "cartpole.h",
         "mountain_car.h",
-        "mountain_car_continuous.h",
         "pendulum.h",
         "render_utils.h",
     ],
@@ -86,6 +85,7 @@ py_test(
     deps = [
         ":classic_control",
         ":classic_control_registration",
+        "//envpool/python:render_test_utils",
         requirement("absl-py"),
         requirement("gymnasium"),
         requirement("numpy"),

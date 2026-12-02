@@ -48,9 +48,7 @@ class XlaMixin:
             action: dict[str, Any] | jnp.ndarray,
             env_id: jnp.ndarray | None = None,
         ) -> Any:
-            action = self._from(action, env_id)
-            self._check_action(action)
-            return _send(handle, *action)
+            return _send(handle, *self._from(action, env_id))
 
         def step(
             handle: jnp.ndarray,

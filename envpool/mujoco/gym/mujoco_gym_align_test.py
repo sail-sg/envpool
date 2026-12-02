@@ -17,7 +17,10 @@ import platform
 import sys
 from typing import Any, no_type_check
 
-from envpool.mujoco.oracle import configure_mujoco_package_shared_lib
+from envpool.mujoco.oracle import (
+    configure_mujoco_package_shared_lib,
+    set_initial_state,
+)
 
 configure_mujoco_package_shared_lib()
 
@@ -104,22 +107,12 @@ class _MujocoGymAlignTest(absltest.TestCase):
     @no_type_check
     def run_space_check(self, env0: gym.Env, env1: Any) -> None:
         """Check observation_space and action space."""
-        """Check observation_space and action space."""
         obs0, obs1 = env0.observation_space, env1.observation_space
         np.testing.assert_allclose(obs0.low, obs1.low)
         np.testing.assert_allclose(obs0.high, obs1.high)
         act0, act1 = env0.action_space, env1.action_space
         np.testing.assert_allclose(act0.low, act1.low)
         np.testing.assert_allclose(act0.high, act1.high)
-
-    @no_type_check
-    def reset_state(
-        self, env: gym.Env, qpos: np.ndarray, qvel: np.ndarray
-    ) -> None:
-        # manually reset
-        base_env = env.unwrapped
-        mujoco.mj_resetData(base_env.model, base_env.data)
-        base_env.set_state(qpos, qvel)
 
     def run_align_check(
         self,
@@ -139,7 +132,9 @@ class _MujocoGymAlignTest(absltest.TestCase):
             env0.reset()
             a = env0.action_space.sample()
             obs, info = env1.reset(np.array([0]))
-            self.reset_state(env0, info["qpos0"][0], info["qvel0"][0])
+            set_initial_state(
+                env0.unwrapped, info["qpos0"][0], info["qvel0"][0]
+            )
             logging.info(f"reset qpos {info['qpos0'][0]}")
             logging.info(f"reset qvel {info['qvel0'][0]}")
             d1 = np.array([False])
@@ -228,10 +223,6 @@ class _MujocoGymAlignTest(absltest.TestCase):
         self.run_align_check("Hopper-v5", env0, env1, no_time_limit=True)
 
     def test_humanoid(self) -> None:
-        if sys.platform == "darwin" and _MUJOCO_V3:
-            self.skipTest(
-                "MuJoCo humanoid alignment is numerically unstable on macOS"
-            )
         env0 = gym.make("Humanoid-v5")
         env1 = make_gymnasium("Humanoid-v5")
         self.run_space_check(env0, env1)

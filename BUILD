@@ -39,8 +39,9 @@ _SETUP_DATA = [
     "setup.cfg",
     "//envpool",
     "//third_party/gfootball:setup_py_data",
-    # Materialize the synthetic motion for installed-wheel tests, not packaging.
+    # Materialize external test inputs outside the wheel's package tree.
     "//third_party/mjlab:testdata",
+    "//third_party/mo_gymnasium:testdata",
 ]
 
 _SETUP_DEPS = [

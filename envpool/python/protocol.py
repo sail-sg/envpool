@@ -103,6 +103,10 @@ class EnvSpec(Protocol):
         """Specs of the actions of the environment in gymnasium format."""
 
     @property
+    def reward_space(self) -> Any:
+        """Single-player reward space of a multi-objective task."""
+
+    @property
     def reward_threshold(self) -> float | None:
         """Reward threshold, None for no threshold."""
 
@@ -122,14 +126,9 @@ class ArraySpec:
         self.dtype = dtype
         self.shape = shape
         self.is_discrete = is_discrete
-        if element_wise_bounds[0]:
-            self.minimum = np.array(element_wise_bounds[0])
-        else:
-            self.minimum = bounds[0]
-        if element_wise_bounds[1]:
-            self.maximum = np.array(element_wise_bounds[1])
-        else:
-            self.maximum = bounds[1]
+        low, high = element_wise_bounds
+        self.minimum = np.asarray(low, dtype=dtype) if low else bounds[0]
+        self.maximum = np.asarray(high, dtype=dtype) if high else bounds[1]
 
     def __repr__(self) -> str:
         """Beautify debug info."""
@@ -148,7 +147,6 @@ class EnvPool(Protocol):
     _action_names: list[str]
     _check_action_finished: bool
     _all_env_ids: np.ndarray
-    _last_action_name: str
     _last_action_type: Any
     _last_players_env_id: np.ndarray
     spec: Any
@@ -319,6 +317,9 @@ class EnvPool(Protocol):
 class DMEnvPool(EnvPool, Protocol):
     """dm_env-compatible EnvPool interface."""
 
+    def reward_spec(self) -> Any:
+        """Dm reward spec."""
+
     def observation_spec(self) -> Any:
         """Dm observation spec."""
 
@@ -372,6 +373,14 @@ class GymnasiumEnvPool(EnvPool, Protocol):
     @property
     def single_action_space(self) -> Any:
         """Gymnasium single sub-environment action space."""
+
+    @property
+    def reward_space(self) -> Any:
+        """Single sub-environment objective bounds."""
+
+    @property
+    def reward_dim(self) -> int:
+        """Number of objectives in each reward vector."""
 
     @overload
     def recv(

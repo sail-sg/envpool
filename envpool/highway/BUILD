@@ -120,10 +120,7 @@ py_library(
 py_test(
     name = "highway_deterministic_test",
     size = "enormous",
-    srcs = [
-        "highway_deterministic_test.py",
-        "highway_oracle_util.py",
-    ],
+    srcs = ["highway_deterministic_test.py"],
     imports = ["../.."],
     deps = [
         ":highway",
@@ -134,20 +131,28 @@ py_test(
     ],
 )
 
+py_library(
+    name = "oracle",
+    testonly = True,
+    srcs = ["highway_oracle_util.py"],
+    deps = [
+        ":highway_registration",
+        requirement("gymnasium"),
+        requirement("highway-env"),
+        requirement("numpy"),
+    ],
+)
+
 py_test(
     name = "highway_align_test",
     size = "enormous",
-    srcs = [
-        "highway_align_test.py",
-        "highway_oracle_util.py",
-    ],
+    srcs = ["highway_align_test.py"],
     imports = ["../.."],
     deps = [
         ":highway",
-        ":highway_registration",
+        ":oracle",
         requirement("absl-py"),
         requirement("gymnasium"),
-        requirement("highway-env"),
         requirement("numpy"),
     ],
 )
@@ -155,18 +160,14 @@ py_test(
 py_test(
     name = "highway_render_test",
     size = "enormous",
-    srcs = [
-        "highway_align_test.py",
-        "highway_oracle_util.py",
-        "highway_render_test.py",
-    ],
+    srcs = ["highway_render_test.py"],
     imports = ["../.."],
     deps = [
         ":highway",
-        ":highway_registration",
+        ":oracle",
+        "//envpool/python:render_test_utils",
         requirement("absl-py"),
         requirement("gymnasium"),
-        requirement("highway-env"),
         requirement("numpy"),
     ],
 )
@@ -174,19 +175,13 @@ py_test(
 py_test(
     name = "highway_official_align_test",
     size = "enormous",
-    srcs = [
-        "highway_align_test.py",
-        "highway_official_align_test.py",
-        "highway_official_coverage_test.py",
-        "highway_oracle_util.py",
-    ],
+    srcs = ["highway_official_align_test.py"],
     imports = ["../.."],
     deps = [
         ":highway",
-        ":highway_registration",
+        ":oracle",
         requirement("absl-py"),
         requirement("gymnasium"),
-        requirement("highway-env"),
         requirement("numpy"),
     ],
 )
@@ -194,17 +189,13 @@ py_test(
 py_test(
     name = "highway_official_coverage_test",
     size = "enormous",
-    srcs = [
-        "highway_official_coverage_test.py",
-        "highway_oracle_util.py",
-    ],
+    srcs = ["highway_official_coverage_test.py"],
     imports = ["../.."],
     deps = [
         ":highway",
-        ":highway_registration",
+        ":oracle",
         requirement("absl-py"),
         requirement("gymnasium"),
-        requirement("highway-env"),
         requirement("numpy"),
     ],
 )

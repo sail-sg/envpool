@@ -22,7 +22,7 @@ import tempfile
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
-from typing import Callable, get_type_hints
+from typing import Any, Callable, get_type_hints
 from unittest import mock
 
 import dm_env
@@ -70,6 +70,7 @@ _FAMILY_SMOKE_TASKS: dict[str, tuple[str, ...]] = {
     "envpool.craftax": ("Craftax-Symbolic-v1",),
     "envpool.gfootball": ("gfootball/academy_empty_goal_close-v1",),
     "envpool.gymnax": ("Gymnax/Breakout-MinAtar",),
+    "envpool.mo_gymnasium": ("mo-reacher-v5", "deep-sea-treasure-v0"),
     "envpool.highway": ("HighwayFast-v0",),
     "envpool.jumanji": ("Game2048-v1",),
     "envpool.marlgrid": (
@@ -593,6 +594,43 @@ class _MakeTest(absltest.TestCase):
             obs, _, _, _, info = pool.step(pool.action_space.sample()[None])
             self.assertEqual(obs["vision"].dtype, np.uint8)
             self.assertIn(info["cost"][0], (0, 1))
+
+    def test_mo_gymnasium_public_resets(self) -> None:
+        from envpool.mo_gymnasium import TASKS
+        from envpool.python.seed_test_utils import check_seeded_resets
+
+        for name, (pool, config) in TASKS.items():
+            stochastic = config.get("multi_objective", False) or pool in (
+                "Dam",
+                "MOReacher",
+            )
+            expected = (stochastic, stochastic, stochastic)
+            options: dict[str, Any] = {}
+            if pool == "MinecartRgb":
+                # Each mine's appearance is sampled once for the life of a slot.
+                expected = (True, False, True)
+            if pool == "MOSuperMarioBros":
+                root = Path(__file__).parents[1]
+                if "TEST_SRCDIR" not in os.environ:
+                    root /= "bazel-bin"
+                options["rom_path"] = str(
+                    root / "third_party/mo_gymnasium/testdata/mario.nes"
+                )
+            # Test builds also expose the independent initial physics draws.
+            fields = envpool.make_spec(name).state_array_spec
+            draws = {
+                k: expected
+                for k in ("qpos0", "qvel0", "initial_force", "terrain_heights")
+                if "info:" + k in fields
+            }
+            check_seeded_resets(
+                self,
+                name,
+                expected=expected,
+                info_keys=tuple(draws),
+                field_expectations=draws,
+                **options,
+            )
 
     def test_make_mujoco_dmc(self) -> None:
         self.check_step([

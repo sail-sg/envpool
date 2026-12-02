@@ -20,6 +20,7 @@
 #include "envpool/mujoco/gym/humanoid_standup.h"
 #include "envpool/mujoco/gym/inverted_double_pendulum.h"
 #include "envpool/mujoco/gym/inverted_pendulum.h"
+#include "envpool/mujoco/gym/mo_reacher.h"
 #include "envpool/mujoco/gym/pusher.h"
 #include "envpool/mujoco/gym/reacher.h"
 #include "envpool/mujoco/gym/swimmer.h"
@@ -88,6 +89,9 @@ using GymPusherPixelEnvPool = PyEnvPool<mujoco_gym::PusherPixelEnvPool>;
 using GymReacherEnvSpec = PyEnvSpec<mujoco_gym::ReacherEnvSpec>;
 using GymReacherEnvPool = PyEnvPool<mujoco_gym::ReacherEnvPool>;
 
+using MOReacherEnvSpec = PyEnvSpec<mujoco_gym::MOReacher::Spec>;
+using MOReacherEnvPool = PyEnvPool<AsyncEnvPool<mujoco_gym::MOReacher>>;
+
 using GymReacherPixelEnvSpec = PyEnvSpec<mujoco_gym::ReacherPixelEnvSpec>;
 using GymReacherPixelEnvPool = PyEnvPool<mujoco_gym::ReacherPixelEnvPool>;
 
@@ -123,6 +127,7 @@ PYBIND11_MODULE(mujoco_gym_envpool, m) {
   REGISTER(m, GymPusherEnvSpec, GymPusherEnvPool)
   REGISTER(m, GymPusherPixelEnvSpec, GymPusherPixelEnvPool)
   REGISTER(m, GymReacherEnvSpec, GymReacherEnvPool)
+  REGISTER(m, MOReacherEnvSpec, MOReacherEnvPool)
   REGISTER(m, GymReacherPixelEnvSpec, GymReacherPixelEnvPool)
   REGISTER(m, GymSwimmerEnvSpec, GymSwimmerEnvPool)
   REGISTER(m, GymSwimmerPixelEnvSpec, GymSwimmerPixelEnvPool)

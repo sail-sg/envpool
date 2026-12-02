@@ -401,14 +401,11 @@ void DrawPolygonOutline(unsigned char* rgb, int width, int height,
 }  // namespace
 
 HighwayEnv::HighwayEnv(const Spec& spec, int env_id)
-    : Env<HighwayEnvSpec>(spec, env_id),
+    : TimeLimitEnv(spec, env_id),
       lanes_count_(spec.config["lanes_count"_]),
       traffic_vehicle_count_(spec.config["vehicles_count"_]),
       obs_vehicle_count_(spec.config["observation_vehicles_count"_]),
       initial_lane_id_(spec.config["initial_lane_id"_]),
-      max_episode_steps_(
-          std::max(1, static_cast<int>(spec.config["duration"_]) *
-                          static_cast<int>(spec.config["policy_frequency"_]))),
       simulation_frequency_(spec.config["simulation_frequency"_]),
       policy_frequency_(spec.config["policy_frequency"_]),
       ego_spacing_(spec.config["ego_spacing"_]),
@@ -421,20 +418,7 @@ HighwayEnv::HighwayEnv(const Spec& spec, int env_id)
       normalize_reward_(spec.config["normalize_reward"_]),
       offroad_terminal_(spec.config["offroad_terminal"_]),
       other_vehicles_check_collisions_(
-          spec.config["other_vehicles_check_collisions"_]),
-      uniform01_(0.0, 1.0) {
-  if (lanes_count_ < 1) {
-    throw std::invalid_argument("lanes_count must be positive");
-  }
-  if (policy_frequency_ < 1 || simulation_frequency_ < policy_frequency_) {
-    throw std::invalid_argument(
-        "simulation_frequency must be >= positive policy_frequency");
-  }
-}
-
-bool HighwayEnv::IsDone() { return done_; }
-
-int HighwayEnv::CurrentMaxEpisodeSteps() const { return max_episode_steps_; }
+          spec.config["other_vehicles_check_collisions"_]) {}
 
 double HighwayEnv::Uniform(double low, double high) {
   return low + (high - low) * uniform01_(gen_);
@@ -534,13 +518,10 @@ void HighwayEnv::CreateVehicles() {
 }
 
 void HighwayEnv::Reset() {
-  elapsed_step_ = 0;
   time_ = 0.0;
-  done_ = false;
-  terminated_ = false;
   ResetRoad();
   CreateVehicles();
-  WriteState(0.0f);
+  WriteState(false);
 }
 
 void HighwayEnv::ApplyMetaAction(int action) {
@@ -552,7 +533,6 @@ void HighwayEnv::ApplyMetaAction(int action) {
 
 void HighwayEnv::Step(const Action& action) {
   const int act = action["action"_];
-  ++elapsed_step_;
   time_ += 1.0 / static_cast<double>(policy_frequency_);
   const int frames = simulation_frequency_ / policy_frequency_;
   const double dt = 1.0 / static_cast<double>(simulation_frequency_);
@@ -565,9 +545,7 @@ void HighwayEnv::Step(const Action& action) {
     RoadStep(dt);
   }
 
-  terminated_ = vehicles_[0].crashed || (offroad_terminal_ && !EgoOnRoad());
-  done_ = terminated_ || elapsed_step_ >= max_episode_steps_;
-  WriteState(static_cast<float>(Reward(act)));
+  WriteState(vehicles_[0].crashed || (offroad_terminal_ && !EgoOnRoad()));
 }
 
 int HighwayEnv::SpeedToIndex(const Vehicle& vehicle, double speed) const {
@@ -839,7 +817,6 @@ void HighwayEnv::ChangeLanePolicy(int vehicle_index) {
     }
     if (Mobil(vehicle_index, lane)) {
       vehicle.target_lane_index = lane;
-      return;
     }
   }
 }
@@ -885,26 +862,38 @@ bool HighwayEnv::Mobil(int vehicle_index, int lane_index) const {
 
 bool HighwayEnv::EgoOnRoad() const { return LaneOnRoad(vehicles_[0]); }
 
-double HighwayEnv::Reward(int action) const {
-  (void)action;
+void HighwayEnv::WriteReward(const State& state) const {
+  const auto& out = state["reward"_];
+  if (CurrentStep() == 0 || !EgoOnRoad()) {
+    out.Fill(0);
+    state["info:original_reward"_] = 0;
+    return;
+  }
   const Vehicle& ego = vehicles_[0];
-  const auto lane = static_cast<double>(ego.target_lane_index);
+  const double lane = static_cast<double>(ego.target_lane_index) /
+                      std::max(lanes_count_ - 1, 1);
   const double forward_speed = ego.speed * std::cos(ego.heading);
-  const double scaled_speed =
-      LMap(forward_speed, reward_speed_low_, reward_speed_high_, 0.0, 1.0);
+  const double speed =
+      Clip(LMap(forward_speed, reward_speed_low_, reward_speed_high_, 0.0, 1.0),
+           0.0, 1.0);
   double reward = collision_reward_ * static_cast<double>(ego.crashed) +
-                  right_lane_reward_ * lane / std::max(lanes_count_ - 1, 1) +
-                  high_speed_reward_ * Clip(scaled_speed, 0.0, 1.0);
+                  right_lane_reward_ * lane + high_speed_reward_ * speed;
   if (normalize_reward_) {
     reward = LMap(reward, collision_reward_,
                   high_speed_reward_ + right_lane_reward_, 0.0, 1.0);
   }
-  return reward * static_cast<double>(EgoOnRoad());
+  state["info:original_reward"_] = reward;
+  if (spec_.config["multi_objective"_]) {
+    out(0, 0) = speed;
+    out(0, 1) = lane;
+    out(0, 2) = ego.crashed ? -1 : 0;
+  } else {
+    out = reward;
+  }
 }
 
-void HighwayEnv::WriteState(float reward) {
-  auto state = Allocate();
-  state["terminated"_] = terminated_;
+void HighwayEnv::WriteState(bool terminated) {
+  auto state = Transition(0, terminated);
   const Vehicle& ego = vehicles_[0];
   auto obs = state["obs"_];
 
@@ -957,7 +946,7 @@ void HighwayEnv::WriteState(float reward) {
     write_row(row, 0.0, 0.0, 0.0, 0.0, 0.0);
   }
 
-  state["reward"_] = reward;
+  WriteReward(state);
   state["info:speed"_] = static_cast<float>(ego.speed);
   state["info:crashed"_] = ego.crashed;
 }
@@ -1133,7 +1122,7 @@ HighwayDebugState HighwayEnv::DebugState() const {
   state.lanes_count = lanes_count_;
   state.simulation_frequency = simulation_frequency_;
   state.policy_frequency = policy_frequency_;
-  state.elapsed_step = elapsed_step_;
+  state.elapsed_step = CurrentStep();
   state.time = time_;
   state.vehicles.reserve(vehicles_.size());
   for (const auto& v : vehicles_) {

@@ -21,8 +21,10 @@
 #include <mujoco.h>
 
 #include <array>
+#include <cmath>
 #include <cstring>
 #include <fstream>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -41,6 +43,38 @@ using envpool::mujoco::RenderHeightOrDefault;
 using envpool::mujoco::RenderWidthOrDefault;
 using envpool::mujoco::StackSpec;
 
+struct LocomotionFns {
+  template <typename Config>
+  static Spec<float> RewardSpec(const Config& conf) {
+    if (!conf["multi_objective"_]) {
+      return common_state_spec["reward"_];
+    }
+    int n = 2;
+    if constexpr (any_match<decltype("cost_objective"_),
+                            typename Config::Keys>::value) {
+      n += conf["cost_objective"_];
+    }
+    const float inf = std::numeric_limits<float>::infinity();
+    return Spec<float>({-1, n}, {-inf, inf});
+  }
+};
+
+// Ant and Hopper either penalize both motion objectives by the weighted
+// control cost or return the negative unweighted energy as a third objective.
+inline void WriteCostObjectives(const TArray<float>& reward, mjtNum x, mjtNum y,
+                                mjtNum energy, mjtNum ctrl_cost, mjtNum bonus) {
+  if (reward.size == 1) {
+    return;
+  }
+  if (reward.size == 3) {
+    reward(0, 2) = -energy + bonus;
+  } else {
+    bonus -= ctrl_cost;
+  }
+  reward(0, 0) = x + bonus;
+  reward(0, 1) = y + bonus;
+}
+
 // The six locomotion tasks measure velocity in different frames. Publish
 // exactly the velocity used for reward, including in speed-limited variants.
 template <typename EnvSpecT>
@@ -49,6 +83,38 @@ class LocomotionEnv : public TimeLimitEnv<EnvSpecT> {
   using TimeLimitEnv<EnvSpecT>::TimeLimitEnv;
 
  protected:
+  struct RewardTerms {
+    mjtNum forward;
+    mjtNum ctrl_cost;
+    float total;
+  };
+
+  RewardTerms ComputeReward(mjtNum vx, mjtNum energy, mjtNum healthy = 0,
+                            mjtNum contact_cost = 0) const {
+    const auto& config = this->spec_.config;
+    const mjtNum forward = vx * config["forward_reward_weight"_];
+    const mjtNum ctrl_cost = energy * config["ctrl_cost_weight"_];
+    return {forward, ctrl_cost,
+            static_cast<float>(forward + healthy - ctrl_cost - contact_cost)};
+  }
+
+  std::pair<mjtNum, bool> Survival(bool healthy) const {
+    const auto& config = this->spec_.config;
+    const bool terminated = !healthy && config["terminate_when_unhealthy"_];
+    const bool bonus =
+        healthy || (terminated && config["legacy_healthy_reward"_]);
+    return {bonus ? config["healthy_reward"_] : 0.0, terminated};
+  }
+
+  // Gymnasium v5 reports the root coordinates even when velocity is
+  // measured at the torso or the center of mass.
+  void WritePosition(const typename Env<EnvSpecT>::State& state,
+                     const mjtNum* position) const {
+    state["info:x_position"_] = position[0];
+    state["info:y_position"_] = position[1];
+    state["info:distance_from_origin"_] = std::hypot(position[0], position[1]);
+  }
+
   virtual typename Env<EnvSpecT>::State VelocityTransition(float reward,
                                                            bool terminated,
                                                            mjtNum vx,

@@ -108,6 +108,18 @@ class GymnasiumEnvPoolMixin:
         return self.action_space
 
     @property
+    def reward_space(self: Any) -> gymnasium.spaces.Box:
+        """Single sub-environment objective bounds."""
+        if not hasattr(self, "_reward_space"):
+            self._reward_space = self.spec.reward_space
+        return self._reward_space
+
+    @property
+    def reward_dim(self: Any) -> int:
+        """Number of objectives in each reward vector."""
+        return self.reward_space.shape[0]
+
+    @property
     def observation_space(self: Any) -> gymnasium.Space | dict[str, Any]:
         """Observation space from EnvSpec."""
         if not hasattr(self, "_gym_observation_space"):

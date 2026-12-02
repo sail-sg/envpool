@@ -138,8 +138,8 @@ strategy, and scope. Prefer the simplest sound way to establish correctness.
 9. Register every supported env ID and EnvPool alias.
 10. Add docs:
    - env doc page under `docs/env/`
-   - docs index entry if needed
-   - README support-list entry if this is a new supported family
+   - Append each new family to the end of the support list in `README.md`
+     and the Environment toctree in `docs/index.rst`, in the order added.
 11. If the env has visual output and render is shipped, update the doc page with
     render results.
     - Keep render images on the doc page, not in README.

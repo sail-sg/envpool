@@ -14,7 +14,6 @@
 
 """Test and documentation helpers for the pinned Safety-Gymnasium oracle."""
 
-import os
 import shutil
 import tempfile
 from collections.abc import Iterator
@@ -23,31 +22,27 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
-from envpool.mujoco.oracle import configure_mujoco_package_shared_lib
-from envpool.mujoco.render_oracle import (
-    configure_linux_mujoco_gl,
-    configure_macos_mujoco_renderer,
-    configure_windows_mujoco_renderer,
+from envpool.mujoco.oracle import (
+    configure_mujoco_package_shared_lib,
+    set_initial_state,
 )
-from envpool.python.glfw_context import preload_windows_gl_dlls
+from envpool.mujoco.render_oracle import (
+    activate_viewer,
+    configure_gymnasium_renderer,
+)
+from envpool.mujoco.render_oracle import (
+    close_oracle as close_oracle,
+)
 
-preload_windows_gl_dlls(strict=True)
 configure_mujoco_package_shared_lib(include_linux=True)
-configure_linux_mujoco_gl()
+configure_gymnasium_renderer()
 
 import gymnasium as gym
 import mujoco
 import numpy as np
 import safety_gymnasium
-from gymnasium.envs.mujoco import mujoco_rendering
 from gymnasium.envs.registration import load_env_creator
 from safety_gymnasium import world
-
-configure_macos_mujoco_renderer()
-configure_windows_mujoco_renderer()
-mujoco_rendering._ALL_RENDERERS[os.environ.get("MUJOCO_GL", "glfw")] = (
-    mujoco.GLContext
-)
 
 
 @contextmanager
@@ -100,8 +95,7 @@ def reset_oracle(env: Any, info: dict) -> Any:
     """Rebuild the official world from the native initial random draws."""
     if "qpos0" in info:
         env.reset(seed=1)
-        mujoco.mj_resetData(env.model, env.data)
-        env.set_state(info["qpos0"][0], info["qvel0"][0])
+        set_initial_state(env, info["qpos0"][0], info["qvel0"][0])
         return env._get_obs()
 
     task = env.task
@@ -156,25 +150,6 @@ def sync_inputs(env: Any, info: dict) -> None:
             xy[:] = target
 
         obstacle.move = move
-
-
-def activate_viewer(env: Any) -> Any:
-    """Restore the official context after the native render releases its own."""
-    renderer = env.task if hasattr(env, "task") else env.mujoco_renderer
-    viewer = renderer.viewer
-    if viewer is not None:
-        viewer.make_context_current()
-    return viewer
-
-
-def close_oracle(env: Any) -> None:
-    """Release the oracle's MuJoCo buffers while its GL context is current."""
-    # Gymnasium's OffScreenViewer.close() also terminates GLFW globally,
-    # invalidating other windows even when the oracle uses WGL.
-    viewer = activate_viewer(env)
-    if viewer is not None:
-        viewer.con.free()
-        viewer.free()
 
 
 def render_oracle(env: Any, camera_id: int | None = None) -> np.ndarray:

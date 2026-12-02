@@ -23,6 +23,18 @@ import shutil
 import sys
 import tempfile
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    import numpy as np
+
+
+def set_initial_state(env: Any, qpos: np.ndarray, qvel: np.ndarray) -> None:
+    """Clear solver history before setting a Gymnasium oracle's initial state."""
+    import mujoco
+
+    mujoco.mj_resetData(env.model, env.data)
+    env.set_state(qpos, qvel)
 
 
 def runfiles_root() -> Path:

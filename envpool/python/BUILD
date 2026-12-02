@@ -25,6 +25,14 @@ py_library(
 )
 
 py_library(
+    name = "render_test_utils",
+    testonly = True,
+    srcs = ["render_test_utils.py"],
+    imports = ["../.."],
+    deps = [requirement("numpy")],
+)
+
+py_library(
     name = "seed_test_utils",
     srcs = ["seed_test_utils.py"],
     imports = ["../.."],

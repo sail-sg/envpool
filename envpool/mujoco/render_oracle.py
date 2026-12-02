@@ -23,6 +23,42 @@ import sys
 from typing import Any, ClassVar
 
 
+def configure_gymnasium_renderer() -> None:
+    """Register the native offscreen GL backend with Gymnasium."""
+    from envpool.python.glfw_context import preload_windows_gl_dlls
+
+    preload_windows_gl_dlls(strict=True)
+    configure_linux_mujoco_gl()
+
+    import mujoco
+    from gymnasium.envs.mujoco import mujoco_rendering
+
+    configure_macos_mujoco_renderer()
+    configure_windows_mujoco_renderer()
+    mujoco_rendering._ALL_RENDERERS[os.environ.get("MUJOCO_GL", "glfw")] = (
+        mujoco.GLContext
+    )
+
+
+def activate_viewer(env: Any) -> Any:
+    """Restore the official context after the native render releases its own."""
+    renderer = env.task if hasattr(env, "task") else env.mujoco_renderer
+    viewer = renderer.viewer
+    if viewer is not None:
+        viewer.make_context_current()
+    return viewer
+
+
+def close_oracle(env: Any) -> None:
+    """Release the oracle's MuJoCo buffers while its GL context is current."""
+    # Gymnasium's OffScreenViewer.close() also terminates GLFW globally,
+    # invalidating other windows even when the oracle uses WGL.
+    viewer = activate_viewer(env)
+    if viewer is not None:
+        viewer.con.free()
+        viewer.free()
+
+
 def configure_linux_mujoco_gl() -> None:
     """Select a usable Linux GL backend before importing MuJoCo bindings."""
     if platform.system() != "Linux":

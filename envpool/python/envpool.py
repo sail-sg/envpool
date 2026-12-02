@@ -151,7 +151,6 @@ class EnvPoolMixin(ABC):
     def _check_action(self: EnvPool, actions: list[np.ndarray]) -> None:
         if hasattr(self, "_check_action_finished"):  # only check once
             return
-        self._check_action_finished = True
         for a, (k, v) in zip(
             actions, self.spec.action_array_spec.items(), strict=False
         ):
@@ -170,6 +169,7 @@ class EnvPoolMixin(ABC):
                     raise RuntimeError(
                         f'Expected shape {("num_env", *shape)} with action "{k}", got {a.shape}'
                     )
+        self._check_action_finished = True
 
     def _from(
         self: EnvPool,
@@ -177,6 +177,10 @@ class EnvPoolMixin(ABC):
         env_id: np.ndarray | None = None,
     ) -> list[np.ndarray]:
         """Convert action to C++-acceptable format."""
+        if not hasattr(self, "_action_names"):
+            self._last_action_type = self._spec._action_spec[-1][0]
+            self._action_names = self._spec._action_keys
+        key = self._action_names[-1]
         if isinstance(action, dict):
             paths: list[tuple[str, ...]]
             values: list[Any]
@@ -184,18 +188,11 @@ class EnvPoolMixin(ABC):
             adict = {
                 ".".join(p): v for p, v in zip(paths, values, strict=False)
             }
-        else:  # only 3 keys in action_keys
-            if not hasattr(self, "_last_action_type"):
-                self._last_action_type = self._spec._action_spec[-1][0]
-            if not hasattr(self, "_last_action_name"):
-                self._last_action_name = self._spec._action_keys[-1]
-            if isinstance(action, np.ndarray):
-                # else it could be a jax array, when using xla
-                action = action.astype(
-                    self._last_action_type,
-                    order="C",
-                )
-            adict = {self._last_action_name: action}
+        else:
+            adict = {key: action}
+        # A single control has the same dtype and layout in either form.
+        if len(self._action_names) == 3 and isinstance(adict[key], np.ndarray):
+            adict[key] = adict[key].astype(self._last_action_type, order="C")
         if env_id is None:
             if "env_id" not in adict:
                 adict["env_id"] = self.all_env_ids
@@ -203,8 +200,6 @@ class EnvPoolMixin(ABC):
             adict["env_id"] = env_id.astype(np.int32)
         if "players.env_id" not in adict:
             adict["players.env_id"] = self._infer_players_env_id(adict)
-        if not hasattr(self, "_action_names"):
-            self._action_names = self._spec._action_keys
         return [adict[k] for k in self._action_names]
 
     def __len__(self: EnvPool) -> int:

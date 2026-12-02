@@ -32,9 +32,9 @@ cc_library(
     ],
     copts = _COPTS,
     deps = [
+        "//envpool/utils:font",
         "//envpool/utils:random",
         "//third_party/mpe2:metadata_headers",
-        "@freetype",
     ],
 )
 

@@ -14,8 +14,7 @@
 
 #include "envpool/box2d/bipedal_walker.h"
 #include "envpool/box2d/car_racing.h"
-#include "envpool/box2d/lunar_lander_continuous.h"
-#include "envpool/box2d/lunar_lander_discrete.h"
+#include "envpool/box2d/lunar_lander.h"
 #include "envpool/core/py_envpool.h"
 
 using CarRacingEnvSpec = PyEnvSpec<box2d::CarRacingEnvSpec>;

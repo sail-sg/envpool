@@ -180,6 +180,7 @@ cc_library(
         "gym/humanoid_standup.h",
         "gym/inverted_double_pendulum.h",
         "gym/inverted_pendulum.h",
+        "gym/mo_reacher.h",
         "gym/mujoco_env.h",
         "gym/pusher.h",
         "gym/reacher.h",
@@ -864,6 +865,9 @@ py_test(
     deps = [
         ":mujoco_gym",
         ":mujoco_gym_registration",
+        ":mujoco_oracle",
+        ":mujoco_render_oracle",
+        "//envpool/python:render_test_utils",
         requirement("numpy"),
         requirement("absl-py"),
         requirement("gymnasium"),

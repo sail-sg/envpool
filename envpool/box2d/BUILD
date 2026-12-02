@@ -34,8 +34,7 @@ cc_library(
         "car_dynamics.h",
         "car_racing.h",
         "car_racing_env.h",
-        "lunar_lander_continuous.h",
-        "lunar_lander_discrete.h",
+        "lunar_lander.h",
         "lunar_lander_env.h",
         "utils.h",
     ],
@@ -72,6 +71,13 @@ py_library(
     ],
 )
 
+py_library(
+    name = "oracle",
+    testonly = True,
+    srcs = ["oracle.py"],
+    imports = ["../.."],
+)
+
 py_test(
     name = "box2d_align_test",
     size = "enormous",
@@ -80,6 +86,8 @@ py_test(
     deps = [
         ":box2d",
         ":box2d_registration",
+        ":oracle",
+        "//envpool/python:render_test_utils",
         requirement("absl-py"),
         requirement("box2d"),
         requirement("gymnasium"),
@@ -109,6 +117,8 @@ py_test(
     deps = [
         ":box2d",
         ":box2d_registration",
+        ":oracle",
+        "//envpool/python:render_test_utils",
         requirement("absl-py"),
         requirement("box2d"),
         requirement("gymnasium"),
@@ -125,6 +135,7 @@ py_test(
     deps = [
         ":box2d",
         ":box2d_registration",
+        ":oracle",
         requirement("absl-py"),
         requirement("box2d"),
         requirement("gymnasium"),

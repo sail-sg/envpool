@@ -13,6 +13,9 @@
 # limitations under the License.
 """Mujoco gym env in EnvPool."""
 
+from typing import Any, cast
+
+import numpy as np
 from envpool.mujoco.mujoco_gym_envpool import (
     _GymAntEnvPool,
     _GymAntEnvSpec,
@@ -60,7 +63,33 @@ from envpool.mujoco.mujoco_gym_envpool import (
     _GymWalker2dPixelEnvSpec,
 )
 
-from envpool.python.api import py_env
+from envpool.python.api import py_env as _py_env
+from envpool.python.data import gym_spec_transform
+from envpool.python.protocol import (
+    DMEnvPool,
+    EnvPool,
+    EnvSpec,
+    GymnasiumEnvPool,
+)
+
+
+def _locomotion_action_space(self: Any) -> Any:
+    # The engine consumes mjtNum. Gymnasium's MO tasks sample float32
+    # controls, which the existing action converter promotes for MuJoCo.
+    spec = self.action_array_spec["action"]
+    if self.config.multi_objective:
+        spec.dtype = np.float32
+    return gym_spec_transform("action", spec, "act")
+
+
+def py_env(
+    spec: type[EnvSpec], pool: type[EnvPool]
+) -> tuple[type[EnvSpec], type[DMEnvPool], type[GymnasiumEnvPool]]:
+    classes = _py_env(spec, pool)
+    if "multi_objective" in spec._config_keys:
+        cast(Any, classes[0]).action_space = property(_locomotion_action_space)
+    return classes
+
 
 (
     GymAntEnvSpec,
@@ -175,6 +204,7 @@ from envpool.python.api import py_env
     GymWalker2dPixelDMEnvPool,
     GymWalker2dPixelGymnasiumEnvPool,
 ) = py_env(_GymWalker2dPixelEnvSpec, _GymWalker2dPixelEnvPool)
+
 
 __all__ = [
     "GymAntEnvSpec",

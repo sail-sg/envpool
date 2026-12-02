@@ -23,16 +23,8 @@ import numpy as np
 from absl.testing import absltest
 from gymnasium import spaces
 
-from envpool.highway.highway_align_test import _debug_state, _patch_oracle
-from envpool.highway.highway_official_coverage_test import _Case
-from envpool.highway.highway_oracle_util import (
-    prepare_official_oracle_import,
-    register_highway_envs,
-)
+from envpool.highway.highway_oracle_util import _Case, sync_highway
 from envpool.registration import make_gymnasium
-
-register_highway_envs()
-prepare_official_oracle_import()
 
 _OFFICIAL_ALIGN_STEPS = 128
 _EXIT_ALIGN_STEPS = 120
@@ -54,8 +46,6 @@ class _Step(NamedTuple):
 
 
 def _make_oracle(official_id: str, config: dict[str, Any] | None = None) -> Any:
-    import highway_env  # noqa: F401
-
     try:
         wrapper = cast(Any, gym.make(official_id, render_mode="rgb_array"))
     except TypeError:
@@ -211,10 +201,6 @@ def _render_rgb(env: Any) -> np.ndarray:
     frame = env.render()
     assert frame is not None
     return np.asarray(frame, dtype=np.uint8)
-
-
-def _patch_oracle_from_envpool(oracle: gym.Env, envpool_env: Any) -> None:
-    _patch_oracle(oracle, _debug_state(envpool_env))
 
 
 def _official_idm_is_intersection_tuned(official_id: str) -> bool:
@@ -376,7 +362,7 @@ class _HighwayOfficialAlignTest(absltest.TestCase):
             oracle.reset(seed=123)
             if not _official_idm_is_intersection_tuned(case.official_id):
                 _restore_official_idm_defaults()
-            _patch_oracle_from_envpool(oracle, env)
+            sync_highway(oracle, env)
             _assert_tree_close(
                 _envpool_reset_obs(env_obs, case),
                 oracle.unwrapped.observation_type.observe(),
@@ -429,7 +415,7 @@ class _HighwayOfficialAlignTest(absltest.TestCase):
                 try:
                     env_obs, _ = env.reset()
                     oracle.reset(seed=123)
-                    _patch_oracle_from_envpool(oracle, env)
+                    sync_highway(oracle, env)
                     _assert_tree_close(
                         _envpool_reset_obs(env_obs, case),
                         oracle.unwrapped.observation_type.observe(),
@@ -582,7 +568,7 @@ class _HighwayOfficialAlignTest(absltest.TestCase):
         try:
             env_obs, _ = env.reset()
             oracle.reset(seed=123)
-            _patch_oracle_from_envpool(oracle, env)
+            sync_highway(oracle, env)
             _assert_tree_close(
                 _envpool_reset_obs(env_obs, case),
                 oracle.unwrapped.observation_type.observe(),
@@ -642,7 +628,7 @@ class _HighwayOfficialAlignTest(absltest.TestCase):
             env_obs, _ = env.reset()
             oracle.reset(seed=123)
             _restore_official_idm_defaults()
-            _patch_oracle_from_envpool(oracle, env)
+            sync_highway(oracle, env)
             oracle_obs = oracle.unwrapped.observation_type.observe()
             _assert_tree_close(_envpool_reset_obs(env_obs, case), oracle_obs)
             _assert_render_aligned(case, env, oracle, "reset")
@@ -693,7 +679,7 @@ class _HighwayOfficialAlignTest(absltest.TestCase):
                 try:
                     env_obs, _ = env.reset()
                     oracle.reset(seed=123)
-                    _patch_oracle_from_envpool(oracle, env)
+                    sync_highway(oracle, env)
                     _assert_tree_close(
                         _envpool_reset_obs(env_obs, case),
                         oracle.unwrapped.observation_type.observe(),

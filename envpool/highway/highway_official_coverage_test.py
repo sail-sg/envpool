@@ -15,29 +15,15 @@
 
 from __future__ import annotations
 
-from typing import Any, NamedTuple, cast
+from typing import Any, cast
 
 import gymnasium as gym
 import numpy as np
 from absl.testing import absltest
 from gymnasium import spaces
 
-from envpool.highway.highway_oracle_util import (
-    prepare_official_oracle_import,
-    register_highway_envs,
-)
+from envpool.highway.highway_oracle_util import _Case
 from envpool.registration import make_gymnasium
-
-register_highway_envs()
-prepare_official_oracle_import()
-
-
-class _Case(NamedTuple):
-    official_id: str
-    player_count: int = 1
-    discrete_action: int = 1
-    continuous_action: tuple[float, ...] | None = None
-
 
 _CASES = (
     _Case("exit-v0"),
@@ -78,8 +64,6 @@ _COVERAGE_DETERMINISTIC_STEPS = 100
 
 
 def _registered_highway_ids() -> set[str]:
-    import highway_env  # noqa: F401
-
     return {
         env_id
         for env_id, spec in gym.envs.registry.items()
@@ -89,8 +73,6 @@ def _registered_highway_ids() -> set[str]:
 
 
 def _make_oracle(official_id: str) -> Any:
-    import highway_env  # noqa: F401
-
     constructor_kwargs: dict[str, Any] = {}
     if official_id.startswith("intersection-"):
         constructor_kwargs["config"] = {

@@ -17,8 +17,12 @@
 #ifndef ENVPOOL_CORE_ENV_SPEC_H_
 #define ENVPOOL_CORE_ENV_SPEC_H_
 
+#include <algorithm>
+#include <cstdint>
 #include <limits>
 #include <string>
+#include <type_traits>
+#include <utility>
 
 #include "envpool/core/array.h"
 #include "envpool/core/dict.h"
@@ -41,6 +45,14 @@ inline auto common_state_spec =
              "reward"_.Bind(Spec<float>({-1})),
              "discount"_.Bind(Spec<float>({-1}, {0.0, 1.0})),
              "step_type"_.Bind(Spec<int>({})), "trunc"_.Bind(Spec<bool>({})));
+
+template <typename Fns, typename Config, typename = void>
+struct HasRewardSpec : std::false_type {};
+
+template <typename Fns, typename Config>
+struct HasRewardSpec<
+    Fns, Config, std::void_t<decltype(Fns::RewardSpec(std::declval<Config>()))>>
+    : std::true_type {};
 
 /**
  * EnvSpec function, it constructs the env spec when a Config is passed.
@@ -72,6 +84,10 @@ class EnvSpec {
         state_spec(ConcatDict(common_state_spec, EnvFns::StateSpec(config))),
         action_spec(
             ConcatDict(common_action_spec, EnvFns::ActionSpec(config))) {
+    // Vector rewards occupy the same buffer slot as scalar rewards.
+    if constexpr (HasRewardSpec<EnvFns, Config>::value) {
+      state_spec["reward"_] = EnvFns::RewardSpec(config);
+    }
     if (config["batch_size"_] > config["num_envs"_]) {
       throw std::invalid_argument(
           "It is required that batch_size <= num_envs, got num_envs = " +
@@ -82,6 +98,27 @@ class EnvSpec {
       config["batch_size"_] = config["num_envs"_];
     }
   }
+};
+
+// Resolve an intrinsic horizon and an optional shorter user limit before
+// building the public config and allocating any state or action buffers.
+template <typename Fns>
+class TimeLimitSpec : public EnvSpec<Fns> {
+  using Base = EnvSpec<Fns>;
+  using Values = typename Base::ConfigValues;
+
+  static Values Limit(const Values& values) {
+    typename Base::Config config(values);
+    int& steps = config["max_episode_steps"_];
+    steps = static_cast<int>(
+        std::min<std::int64_t>(steps, Fns::EpisodeLimit(config)));
+    return config.AllValues();
+  }
+
+ public:
+  explicit TimeLimitSpec(
+      const Values& values = Base::kDefaultConfig.AllValues())
+      : Base(Limit(values)) {}
 };
 
 #endif  // ENVPOOL_CORE_ENV_SPEC_H_

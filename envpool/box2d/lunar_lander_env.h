@@ -55,22 +55,25 @@ class LunarLanderBox2dEnv : public RenderableEnv {
   const double kSideEngineAway = 12.0;
   const double kViewportW = 600;
   const double kViewportH = 400;
-  static const int kChunks = 11;
-
   friend class LunarLanderContactDetector;
 
+ public:
+  static constexpr int kChunks = 11;
+
  protected:
-  int max_episode_steps_, elapsed_step_;
   double reward_, prev_shaping_;
-  bool continuous_, done_{true};
+  std::array<float, 4> objectives_;
+  bool continuous_, terminated_{false};
   std::array<float, 8> obs_;
-  std::array<float, 2> last_dispersion_{0.0f, 0.0f};
-  std::array<float, 2> initial_force_{0.0f, 0.0f};
+  std::array<double, 2> last_dispersion_{};
+#ifdef ENVPOOL_TEST
+  std::array<double, kChunks + 1> terrain_heights_;
+  std::array<float, 2> initial_force_;
+#endif
 
   // box2d related
   std::unique_ptr<b2World> world_;
   b2Body *moon_{nullptr}, *lander_{nullptr};
-  std::vector<b2Body*> particles_;
   std::vector<b2Vec2> lander_poly_;
   std::array<b2Body*, 2> legs_;
   std::array<float, 2> ground_contact_;
@@ -79,24 +82,20 @@ class LunarLanderBox2dEnv : public RenderableEnv {
   double helipad_x2_{0};
   double helipad_y_{0};
   std::vector<std::array<b2Vec2, 4>> sky_polys_;
-  [[nodiscard]] std::array<float, 7> BodyState(const b2Body* body) const;
-  [[nodiscard]] std::vector<float> SkyPolyState() const;
 
  public:
-  LunarLanderBox2dEnv(bool continuous, int max_episode_steps);
+  explicit LunarLanderBox2dEnv(bool continuous);
   void LunarLanderReset(std::mt19937* gen);
   // discrete action space: action
   // continuous action space: action0 and action1
   void LunarLanderStep(std::mt19937* gen, int action, float action0,
-                       float action1);
+                       float action1, bool reset = false);
   std::pair<int, int> RenderSize(int width, int height) const override;
   void Render(int width, int height, int camera_id,
               unsigned char* rgb) override;
 
  private:
   void ResetBox2d(std::mt19937* gen);
-  void StepBox2d(std::mt19937* gen, int action, float action0, float action1);
-  b2Body* CreateParticle(float mass, b2Vec2 pos);
 };
 
 class LunarLanderContactDetector : public b2ContactListener {

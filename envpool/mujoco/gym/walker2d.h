@@ -28,13 +28,13 @@
 
 namespace mujoco_gym {
 
-class Walker2dEnvFns {
+class Walker2dEnvFns : public LocomotionFns {
  public:
   static decltype(auto) DefaultConfig() {
     return MakeDict(
         "frame_skip"_.Bind(4), "frame_stack"_.Bind(1),
-        "post_constraint"_.Bind(true), "ctrl_cost_weight"_.Bind(0.001),
-        "terminate_when_unhealthy"_.Bind(true),
+        "multi_objective"_.Bind(false), "post_constraint"_.Bind(true),
+        "ctrl_cost_weight"_.Bind(0.001), "terminate_when_unhealthy"_.Bind(true),
         "exclude_current_positions_from_observation"_.Bind(true),
         "legacy_healthy_reward"_.Bind(true),
         "xml_file"_.Bind(std::string("walker2d.xml")),
@@ -77,11 +77,9 @@ class Walker2dEnvBase : public LocomotionEnv<EnvSpecT>, public MujocoEnv {
   using Base::gen_;
   using Base::spec_;
 
-  bool terminate_when_unhealthy_, no_pos_;
-  bool legacy_healthy_reward_;
+  bool no_pos_;
   bool gymnasium_v5_render_camera_;
-  mjtNum ctrl_cost_weight_, forward_reward_weight_;
-  mjtNum healthy_reward_, healthy_z_min_, healthy_z_max_;
+  mjtNum healthy_z_min_, healthy_z_max_;
   mjtNum healthy_angle_min_, healthy_angle_max_;
   mjtNum velocity_min_, velocity_max_;
   std::uniform_real_distribution<> dist_;
@@ -100,13 +98,8 @@ class Walker2dEnvBase : public LocomotionEnv<EnvSpecT>, public MujocoEnv {
             RenderWidthOrDefault<kFromPixels>(spec.config),
             RenderHeightOrDefault<kFromPixels>(spec.config),
             RenderCameraIdOrDefault<kFromPixels>(spec.config)),
-        terminate_when_unhealthy_(spec.config["terminate_when_unhealthy"_]),
         no_pos_(spec.config["exclude_current_positions_from_observation"_]),
-        legacy_healthy_reward_(spec.config["legacy_healthy_reward"_]),
         gymnasium_v5_render_camera_(spec.config["gymnasium_v5_render_camera"_]),
-        ctrl_cost_weight_(spec.config["ctrl_cost_weight"_]),
-        forward_reward_weight_(spec.config["forward_reward_weight"_]),
-        healthy_reward_(spec.config["healthy_reward"_]),
         healthy_z_min_(spec.config["healthy_z_min"_]),
         healthy_z_max_(spec.config["healthy_z_max"_]),
         healthy_angle_min_(spec.config["healthy_angle_min"_]),
@@ -145,29 +138,20 @@ class Walker2dEnvBase : public LocomotionEnv<EnvSpecT>, public MujocoEnv {
 
   void Reset() override {
     MujocoReset();
-    WriteState(0.0, 0.0, 0.0, false);
+    WriteState(0, 0, 0, false);
   }
 
   void Step(const Action& action) override {
     // step
     mjtNum x_before = data_->qpos[0];
-    const mjtNum ctrl_cost = MujocoStep(action["action"_], ctrl_cost_weight_);
+    const mjtNum energy = MujocoStep(action["action"_], 1.0);
     mjtNum x_after = data_->qpos[0];
 
     // xv
     mjtNum dt = frame_skip_ * model_->opt.timestep;
     mjtNum xv = (x_after - x_before) / dt;
-    // reward and done
-    bool is_healthy = IsHealthy();
-    bool give_healthy_reward = is_healthy;
-    if (legacy_healthy_reward_) {
-      give_healthy_reward = terminate_when_unhealthy_ || is_healthy;
-    }
-    mjtNum healthy_reward = give_healthy_reward ? healthy_reward_ : 0.0;
-    auto reward = static_cast<float>(xv * forward_reward_weight_ +
-                                     healthy_reward - ctrl_cost);
-    const bool terminated = terminate_when_unhealthy_ && !is_healthy;
-    WriteState(reward, xv, x_after, terminated);
+    const auto [healthy_reward, terminated] = this->Survival(IsHealthy());
+    WriteState(xv, energy, healthy_reward, terminated);
   }
 
  private:
@@ -182,9 +166,15 @@ class Walker2dEnvBase : public LocomotionEnv<EnvSpecT>, public MujocoEnv {
     return true;
   }
 
-  void WriteState(float reward, mjtNum xv, mjtNum x_after, bool terminated) {
+  void WriteState(mjtNum xv, mjtNum energy, mjtNum healthy_reward,
+                  bool terminated) {
     const bool reset = this->CurrentStep() == 0;
-    auto state = this->VelocityTransition(reward, terminated, xv, 0);
+    const auto reward = this->ComputeReward(xv, energy, healthy_reward);
+    auto state = this->VelocityTransition(reward.total, terminated, xv, 0);
+    if (state["reward"_].size > 1) {
+      state["reward"_](0, 0) = xv + healthy_reward;
+      state["reward"_](0, 1) = -energy + healthy_reward;
+    }
     // obs
     if constexpr (kFromPixels) {
       auto obs_pixels = state["obs:pixels"_];
@@ -203,7 +193,7 @@ class Walker2dEnvBase : public LocomotionEnv<EnvSpecT>, public MujocoEnv {
       }
       CommitObservation(&obs_state, reset);
     }
-    state["info:x_position"_] = x_after;
+    state["info:x_position"_] = data_->qpos[0];
 #ifdef ENVPOOL_TEST
     state["info:qpos0"_].Assign(qpos0_, model_->nq);
     state["info:qvel0"_].Assign(qvel0_, model_->nv);

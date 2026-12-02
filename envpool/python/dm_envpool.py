@@ -21,13 +21,20 @@ import numpy as np
 import optree
 from dm_env import TimeStep
 
-from .data import dm_structure
+from .data import dm_spec_transform, dm_structure
 from .envpool import EnvPoolMixin
 from .utils import check_key_duplication
 
 
 class DMEnvPoolMixin:
     """Special treatment for dm_env API."""
+
+    def reward_spec(self: Any) -> dm_env.specs.Array:
+        """Single-player objective bounds, or the default scalar spec."""
+        spec = self.spec.state_array_spec["reward"]
+        if len(spec.shape) == 1:
+            return dm_env.Environment.reward_spec(self)
+        return dm_spec_transform("reward", spec, "reward")
 
     def observation_spec(self: Any) -> tuple:
         """Observation spec from EnvSpec."""

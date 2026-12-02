@@ -33,7 +33,7 @@ void LunarLanderContactDetector::BeginContact(b2Contact* contact) {
   b2Body* body_a = contact->GetFixtureA()->GetBody();
   b2Body* body_b = contact->GetFixtureB()->GetBody();
   if (env_->lander_ == body_a || env_->lander_ == body_b) {
-    env_->done_ = true;
+    env_->terminated_ = true;
   }
   if (env_->legs_[0] == body_a || env_->legs_[0] == body_b) {
     env_->ground_contact_[0] = 1;
@@ -54,11 +54,8 @@ void LunarLanderContactDetector::EndContact(b2Contact* contact) {
   }
 }
 
-LunarLanderBox2dEnv::LunarLanderBox2dEnv(bool continuous, int max_episode_steps)
-    : max_episode_steps_(max_episode_steps),
-      elapsed_step_(max_episode_steps + 1),
-      continuous_(continuous),
-      world_(new b2World(b2Vec2(0.0, -10.0))) {
+LunarLanderBox2dEnv::LunarLanderBox2dEnv(bool continuous)
+    : continuous_(continuous) {
   for (const auto& p : kLanderPoly) {
     lander_poly_.emplace_back(Vec2(p[0] / kScale, p[1] / kScale));
   }
@@ -70,37 +67,12 @@ std::pair<int, int> LunarLanderBox2dEnv::RenderSize(int width,
           height > 0 ? height : static_cast<int>(kViewportH)};
 }
 
-std::array<float, 7> LunarLanderBox2dEnv::BodyState(const b2Body* body) const {
-  const auto pos = body->GetPosition();
-  const auto vel = body->GetLinearVelocity();
-  return {pos.x,
-          pos.y,
-          body->GetAngle(),
-          vel.x,
-          vel.y,
-          body->GetAngularVelocity(),
-          body->IsAwake() ? 1.0f : 0.0f};
-}
-
-std::vector<float> LunarLanderBox2dEnv::SkyPolyState() const {
-  std::vector<float> data;
-  data.reserve(sky_polys_.size() * 4 * 2);
-  for (const auto& poly : sky_polys_) {
-    for (const auto& vertex : poly) {
-      data.emplace_back(vertex.x);
-      data.emplace_back(vertex.y);
-    }
-  }
-  return data;
-}
-
 void LunarLanderBox2dEnv::ResetBox2d(std::mt19937* gen) {
   // Gymnasium recreates the Box2D world on every reset because fully
   // tearing down the prior world can still leave stale state behind.
   world_ = std::make_unique<b2World>(b2Vec2(0.0, -10.0));
   moon_ = nullptr;
   lander_ = nullptr;
-  particles_.clear();
   listener_ = std::make_unique<LunarLanderContactDetector>(this);
   world_->SetContactListener(listener_.get());
   double w = kViewportW / kScale;
@@ -121,8 +93,9 @@ void LunarLanderBox2dEnv::ResetBox2d(std::mt19937* gen) {
   }
   for (int i = 0; i < kChunks; ++i) {
     chunk_x[i] = w / (kChunks - 1) * i;
+    // Gymnasium's smoothing coefficient also sets the pad's collision height.
     smooth_y[i] =
-        (height[i == 0 ? kChunks : i - 1] + height[i] + height[i + 1]) / 3;
+        0.33 * (height[i == 0 ? kChunks : i - 1] + height[i] + height[i + 1]);
   }
   helipad_x1_ = chunk_x[kChunks / 2 - 1];
   helipad_x2_ = chunk_x[kChunks / 2 + 1];
@@ -180,7 +153,10 @@ void LunarLanderBox2dEnv::ResetBox2d(std::mt19937* gen) {
     lander_->CreateFixture(&fd);
     b2Vec2 force = Vec2(RandUniform(-kInitialRandom, kInitialRandom)(*gen),
                         RandUniform(-kInitialRandom, kInitialRandom)(*gen));
+#ifdef ENVPOOL_TEST
+    terrain_heights_ = height;
     initial_force_ = {force.x, force.y};
+#endif
     lander_->ApplyForceToCenter(force, true);
   }
 
@@ -224,62 +200,36 @@ void LunarLanderBox2dEnv::ResetBox2d(std::mt19937* gen) {
   }
 }
 
-b2Body* LunarLanderBox2dEnv::CreateParticle(float mass, b2Vec2 pos) {
-  b2BodyDef bd;
-  bd.type = b2_dynamicBody;
-  bd.position = pos;
-  bd.angle = 0.0;
-
-  b2CircleShape shape;
-  shape.m_radius = static_cast<float>(2 / kScale);
-  shape.m_p.SetZero();
-
-  b2FixtureDef fd;
-  fd.shape = &shape;
-  fd.density = mass;
-  fd.friction = 0.1;
-  fd.filter.categoryBits = 0x0100;
-  fd.filter.maskBits = 0x001;
-  fd.restitution = 0.3;
-
-  auto* p = world_->CreateBody(&bd);
-  p->CreateFixture(&fd);
-  particles_.emplace_back(p);
-  return p;
-}
-
-void LunarLanderBox2dEnv::StepBox2d(std::mt19937* gen, int action,
-                                    float action0, float action1) {
+void LunarLanderBox2dEnv::LunarLanderStep(std::mt19937* gen, int action,
+                                          float action0, float action1,
+                                          bool reset) {
   double continuous_action0 =
       std::clamp(static_cast<double>(action0), -1.0, 1.0);
   double continuous_action1 =
       std::clamp(static_cast<double>(action1), -1.0, 1.0);
-  std::array<double, 2> tip;
-  std::array<double, 2> side;
+  const double angle = lander_->GetAngle();
+  const std::array<double, 2> tip{std::sin(angle), std::cos(angle)};
+  const std::array<double, 2> side{-tip[1], tip[0]};
   std::array<double, 2> dispersion;
-  tip[0] = std::sin(lander_->GetAngle());
-  tip[1] = std::cos(lander_->GetAngle());
-  side[0] = -tip[1];
-  side[1] = tip[0];
-  dispersion[0] = RandUniform(-1, 1)(*gen) / kScale;
-  dispersion[1] = RandUniform(-1, 1)(*gen) / kScale;
-  last_dispersion_[0] = static_cast<float>(dispersion[0] * kScale);
-  last_dispersion_[1] = static_cast<float>(dispersion[1] * kScale);
+  for (int i = 0; i < 2; ++i) {
+    last_dispersion_[i] = RandUniform(-1, 1)(*gen);
+    dispersion[i] = last_dispersion_[i] / kScale;
+  }
+  const auto location = lander_->GetPosition();
 
   // main engine
   double m_power = 0.0;
   if ((continuous_ && continuous_action0 > 0) ||
       (!continuous_ && action == 2)) {
     if (continuous_) {
-      m_power = (std::clamp(continuous_action0, 0.0, 1.0) + 1) * 0.5;
+      m_power = (continuous_action0 + 1) * 0.5;
     } else {
       m_power = 1.0;
     }
     double tmp = 4 / kScale + 2 * dispersion[0];
     double ox = tip[0] * tmp + side[0] * dispersion[1];
     double oy = -tip[1] * tmp - side[1] * dispersion[1];
-    auto impulse_pos = Vec2(ox, oy);
-    impulse_pos += lander_->GetPosition();
+    auto impulse_pos = Vec2(location.x + ox, location.y + oy);
     auto impulse =
         Vec2(ox * kMainEnginePower * m_power, oy * kMainEnginePower * m_power);
     lander_->ApplyLinearImpulse(-impulse, impulse_pos, true);
@@ -292,7 +242,7 @@ void LunarLanderBox2dEnv::StepBox2d(std::mt19937* gen, int action,
     double direction;
     if (continuous_) {
       direction = Sign(continuous_action1);
-      s_power = std::clamp(std::abs(continuous_action1), 0.5, 1.0);
+      s_power = std::abs(continuous_action1);
     } else {
       direction = action - 2;
       s_power = 1.0;
@@ -300,9 +250,9 @@ void LunarLanderBox2dEnv::StepBox2d(std::mt19937* gen, int action,
     double tmp = 3 * dispersion[1] + direction * kSideEngineAway / kScale;
     double ox = tip[0] * dispersion[0] + side[0] * tmp;
     double oy = -tip[1] * dispersion[0] - side[1] * tmp;
-    auto impulse_pos = Vec2(ox - tip[0] * 17 / kScale,
-                            oy + tip[1] * kSideEngineHeight / kScale);
-    impulse_pos += lander_->GetPosition();
+    auto impulse_pos =
+        Vec2(location.x + ox - tip[0] * 17 / kScale,
+             location.y + oy + tip[1] * kSideEngineHeight / kScale);
     auto impulse =
         Vec2(ox * kSideEnginePower * s_power, oy * kSideEnginePower * s_power);
     lander_->ApplyLinearImpulse(-impulse, impulse_pos, true);
@@ -323,42 +273,29 @@ void LunarLanderBox2dEnv::StepBox2d(std::mt19937* gen, int action,
   obs_[5] = lander_->GetAngularVelocity() * 20 / kFPS;
   obs_[6] = ground_contact_[0];
   obs_[7] = ground_contact_[1];
-  reward_ = 0;
   double shaping = -100 * (std::sqrt(static_cast<double>(obs_[0]) * obs_[0] +
                                      static_cast<double>(obs_[1]) * obs_[1]) +
                            std::sqrt(static_cast<double>(obs_[2]) * obs_[2] +
                                      static_cast<double>(obs_[3]) * obs_[3]) +
                            std::abs(static_cast<double>(obs_[4]))) +
                    10 * (static_cast<double>(obs_[6]) + obs_[7]);
-  if (elapsed_step_ > 0) {
-    reward_ = shaping - prev_shaping_;
-  }
+  const double delta = reset ? 0 : shaping - prev_shaping_;
   prev_shaping_ = shaping;
-  reward_ -= m_power * 0.3 + s_power * 0.03;
-  if (done_ || std::abs(obs_[0]) >= 1) {
-    done_ = true;
-    reward_ = -100;
+  const bool landed = !lander_->IsAwake();
+  terminated_ = terminated_ || std::abs(obs_[0]) >= 1 || landed;
+  float result = 0;
+  if (terminated_) {
+    result = landed ? 100.0f : -100.0f;
   }
-  if (!lander_->IsAwake()) {
-    done_ = true;
-    reward_ = 100;
-  }
-  if (elapsed_step_ >= max_episode_steps_) {
-    done_ = true;
-  }
+  objectives_ = {result, static_cast<float>(delta),
+                 static_cast<float>(-m_power), static_cast<float>(-s_power)};
+  reward_ = terminated_ ? result : delta - (m_power * 0.3 + s_power * 0.03);
 }
 
 void LunarLanderBox2dEnv::LunarLanderReset(std::mt19937* gen) {
-  elapsed_step_ = 0;
-  done_ = false;
+  terminated_ = false;
   ResetBox2d(gen);
-  StepBox2d(gen, 0, 0, 0);
-}
-
-void LunarLanderBox2dEnv::LunarLanderStep(std::mt19937* gen, int action,
-                                          float action0, float action1) {
-  ++elapsed_step_;
-  StepBox2d(gen, action, action0, action1);
+  LunarLanderStep(gen, 0, 0, 0, true);
 }
 
 void LunarLanderBox2dEnv::Render(int width, int height, int /*camera_id*/,
