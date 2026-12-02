@@ -267,8 +267,8 @@ struct BottleFns : Discrete<3> {
 
   template <typename Config>
   static auto RewardSpec(const Config& conf) {
-    const float time = static_cast<float>(conf["time_penalty"_]);
-    const float delivery = static_cast<float>(2 * conf["bottle_reward"_]);
+    const auto time = static_cast<float>(conf["time_penalty"_]);
+    const auto delivery = static_cast<float>(2 * conf["bottle_reward"_]);
     if (!std::isfinite(time) || !std::isfinite(delivery) ||
         conf["bottle_reward"_] < 0) {
       throw std::invalid_argument("Invalid BreakableBottles rewards");
