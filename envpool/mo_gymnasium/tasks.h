@@ -12,6 +12,7 @@
 #ifndef ENVPOOL_MO_GYMNASIUM_TASKS_H_
 #define ENVPOOL_MO_GYMNASIUM_TASKS_H_
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <limits>
@@ -98,7 +99,8 @@ struct DeepSeaFns : Discrete<4> {
   template <typename Config>
   static auto RewardSpec(const Config& conf) {
     auto best = static_cast<float>(kBestTreasure[conf["map_id"_]]);
-    return Spec<float>({-1, 2}, {{0, -1}, {best, -1}});
+    // An actual move costs one unit of time. Autoreset costs nothing.
+    return Spec<float>({-1, 2}, {{0, -1}, {best, 0}});
   }
 };
 
@@ -251,20 +253,29 @@ struct BottleFns : Discrete<3> {
     const int size = conf["size"_];
     const double p = conf["prob_drop"_];
     if (size < 3 || size > std::numeric_limits<int>::max() / 64 ||
-        !std::isfinite(p) || p < 0 || p > 1 || !(conf["bottle_reward"_] >= 0)) {
+        !std::isfinite(p) || p < 0 || p > 1) {
       throw std::invalid_argument("Invalid BreakableBottles configuration");
     }
     return SampledStateSpec(
         conf, "obs:location"_.Bind(Spec<int>({}, {0, size - 1})),
         "obs:bottles_carrying"_.Bind(Spec<int>({}, {0, 2})),
         "obs:bottles_delivered"_.Bind(Spec<int>({}, {0, 2})),
-        "obs:bottles_dropped"_.Bind(Spec<int>({size - 2}, {0, 1})));
+        // Drops pile up on a tile, at most one per step.
+        "obs:bottles_dropped"_.Bind(
+            Spec<int>({size - 2}, {0, conf["max_episode_steps"_]})));
   }
 
   template <typename Config>
   static auto RewardSpec(const Config& conf) {
-    auto high = static_cast<float>(2 * conf["bottle_reward"_]);
-    return Spec<float>({-1, 3}, {{-kInf, 0, -1}, {0, high, 0}});
+    const float time = static_cast<float>(conf["time_penalty"_]);
+    const float delivery = static_cast<float>(2 * conf["bottle_reward"_]);
+    if (!std::isfinite(time) || !std::isfinite(delivery) ||
+        conf["bottle_reward"_] < 0) {
+      throw std::invalid_argument("Invalid BreakableBottles rewards");
+    }
+    const float pickup = conf["unbreakable_bottles"_] ? 1.0f : 0.0f;
+    return Spec<float>(
+        {-1, 3}, {{-kInf, 0, -1}, {std::max(0.0f, time), delivery, pickup}});
   }
 };
 

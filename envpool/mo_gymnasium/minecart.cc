@@ -100,13 +100,7 @@ void Cart::Mine(std::mt19937& gen, int substep) {
 }
 
 std::pair<bool, std::array<float, 3>> Cart::Advance(int a, std::mt19937& gen) {
-  double fuel = -0.005;
-  if (a == 0) {
-    fuel -= 0.05;
-  } else if (a == 3) {
-    fuel -= 0.025;
-  }
-  std::array<float, 3> reward{0, 0, static_cast<float>(skip_ * fuel)};
+  std::array<float, 3> reward{0, 0, CartFuelReward(a, skip_)};
   bool terminal = false;
 #ifdef ENVPOOL_TEST
   std::fill(noise_.begin(), noise_.end(), 0);

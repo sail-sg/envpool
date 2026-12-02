@@ -37,6 +37,20 @@ FishWood ends at 200 steps, the water reservoir at ``time_limit``
 (default 100), and Highway at ``duration * policy_frequency``.
 Passing a shorter ``max_episode_steps`` truncates the episode earlier.
 
+For the following tasks, EnvPool widens the spaces declared by
+MO-Gymnasium 1.3.3 so that Gymnasium and dm_env accept all reachable values.
+
+* In all three Deep Sea Treasure variants, each move costs one unit of
+  time. The next call to ``step`` after an episode ends resets the slot and
+  returns zero for both objectives.
+* BreakableBottles reports the number of dropped bottles at each location
+  in an integer Box. Several bottles can land on the same tile. Picking up
+  the last dropped bottle with ``unbreakable_bottles=True`` earns +1 on the
+  litter objective.
+* Minecart charges 0.055 units of fuel per frame for mining. The lower
+  bound stays at -1 for up to 18 frames and decreases with longer skips.
+  With ``frame_skip=20``, mining returns -1.1 on the fuel objective.
+
 Tasks and objective order
 -------------------------
 
@@ -85,6 +99,12 @@ expose the original scalar reward in ``info["original_reward"]``.
 Cost entries are negative. Health and contact terms apply to every
 objective when the upstream task includes them. HalfCheetah v4 uses
 weighted costs and v5 uses the unweighted squared control norm.
+
+For MO-Ant v4, enabling ``use_contact_force`` makes the upstream task
+use the contact penalty as ``info["reward_ctrl"]``. The three-objective
+variant divides it by ``ctrl_cost_weight``, which must be nonzero in this
+mode. In v5, ``use_contact_force`` controls the observation only.
+Set ``contact_cost_weight=0`` to disable the contact penalty in v5.
 
 The other 15 IDs have their own task rules. Both Reacher versions
 use EnvPool's MuJoCo engine and the four-target model from MO-Gymnasium.

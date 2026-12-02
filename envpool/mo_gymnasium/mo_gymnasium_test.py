@@ -84,8 +84,9 @@ def _check_obs(actual: Any, expected: Any, label: str, atol: float) -> None:
 
 
 def _check_info(actual: dict, expected: dict, label: str, atol: float) -> None:
-    if "x_position" in expected:
-        assert "x_position" in actual, label
+    required = {"x_position", "original_reward", "speed", "crashed", "status"}
+    missing = (expected.keys() & required) - actual.keys()
+    assert not missing, f"{label} missing info {missing}"
     for key in expected.keys() & actual.keys():
         value = expected[key]
         if key == "status":
@@ -125,6 +126,10 @@ class _MOGymnasiumTest(parameterized.TestCase):
 
     @parameterized.parameters(
         ("mo-highway-v0", {"max_episode_steps": 1}),
+        ("mo-ant-v4", {"use_contact_force": True, "ctrl_cost_weight": 0.25}),
+        ("mo-ant-2d-v4", {"use_contact_force": True, "ctrl_cost_weight": 0.0}),
+        ("mo-ant-v5", {"use_contact_force": False}),
+        ("mo-ant-2obj-v5", {"use_contact_force": False}),
         ("fruit-tree-v0", {"depth": 5}),
         ("fruit-tree-v0", {"depth": 7}),
         ("water-reservoir-v0", {"nO": 4, "penalize": True, "time_limit": 120}),
@@ -143,15 +148,23 @@ class _MOGymnasiumTest(parameterized.TestCase):
 
     def _rollout(self, name: str, **kwargs: Any) -> None:
         with paired_envs(name, **kwargs) as (pool, ref):
-            for key in (
-                "action_space",
-                "observation_space",
-                "reward_space",
-                "reward_dim",
-            ):
-                self.assertEqual(
-                    getattr(pool, key), getattr(ref.unwrapped, key)
-                )
+            self.assertEqual(pool.action_space, ref.action_space)
+            self.assertEqual(pool.reward_dim, ref.unwrapped.reward_dim)
+            if name == "breakable-bottles-v0":
+                # Upstream declares binary flags but returns counts.
+                for key, space in ref.observation_space.spaces.items():
+                    if key != "bottles_dropped":
+                        self.assertEqual(pool.observation_space[key], space)
+            else:
+                self.assertEqual(pool.observation_space, ref.observation_space)
+            space = ref.unwrapped.reward_space
+            high = np.maximum(space.high, 0)  # EnvPool autoresets return zero.
+            if kwargs.get("unbreakable_bottles"):
+                high[-1] = 1  # Recovering the last dropped bottle.
+            self.assertEqual(
+                pool.reward_space,
+                gym.spaces.Box(space.low, high, dtype=space.dtype),
+            )
             (obs, info), (expected_obs, extra) = reset_pair(pool, ref)
             if "qpos0" in info:
                 pixels = make_spec(name, from_pixels=True, **kwargs)
@@ -173,6 +186,7 @@ class _MOGymnasiumTest(parameterized.TestCase):
                 _check_obs(obs, o, label, tol)
                 self.assertEqual(reward.dtype, np.float32)
                 self.assertEqual(reward.shape, (2, ref.unwrapped.reward_dim))
+                self.assertTrue(pool.reward_space.contains(reward[0]), label)
                 np.testing.assert_array_equal(
                     reward[0], reward[1], err_msg=label
                 )
@@ -190,6 +204,45 @@ class _MOGymnasiumTest(parameterized.TestCase):
                     break
             else:
                 self.fail(f"{name} did not finish")
+
+    @parameterized.parameters(
+        ("minecart-v0", {"frame_skip": 20}, [0], [0, 0, -1.1]),
+        (
+            "breakable-bottles-v0",
+            {"prob_drop": 1.0},
+            [0, 0, 0, 0, 2, 2, 1, 0, 2, 1, 0],
+            [-1, 0, 0],
+        ),
+        (
+            "breakable-bottles-v0",
+            {"prob_drop": 1.0, "unbreakable_bottles": True, "time_penalty": 2},
+            [0, 0, 0, 0, 2, 2, 1, 1, 0, 2],
+            [2, 0, 1],
+        ),
+    )
+    def test_reachable_bounds(
+        self, name: str, options: dict, actions: list[int], reward: list[float]
+    ) -> None:
+        # The upstream spaces exclude stacked bottles, recovering the last
+        # bottle and mining for a long frame skip. Keep the actual outcomes.
+        with closing(make_dm(name, **options)) as pool:
+            pool.reset()
+            for action in actions:
+                step = pool.step(np.array([action]))
+            np.testing.assert_allclose(step.reward[0], reward)
+            pool.reward_spec().validate(step.reward[0])
+            self.assertTrue(pool.spec.reward_space.contains(step.reward[0]))
+            if name == "breakable-bottles-v0":
+                drops = step.observation.bottles_dropped[0]
+                if not options.get("unbreakable_bottles"):
+                    np.testing.assert_array_equal(drops, [2, 0, 0])
+                pool.observation_spec().bottles_dropped.validate(drops)
+                space = pool.spec.observation_space["bottles_dropped"]
+                self.assertTrue(space.contains(drops))
+
+    def test_ant_v4_cannot_unscale_contact_cost_by_zero(self) -> None:
+        with self.assertRaisesRegex(ValueError, "ctrl_cost_weight"):
+            make_spec("mo-ant-v4", use_contact_force=True, ctrl_cost_weight=0)
 
     def test_locomotion_control_interfaces(self) -> None:
         name = "mo-halfcheetah-v5"
@@ -253,6 +306,7 @@ class _MOGymnasiumTest(parameterized.TestCase):
             step = pool.step(np.array([1, 3]))
             self.assertTrue(step.first().all())
             np.testing.assert_array_equal(step.reward, np.zeros((2, 2)))
+            pool.reward_spec().validate(step.reward[0])
             if sys.platform == "linux":
                 import jax
 

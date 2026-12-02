@@ -12,6 +12,7 @@
 #ifndef ENVPOOL_MO_GYMNASIUM_MINECART_H_
 #define ENVPOOL_MO_GYMNASIUM_MINECART_H_
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <iterator>
@@ -22,6 +23,16 @@
 #include "envpool/mo_gymnasium/tasks.h"
 
 namespace mo {
+
+inline float CartFuelReward(int action, int frames) {
+  double fuel = -0.005;
+  if (action == 0) {
+    fuel -= 0.05;
+  } else if (action == 3) {
+    fuel -= 0.025;
+  }
+  return static_cast<float>(frames * fuel);
+}
 
 template <bool kRgb>
 struct MinecartFns : Discrete<6> {
@@ -51,8 +62,11 @@ struct MinecartFns : Discrete<6> {
   }
 
   template <typename Config>
-  static auto RewardSpec(const Config&) {
-    return Spec<float>({-1, 3}, {{0, 0, -1}, {kCapacity, kCapacity, 0}});
+  static auto RewardSpec(const Config& conf) {
+    // Mining consumes the most fuel. At 19+ frames it exceeds the
+    // upstream space's one-unit allowance.
+    const float low = std::min(-1.0f, CartFuelReward(0, conf["frame_skip"_]));
+    return Spec<float>({-1, 3}, {{0, 0, low}, {kCapacity, kCapacity, 0}});
   }
 };
 

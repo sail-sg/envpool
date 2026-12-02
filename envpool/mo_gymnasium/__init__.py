@@ -10,12 +10,7 @@
 # limitations under the License.
 """Native MO-Gymnasium environments."""
 
-from typing import Any
-
-import gymnasium as gym
-
 from envpool.python.api import py_env
-from envpool.python.env_spec import EnvSpecMixin
 from envpool.python.glfw_context import preload_windows_gl_dlls
 
 from .catalog import TASKS
@@ -33,21 +28,11 @@ MOReacherEnvSpec, MOReacherDMEnvPool, MOReacherGymnasiumEnvPool = py_env(
     _MOReacherEnvSpec, _MOReacherEnvPool
 )
 
-for _prefix in {pool for pool, _ in TASKS.values() if "-" not in pool} - {
-    "MOReacher"
-}:
+for _prefix in {
+    pool for pool, config in TASKS.values() if not config.get("multi_objective")
+} - {"MOReacher"}:
     for _cls in py_env(
         getattr(_native, f"_{_prefix}EnvSpec"),
         getattr(_native, f"_{_prefix}EnvPool"),
     ):
         globals()[_cls.__name__] = _cls
-
-
-def _bottle_space(self: Any) -> gym.spaces.Dict:
-    # The oracle declares MultiBinary but returns counts when bottles pile up.
-    space = EnvSpecMixin.observation_space.__get__(self)
-    space["bottles_dropped"] = gym.spaces.MultiBinary(self.config.size - 2)
-    return space
-
-
-globals()["BreakableBottlesEnvSpec"].observation_space = property(_bottle_space)

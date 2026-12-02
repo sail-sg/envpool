@@ -11,7 +11,7 @@
 """Pinned MO-Gymnasium oracle, shared with the render comparisons."""
 
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from typing import Any
 from unittest.mock import patch
 
@@ -59,15 +59,21 @@ def paired_envs(name: str, **kwargs: Any) -> Iterator[tuple[Any, Any]]:
         **{f"render_{k}": v for k, v in options.items()},
         **kwargs,
     )
-    env = mo_gymnasium.make(name, render_mode=mode, **options, **kwargs)
-    try:
-        yield pool, env
-    finally:
+    with ExitStack() as stack:
+        stack.callback(pool.close)
+        if name.startswith("mo-ant-") and "use_contact_force" in kwargs:
+            key = (
+                "use_contact_forces"
+                if name.endswith("-v4")
+                else "include_cfrc_ext_in_observation"
+            )
+            kwargs[key] = kwargs.pop("use_contact_force")
+        env = mo_gymnasium.make(name, render_mode=mode, **options, **kwargs)
         if options:
-            close_oracle(env.unwrapped)
+            stack.callback(close_oracle, env.unwrapped)
         else:
-            env.close()
-        pool.close()
+            stack.callback(env.close)
+        yield pool, env
 
 
 def reset_pair(

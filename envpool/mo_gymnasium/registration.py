@@ -26,7 +26,7 @@ from envpool.registration import (
 from .catalog import TASKS
 
 for task, (pool, config) in TASKS.items():
-    if pool in registry.specs:
+    if config.get("multi_objective"):
         module, spec, defaults = registry.specs[pool]
         register(
             task_id=task,

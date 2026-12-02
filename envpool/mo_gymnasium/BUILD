@@ -97,7 +97,6 @@ py_library(
         "//envpool/mujoco:mujoco_gym",
         "//envpool/python:api",
         "//envpool/python:glfw_context",
-        requirement("gymnasium"),
     ],
 )
 
