@@ -867,6 +867,7 @@ py_test(
         ":mujoco_gym_registration",
         ":mujoco_oracle",
         ":mujoco_render_oracle",
+        "//envpool/python:render_test_utils",
         requirement("numpy"),
         requirement("absl-py"),
         requirement("gymnasium"),

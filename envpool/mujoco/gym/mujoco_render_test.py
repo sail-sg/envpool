@@ -30,6 +30,11 @@ configure_gymnasium_renderer()
 import gymnasium as gym
 
 import envpool.mujoco.gym.registration as reg
+from envpool.python.render_test_utils import (
+    check_render_batch,
+    render_array,
+    zero_action,
+)
 from envpool.registration import make_gym
 
 _RENDER_STEPS = 3
@@ -43,12 +48,6 @@ _TASK_IDS = tuple(
 _OFFICIAL_RENDER_TASK_IDS = tuple(
     task_id for task_id in _TASK_IDS if task_id.endswith("-v5")
 )
-
-
-def _render_array(env: Any, env_ids: Any = None) -> np.ndarray:
-    frame = env.render(env_ids=env_ids)
-    assert frame is not None
-    return cast(np.ndarray, frame)
 
 
 def _render_official_array(env: gym.Env[Any, Any]) -> np.ndarray:
@@ -82,14 +81,6 @@ def _official_viewer_debug(
         f"first_second_mean_delta={float(diff.mean()):.3f}, "
         f"first_second_max_delta={int(diff.max()) if diff.size else 0}"
     )
-
-
-def _zero_action(space: Any, num_envs: int) -> np.ndarray:
-    sample = np.asarray(space.sample())
-    zero = np.zeros_like(sample)
-    if sample.ndim == 0:
-        return np.full((num_envs,), zero.item(), dtype=sample.dtype)
-    return np.repeat(zero[np.newaxis, ...], num_envs, axis=0)
 
 
 def _assert_frames_close(
@@ -164,23 +155,7 @@ class MujocoRenderTest(absltest.TestCase):
             render_height=48,
         )
         try:
-            env.reset()
-            for step_idx in range(_RENDER_STEPS):
-                frame0 = _render_array(env)
-                frame1 = _render_array(env, env_ids=1)
-                frames = _render_array(env, env_ids=[0, 1])
-                frame0_again = _render_array(env)
-
-                self.assertEqual(frame0.shape, (1, 48, 64, 3))
-                self.assertEqual(frame1.shape, (1, 48, 64, 3))
-                self.assertEqual(frame0.dtype, np.uint8)
-                self.assertEqual(frames.shape, (2, 48, 64, 3))
-                self.assertEqual(frames.dtype, np.uint8)
-                _assert_frames_close(frame0[0], frames[0])
-                _assert_frames_close(frame1[0], frames[1])
-                _assert_frames_close(frame0, frame0_again)
-                if step_idx + 1 < _RENDER_STEPS:
-                    env.step(_zero_action(env.action_space, 2))
+            check_render_batch(env, 48, 64, compare=_assert_frames_close)
         finally:
             env.close()
 
@@ -199,8 +174,8 @@ class MujocoRenderTest(absltest.TestCase):
                 try:
                     env.reset()
                     for step_idx in range(_RENDER_STEPS):
-                        frame = _render_array(env)[0]
-                        frame_again = _render_array(env)[0]
+                        frame = render_array(env)[0]
+                        frame_again = render_array(env)[0]
                         self.assertEqual(frame.shape, (72, 96, 3))
                         self.assertEqual(frame_again.shape, (72, 96, 3))
                         self.assertEqual(frame.dtype, np.uint8)
@@ -212,7 +187,7 @@ class MujocoRenderTest(absltest.TestCase):
                             int(frame_again.max()) - int(frame_again.min()), 0
                         )
                         if step_idx + 1 < _RENDER_STEPS:
-                            env.step(_zero_action(env.action_space, 1))
+                            env.step(zero_action(env.action_space, 1))
                 finally:
                     env.close()
 
@@ -234,7 +209,7 @@ class MujocoRenderTest(absltest.TestCase):
                     _, info = env.reset()
                     qpos = info["qpos0"][0]
                     qvel = info["qvel0"][0]
-                    frame = _render_array(env)[0]
+                    frame = render_array(env)[0]
                     expected, official_debug = _render_official_reset_frame(
                         task_id,
                         qpos,

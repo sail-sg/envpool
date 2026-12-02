@@ -22,6 +22,11 @@ import numpy as np
 from absl.testing import absltest
 
 import envpool.classic_control.registration  # noqa: F401
+from envpool.python.render_test_utils import (
+    check_render_batch,
+    render_array,
+    zero_action,
+)
 from envpool.registration import make_gymnasium
 
 _TASK_SIZES = {
@@ -33,20 +38,6 @@ _TASK_SIZES = {
 }
 _FIRST_FRAME_MEAN_DIFF_THRESHOLD = 4.0
 _RENDER_STEPS = 3
-
-
-def _render_array(env: Any, env_ids: Any = None) -> np.ndarray:
-    frame = env.render(env_ids=env_ids)
-    assert frame is not None
-    return cast(np.ndarray, frame)
-
-
-def _zero_action(space: Any, num_envs: int) -> np.ndarray:
-    sample = np.asarray(space.sample())
-    zero = np.zeros_like(sample)
-    if sample.ndim == 0:
-        return np.full((num_envs,), zero.item(), dtype=sample.dtype)
-    return np.repeat(zero[np.newaxis, ...], num_envs, axis=0)
 
 
 def _sync_oracle_state(
@@ -81,24 +72,7 @@ class ClassicControlRenderTest(absltest.TestCase):
                     task_id, num_envs=2, render_mode="rgb_array"
                 )
                 try:
-                    env.reset()
-                    for step_idx in range(_RENDER_STEPS):
-                        frame0 = _render_array(env)
-                        frame1 = _render_array(env, env_ids=1)
-                        frames = _render_array(env, env_ids=[0, 1])
-                        frame0_again = _render_array(env)
-
-                        self.assertEqual(frame0.shape, (1, height, width, 3))
-                        self.assertEqual(frame1.shape, (1, height, width, 3))
-                        self.assertEqual(frames.shape, (2, height, width, 3))
-                        self.assertEqual(frame0.dtype, np.uint8)
-                        self.assertEqual(frames.dtype, np.uint8)
-                        np.testing.assert_array_equal(frame0[0], frames[0])
-                        np.testing.assert_array_equal(frame1[0], frames[1])
-                        np.testing.assert_array_equal(frame0, frame0_again)
-
-                        if step_idx + 1 < _RENDER_STEPS:
-                            env.step(_zero_action(env.action_space, 2))
+                    check_render_batch(env, height, width)
                 finally:
                     env.close()
 
@@ -118,8 +92,8 @@ class ClassicControlRenderTest(absltest.TestCase):
                             task_id, oracle, np.asarray(obs[0]), info
                         )
 
-                        frame = _render_array(env)[0].astype(np.int16)
-                        frame_again = _render_array(env)[0].astype(np.int16)
+                        frame = render_array(env)[0].astype(np.int16)
+                        frame_again = render_array(env)[0].astype(np.int16)
                         expected = np.asarray(oracle.render(), dtype=np.int16)
 
                         self.assertEqual(frame.shape, (height, width, 3))
@@ -132,7 +106,7 @@ class ClassicControlRenderTest(absltest.TestCase):
                         )
                         if step_idx + 1 < _RENDER_STEPS:
                             obs, _, _, _, info = env.step(
-                                _zero_action(env.action_space, 1)
+                                zero_action(env.action_space, 1)
                             )
                 finally:
                     env.close()

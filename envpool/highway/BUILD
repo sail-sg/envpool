@@ -165,6 +165,7 @@ py_test(
     deps = [
         ":highway",
         ":oracle",
+        "//envpool/python:render_test_utils",
         requirement("absl-py"),
         requirement("gymnasium"),
         requirement("numpy"),

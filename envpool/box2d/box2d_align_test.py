@@ -14,7 +14,7 @@
 """Official Gymnasium alignment tests for Box2D environments."""
 
 import math
-from typing import Any, cast
+from typing import Any
 
 import gymnasium as gym
 import numpy as np
@@ -22,17 +22,12 @@ from absl.testing import absltest
 
 import envpool.box2d.registration  # noqa: F401
 from envpool.box2d.oracle import lunar_draws, prepare_box2d_import
+from envpool.python.render_test_utils import render_array
 from envpool.registration import make_gym
 
 _SCALE = 30.0
 
 prepare_box2d_import()
-
-
-def _render_array(env: Any) -> np.ndarray:
-    frame = env.render()
-    assert frame is not None
-    return cast(np.ndarray, frame)
 
 
 def _unwrap(env: gym.Env[Any, Any]) -> Any:
@@ -539,7 +534,7 @@ class Box2DOfficialAlignTest(absltest.TestCase):
         thresholds = {
             "BipedalWalker-v3": 20.0,
             "BipedalWalkerHardcore-v3": 20.0,
-            "CarRacing-v3": 18.0,
+            "CarRacing-v3": 15.0,
             "LunarLander-v3": 20.0,
             "LunarLanderContinuous-v3": 20.0,
         }
@@ -550,8 +545,6 @@ class Box2DOfficialAlignTest(absltest.TestCase):
                     num_envs=1,
                     seed=11,
                     render_mode="rgb_array",
-                    render_width=600,
-                    render_height=400,
                 )
                 oracle = gym.make(task_id, render_mode="rgb_array")
                 try:
@@ -566,7 +559,7 @@ class Box2DOfficialAlignTest(absltest.TestCase):
                             _patch_bipedal_walker(base, info)
                         else:
                             _patch_car_racing(base, info)
-                    frame = _render_array(env)[0].astype(np.int16)
+                    frame = render_array(env)[0].astype(np.int16)
                     expected = np.asarray(oracle.render(), dtype=np.int16)
                     self.assertEqual(frame.shape, expected.shape)
                     self.assertLess(np.abs(frame - expected).mean(), threshold)

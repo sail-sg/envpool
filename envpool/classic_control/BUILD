@@ -85,6 +85,7 @@ py_test(
     deps = [
         ":classic_control",
         ":classic_control_registration",
+        "//envpool/python:render_test_utils",
         requirement("absl-py"),
         requirement("gymnasium"),
         requirement("numpy"),

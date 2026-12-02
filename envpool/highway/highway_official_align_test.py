@@ -203,10 +203,6 @@ def _render_rgb(env: Any) -> np.ndarray:
     return np.asarray(frame, dtype=np.uint8)
 
 
-def _patch_oracle_from_envpool(oracle: gym.Env, envpool_env: Any) -> None:
-    sync_highway(oracle, envpool_env)
-
-
 def _official_idm_is_intersection_tuned(official_id: str) -> bool:
     return official_id in (
         "intersection-v0",
@@ -366,7 +362,7 @@ class _HighwayOfficialAlignTest(absltest.TestCase):
             oracle.reset(seed=123)
             if not _official_idm_is_intersection_tuned(case.official_id):
                 _restore_official_idm_defaults()
-            _patch_oracle_from_envpool(oracle, env)
+            sync_highway(oracle, env)
             _assert_tree_close(
                 _envpool_reset_obs(env_obs, case),
                 oracle.unwrapped.observation_type.observe(),
@@ -419,7 +415,7 @@ class _HighwayOfficialAlignTest(absltest.TestCase):
                 try:
                     env_obs, _ = env.reset()
                     oracle.reset(seed=123)
-                    _patch_oracle_from_envpool(oracle, env)
+                    sync_highway(oracle, env)
                     _assert_tree_close(
                         _envpool_reset_obs(env_obs, case),
                         oracle.unwrapped.observation_type.observe(),
@@ -572,7 +568,7 @@ class _HighwayOfficialAlignTest(absltest.TestCase):
         try:
             env_obs, _ = env.reset()
             oracle.reset(seed=123)
-            _patch_oracle_from_envpool(oracle, env)
+            sync_highway(oracle, env)
             _assert_tree_close(
                 _envpool_reset_obs(env_obs, case),
                 oracle.unwrapped.observation_type.observe(),
@@ -632,7 +628,7 @@ class _HighwayOfficialAlignTest(absltest.TestCase):
             env_obs, _ = env.reset()
             oracle.reset(seed=123)
             _restore_official_idm_defaults()
-            _patch_oracle_from_envpool(oracle, env)
+            sync_highway(oracle, env)
             oracle_obs = oracle.unwrapped.observation_type.observe()
             _assert_tree_close(_envpool_reset_obs(env_obs, case), oracle_obs)
             _assert_render_aligned(case, env, oracle, "reset")
@@ -683,7 +679,7 @@ class _HighwayOfficialAlignTest(absltest.TestCase):
                 try:
                     env_obs, _ = env.reset()
                     oracle.reset(seed=123)
-                    _patch_oracle_from_envpool(oracle, env)
+                    sync_highway(oracle, env)
                     _assert_tree_close(
                         _envpool_reset_obs(env_obs, case),
                         oracle.unwrapped.observation_type.observe(),
