@@ -47,9 +47,9 @@ MO-Gymnasium 1.3.3 so that Gymnasium and dm_env accept all reachable values.
   in an integer Box. Several bottles can land on the same tile. Picking up
   the last dropped bottle with ``unbreakable_bottles=True`` earns +1 on the
   litter objective.
-* Minecart charges 0.055 units of fuel per frame for mining. The lower
-  bound stays at -1 for up to 18 frames and decreases with longer skips.
-  With ``frame_skip=20``, mining returns -1.1 on the fuel objective.
+* Mining uses 0.055 units of fuel per frame in all three ``minecart`` tasks.
+  The lower bound stays at -1 for up to 18 frames. For longer skips it
+  equals the mining penalty, which is -1.1 at ``frame_skip=20``.
 
 Tasks and objective order
 -------------------------
