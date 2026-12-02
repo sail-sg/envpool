@@ -494,6 +494,21 @@ class _MakeTest(absltest.TestCase):
             self.assertFalse(obs.any())
             self.assertTrue((term & trunc).all())
 
+    def test_crafter_public_resets(self) -> None:
+        from envpool.craftax.registration import CRAFTER_TASKS
+        from envpool.python.seed_test_utils import check_seeded_resets
+
+        for task_id in CRAFTER_TASKS:
+            check_seeded_resets(
+                self,
+                task_id,
+                info_keys=("semantic", "player_pos"),
+                field_expectations={
+                    "semantic": (True, True, True),
+                    "player_pos": (False, False, False),
+                },
+            )
+
     def test_make_xminigrid(self) -> None:
         from envpool.python.seed_test_utils import (
             check_seeded_resets,

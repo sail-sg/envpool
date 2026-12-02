@@ -29,6 +29,8 @@ xmltodict==1.0.3
 mujoco-mjx==3.11.0
 trimesh==5.0.0
 imageio
+opensimplex==0.4.5.1
+ruamel.yaml==0.19.1
 pygame-ce>=2.4.0
 swig==4.*
 minigrid==3.1.0

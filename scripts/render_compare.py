@@ -86,6 +86,50 @@ _HEADER_HEIGHT = 28
 _MARGIN = 16
 
 
+def _make_crafter_family() -> RenderFamily:
+    """Render Crafter from a shared initial world and the same player actions."""
+    import crafter
+
+    import envpool.craftax.registration  # noqa: F401
+    from envpool.craftax.crafter_oracle import reset_oracle, step_oracle
+    from envpool.registration import make_gymnasium
+
+    def render_pair(
+        key: str, cfg: RenderCompareConfig
+    ) -> tuple[np.ndarray, np.ndarray]:
+        size = (cfg.source_width, cfg.source_height)
+        env = make_gymnasium(
+            "CrafterReward-v1",
+            num_envs=1,
+            size=size,
+            seed=cfg.seed,
+            render_mode="rgb_array",
+        )
+        try:
+            ref = crafter.Env(seed=cfg.seed, size=size)
+            _, info = env.reset()
+            frame = reset_oracle(ref, info)
+            for action in np.random.default_rng(40).integers(
+                1, 7, size=int(key)
+            ):
+                *_, info = env.step(np.array([action], np.int32))
+                frame, _, done, _ = step_oracle(ref, int(action), info)
+                if done:
+                    break
+            return np.asarray(env.render())[0], frame
+        finally:
+            env.close()
+
+    return RenderFamily(
+        items=(RenderItem("0", "Reset"), RenderItem("32", "Exploration")),
+        default_output=Path(
+            "docs/_static/render_samples/crafter_official_compare.png"
+        ),
+        render_pair=render_pair,
+        right_title="Official Crafter 1.8.3",
+    )
+
+
 def _make_craftax_family() -> RenderFamily:
     """Build the Craftax comparison adapter using actual gameplay frames."""
     import envpool.craftax.registration  # noqa: F401
@@ -455,6 +499,7 @@ def _make_mujoco_playground_family() -> RenderFamily:
 
 _FAMILY_BUILDERS: dict[str, Callable[[], RenderFamily]] = {
     "craftax": _make_craftax_family,
+    "crafter": _make_crafter_family,
     "jumanji": _make_jumanji_family,
     "metaworld": _make_metaworld_family,
     "mujoco_playground": _make_mujoco_playground_family,

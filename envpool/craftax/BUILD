@@ -12,18 +12,40 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
 load("@pybind11_bazel//:build_defs.bzl", "pybind_extension")
-load("@rules_cc//cc:defs.bzl", "cc_library")
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 load("@rules_python//python:defs.bzl", "py_binary", "py_library", "py_test")
 load("//envpool:requirements.bzl", "requirement")
 load("//third_party/craftax:oracle_requirements.bzl", "craftax_oracle_requirement")
 
 package(default_visibility = ["//visibility:public"])
 
+genrule(
+    name = "crafter_metadata",
+    srcs = [
+        "@crafter_upstream//:crafter/__init__.py",
+        "@crafter_upstream//:crafter/data.yaml",
+    ],
+    outs = [
+        "crafter_catalog.py",
+        "crafter_info.h",
+    ],
+    cmd = "$(execpath //third_party/crafter:generate) $(SRCS) $(@D)",
+    tools = ["//third_party/crafter:generate"],
+)
+
+copy_file(
+    name = "copy_crafter_license",
+    src = "@crafter_upstream//:LICENSE",
+    out = "CRAFTER_LICENSE",
+)
+
 cc_library(
     name = "game",
     srcs = [
         "classic.cc",
+        "crafter_game.cc",
         "full.cc",
         "full_actions.cc",
         "full_mobs.cc",
@@ -35,6 +57,7 @@ cc_library(
         "//third_party/craftax:embedded_textures",
     ],
     hdrs = [
+        "crafter_game.h",
         "game.h",
         "noise.h",
         "renderer.h",
@@ -48,15 +71,19 @@ cc_library(
         "//envpool/utils:random",
         "//third_party/craftax:constants",
         "@lodepng",
+        "@opensimplex",
     ],
 )
 
 cc_library(
     name = "craftax_env",
-    hdrs = ["craftax.h"],
+    hdrs = [
+        "craftax.h",
+        "crafter.h",
+        "crafter_info.h",
+    ],
     deps = [
         ":game",
-        "//envpool/core:async_envpool",
         "//envpool/core:env",
     ],
 )
@@ -66,6 +93,7 @@ pybind_extension(
     srcs = ["craftax.cc"],
     deps = [
         ":craftax_env",
+        "//envpool/core:async_envpool",
         "//envpool/core:py_envpool",
     ],
 )
@@ -81,6 +109,7 @@ py_library(
     name = "craftax",
     srcs = ["__init__.py"],
     data = [
+        "CRAFTER_LICENSE",
         "LICENSE",
         ":craftax_envpool",
     ],
@@ -92,6 +121,7 @@ py_library(
     name = "craftax_registration",
     srcs = [
         "_registry.py",
+        "crafter_catalog.py",
         "registration.py",
     ],
     imports = ["../.."],
@@ -182,5 +212,38 @@ py_test(
     deps = [
         ":oracle",
         requirement("absl-py"),
+    ],
+)
+
+py_library(
+    name = "crafter_oracle",
+    testonly = True,
+    srcs = ["crafter_oracle.py"],
+    deps = [
+        "@crafter_upstream//:oracle",
+        requirement("numpy"),
+    ],
+)
+
+cc_test(
+    name = "crafter_game_test",
+    srcs = ["crafter_game_test.cc"],
+    deps = [
+        ":game",
+        "@com_google_googletest//:gtest_main",
+    ],
+)
+
+py_test(
+    name = "crafter_align_test",
+    srcs = ["crafter_align_test.py"],
+    imports = ["../.."],
+    deps = [
+        ":craftax",
+        ":craftax_registration",
+        ":crafter_oracle",
+        "@crafter_upstream//:oracle",
+        requirement("absl-py"),
+        requirement("numpy"),
     ],
 )

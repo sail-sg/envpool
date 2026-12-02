@@ -24,6 +24,7 @@ py_binary(
     visibility = ["//visibility:public"],
     deps = [
         "//envpool/craftax:craftax_registration",
+        "//envpool/craftax:crafter_oracle",
         "//envpool/craftax:oracle",
         "//envpool/jumanji",
         "//envpool/jumanji:jumanji_registration",
@@ -35,6 +36,7 @@ py_binary(
         "//envpool/mujoco:playground_oracle",
         "//envpool/mujoco:playground_registration",
         "//envpool/python:glfw_context",
+        "@crafter_upstream//:oracle",
         "@metaworld_assets//:metaworld_oracle",
         requirement("gymnasium"),
         requirement("jax"),

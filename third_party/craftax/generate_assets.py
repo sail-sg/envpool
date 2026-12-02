@@ -47,6 +47,16 @@ def main() -> None:
             and isinstance(node.value, str)
             and node.value.endswith(".png")
         })
+        if family == "classic":
+            # The Crafter sprites are identical in Classic. Only Crafter draws
+            # plants as separate objects and uses the four original arrows.
+            filenames.extend([
+                "plant.png",
+                "plant-ripe.png",
+                "arrow-down.png",
+                "arrow-left.png",
+                "arrow-right.png",
+            ])
         for filename in filenames:
             data = (source.parent / "assets" / filename).read_bytes()
             if data not in blobs:

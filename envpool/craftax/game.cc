@@ -89,10 +89,7 @@ bool Game::Near(int block) const {
 }
 
 float Game::Light(int timestep) const {
-  const float progress =
-      std::fmod(static_cast<float>(timestep) / params.day_length, 1.0f) + 0.3f;
-  const float cosine = std::abs(std::cos(3.141592653589793f * progress));
-  return 1.0f - cosine * cosine * cosine;
+  return Daylight(timestep, params.day_length);
 }
 
 Pos Game::TowardPlayer(Pos pos) {

@@ -16,6 +16,7 @@
 from envpool.registration import register
 
 from ._registry import CRAFTAX_IDS
+from .crafter_catalog import CRAFTER_TASKS
 
 CRAFTAX_ORACLE_VERSION = "1.6.1"
 CRAFTAX_ORACLE_COMMIT = "c3c2e0d038c4e641f9481320c158f457f30c28f3"
@@ -37,4 +38,16 @@ for task_id in CRAFTAX_IDS:
         gymnasium_cls=prefix + "GymnasiumEnvPool",
         max_episode_steps=10000 if classic else 100000,
         auto_reset="-AutoReset-" in task_id,
+    )
+
+for task_id, (limit, reward) in CRAFTER_TASKS.items():
+    register(
+        task_id=task_id,
+        aliases=("Crafter/" + task_id.removeprefix("Crafter"),),
+        import_path="envpool.craftax",
+        spec_cls="CrafterEnvSpec",
+        dm_cls="CrafterDMEnvPool",
+        gymnasium_cls="CrafterGymnasiumEnvPool",
+        max_episode_steps=limit,
+        reward=reward,
     )
