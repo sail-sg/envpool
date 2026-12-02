@@ -71,10 +71,12 @@ after 301 active updates. Building a furnace costs four stones in Crafter
 and one in Classic. Classic also has a different observation format.
 
 The C++ extension runs without Python game dependencies. Replaying a seed
-and actions on the same build reproduces the native trajectory. The tests
-start the official game from the same terrain and creatures, then share
-random inputs for each turn. Both games compute their own transitions.
-Separate checks cover the generated worlds, drops and night lighting.
+and actions on the same build reproduces the native trajectory. Both games
+use their own random generators. The tests compare independent episodes on
+shared terrain, including a farming scenario that synchronizes the sapling
+count once before planting. During exploration outside combat, the tests
+and comparison images align roaming creatures by position. Separate checks
+cover terrain, creature movement, population changes, drops and lighting.
 
 .. figure:: /_static/render_samples/crafter_official_compare.png
    :alt: Crafter at reset and during exploration in EnvPool and the official game

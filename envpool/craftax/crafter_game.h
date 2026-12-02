@@ -61,10 +61,6 @@ class CrafterGame {
   std::list<Object> objects;
   float daylight{1};
   std::uint32_t render_seed{0};
-#ifdef ENVPOOL_TEST
-  // Exogenous inputs to the current step. The reference computes all events.
-  std::vector<double> draws;
-#endif
 
   CrafterGame(const std::vector<int>& area, const std::vector<int>& view,
               int seed)
@@ -100,8 +96,6 @@ class CrafterGame {
   void Remove(Object* obj);
   bool Free(Pos pos, bool arrow = false) const;
   bool Move(Object* obj, Pos delta);
-  double Chance();
-  int Choice(int n);
   void Generate();
   void UpdatePlayer(int action);
   void Unlock(int achievement);

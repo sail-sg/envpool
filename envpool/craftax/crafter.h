@@ -68,22 +68,9 @@ struct CrafterFns {
         "info:player_pos"_.Bind(Spec<std::int64_t>({2})),
         "info:semantic"_.Bind(Spec<std::uint8_t>(area, {1, 18})));
 #ifdef ENVPOOL_TEST
-    // At most five draws per active object, two per species per 12x12
-    // chunk, and a possible sapling draw. The first entry holds the count.
-    const int radius = 2 * std::max(view[0], view[1]);
-    const auto active =
-        std::min<std::int64_t>(area[0] * area[1], 2LL * radius * radius);
-    constexpr int chunk = CrafterGame::kChunk;
-    const int chunks =
-        (1 + (area[0] - 1) / chunk) * (1 + (area[1] - 1) / chunk);
-    const auto draws = 2 + 5 * active + 6 * chunks;
-    if (draws > std::numeric_limits<int>::max()) {
-      throw std::invalid_argument("Crafter world exceeds test state size");
-    }
     return ConcatDict(
         ConcatDict(fields, CrafterInfoSpec()),
-        MakeDict("info:materials"_.Bind(Spec<std::uint8_t>(area)),
-                 "info:draws"_.Bind(Spec<double>({static_cast<int>(draws)}))));
+        MakeDict("info:materials"_.Bind(Spec<std::uint8_t>(area))));
 #else
     return ConcatDict(fields, CrafterInfoSpec());
 #endif
@@ -171,12 +158,6 @@ class CrafterEnv : public TimeLimitEnv<CrafterSpec>, public RenderableEnv {
                    [](int block) { return ids[block]; });
 #ifdef ENVPOOL_TEST
     state["info:materials"_].Assign(grid, game_.map.size());
-    auto& draws = state["info:draws"_];
-    CHECK_LT(game_.draws.size(), draws.size);
-    draws.Fill(0);
-    draws[0] = static_cast<double>(game_.draws.size());
-    std::copy(game_.draws.begin(), game_.draws.end(),
-              static_cast<double*>(draws.Data()) + 1);
 #endif
     grid[game_.Index(p.player_position)] =
         static_cast<std::uint8_t>(Kind::kPlayer);

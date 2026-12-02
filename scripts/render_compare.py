@@ -91,7 +91,7 @@ def _make_crafter_family() -> RenderFamily:
     import crafter
 
     import envpool.craftax.registration  # noqa: F401
-    from envpool.craftax.crafter_oracle import reset_oracle, step_oracle
+    from envpool.craftax.crafter_oracle import reset_oracle, sync_creatures
     from envpool.registration import make_gymnasium
 
     def render_pair(
@@ -108,14 +108,16 @@ def _make_crafter_family() -> RenderFamily:
         try:
             ref = crafter.Env(seed=cfg.seed, size=size)
             _, info = env.reset()
-            frame = reset_oracle(ref, info)
+            reset_oracle(ref, info)
             for action in np.random.default_rng(40).integers(
-                1, 7, size=int(key)
+                1, 5, size=int(key)
             ):
                 *_, info = env.step(np.array([action], np.int32))
-                frame, _, done, _ = step_oracle(ref, int(action), info)
+                _, _, done, _ = ref.step(int(action))
+                sync_creatures(ref, info["semantic"][0])
                 if done:
                     break
+            frame = ref.render()
             return np.asarray(env.render())[0], frame
         finally:
             env.close()

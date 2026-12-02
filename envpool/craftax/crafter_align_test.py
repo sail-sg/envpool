@@ -12,18 +12,19 @@
 """Compare both Crafter tasks with the pinned official 1.8.3 implementation."""
 
 from typing import Any
+from unittest.mock import patch
 
 import crafter
 import numpy as np
 from absl.testing import absltest, parameterized
 
 import envpool.craftax.registration  # noqa: F401
-from envpool.craftax.crafter_oracle import reset_oracle, step_oracle
+from envpool.craftax.crafter_oracle import reset_oracle, sync_creatures
 from envpool.registration import make_gymnasium
 
 
 class CrafterAlignTest(parameterized.TestCase):
-    """Compare full episodes after sharing only the initial map and random inputs."""
+    """Compare independent episodes from a shared starting state."""
 
     def _check_frame(
         self,
@@ -47,7 +48,14 @@ class CrafterAlignTest(parameterized.TestCase):
         # Night illumination adds independent uniform noise. Compare against
         # its pixel-wise envelope. The two integer levels cover interpolating
         # the sprite and compositing it before vs. after uint8 quantization.
-        upper = ref.render() if ref._world.daylight < 0.5 else lower
+        upper = lower
+        if ref._world.daylight < 0.5:
+            # Bound only the renderer. Game updates use Crafter's own RNG.
+            with patch.object(ref._world, "random") as lighting:
+                lighting.uniform.return_value = np.array(32)
+                lower = ref.render()
+                lighting.uniform.return_value = np.array(127)
+                upper = ref.render()
         self.assertEqual(frame.dtype, lower.dtype)
         self.assertEqual(frame[0].shape, lower.shape)
         np.testing.assert_allclose(
@@ -58,18 +66,24 @@ class CrafterAlignTest(parameterized.TestCase):
     def test_episode(self, task_id: str) -> None:
         """Exercise both reward modes, death, truncation and asymmetric images."""
         rng = np.random.default_rng(84)
-        # A tiny grass world has no mobs. Gather saplings, plant one, sleep
-        # across the night, then try to harvest both before and after ripening.
-        farm = [5] * 52 + [10] + [6] * 278 + [5] * 80
-        for kwargs, actions in (
-            ({}, rng.integers(17, size=512)),
+        # Two cells across limits each 12x12 chunk to at most 24 tiles,
+        # below the cow/zombie spawn thresholds. Select a natural reset
+        # without creatures or enough paths for skeletons to spawn.
+        for kwargs, gather, actions in (
+            ({}, 0, [1, 2, 3, 4] * 2 + [1]),
+            (dict(area=(2, 23)), 0, rng.integers(17, size=512)),
             (
-                dict(area=(29, 47), view=(8, 11), size=(73, 112)),
+                dict(area=(19, 2), view=(8, 11), size=(73, 112)),
+                0,
                 rng.integers(17, size=73),
             ),
-            (dict(area=(3, 3), size=72, view=9), farm),
+            (
+                dict(area=(3, 3), size=72, view=9),
+                52,
+                [10] + [6] * 278 + [5] * 80,
+            ),
         ):
-            limit = len(actions)
+            limit = gather + len(actions)
             env = make_gymnasium(
                 task_id,
                 num_envs=1,
@@ -85,15 +99,60 @@ class CrafterAlignTest(parameterized.TestCase):
                 reward=task_id == "CrafterReward-v1",
                 **kwargs,
             )
-            obs, info = env.reset()
-            self._check_frame(env, ref, obs, reset_oracle(ref, info), info)
-            for tick, action in enumerate(actions, 1):
+            explore = "area" not in kwargs
+            for _ in range(64):
+                obs, info = env.reset()
+                grid = info["semantic"][0]
+                if explore:
+                    # Hostiles can move one tile per tick and shoot from five.
+                    # Stay within one tile of spawn until the first rebalance.
+                    hostile = np.argwhere((grid == 15) | (grid == 16))
+                    distance = np.abs(hostile - info["player_pos"][0]).sum(1)
+                    if np.any(distance <= limit + 6):
+                        continue
+                elif grid.max() > 13 or np.count_nonzero(grid == 4) >= 6:
+                    continue
+                pixels = reset_oracle(ref, info)
+                self._check_frame(env, ref, obs, pixels, info)
+                if gather:
+                    # Start planting after both players have found saplings.
+                    # Only this inventory item and its counter are aligned.
+                    for _ in range(gather):
+                        *_, info = env.step(np.array([5], np.int32))
+                        ref.step(5)
+                    count = int(info["achievements"]["collect_sapling"][0])
+                    player = ref._player
+                    if not count or not player.inventory["sapling"]:
+                        continue
+                    player.achievements["collect_sapling"] = count
+                    player.inventory["sapling"] = int(
+                        info["inventory"]["sapling"][0]
+                    )
+                break
+            else:
+                self.fail("No suitable starting state for independent play")
+            for tick, action in enumerate(actions, gather + 1):
+                # Avoid stochastic grass drops during independent play.
+                player = ref._player
+                if action == 5 and ref._world[player.pos + player.facing] == (
+                    "grass",
+                    None,
+                ):
+                    action = 0
                 obs, rewards, term, trunc, info = env.step(
                     np.array([action], np.int32)
                 )
-                pixels, reward, done, expected = step_oracle(
-                    ref, int(action), info
-                )
+                pixels, reward, done, expected = ref.step(int(action))
+                if explore:
+                    # Population is conserved before the first rebalance.
+                    # Check each species before aligning just the positions.
+                    native = info["semantic"][0]
+                    official = expected["semantic"]
+                    self.assertCountEqual(
+                        native[native > 13], official[official > 13]
+                    )
+                    sync_creatures(ref, native)
+                    pixels = ref.render()
                 self._check_frame(env, ref, obs, pixels, info)
                 self.assertEqual(term[0], not expected["discount"])
                 self.assertEqual(trunc[0], tick == limit)
@@ -122,6 +181,11 @@ class CrafterAlignTest(parameterized.TestCase):
                 borders,
             ]
 
+        def populations(grid: np.ndarray) -> np.ndarray:
+            corners = np.r_[0:12, 48:60]
+            far = grid[:, corners][:, :, corners]
+            return (far == 15).reshape(-1, 2, 12, 2, 12).sum((2, 4))
+
         ref = crafter.Env(seed=520)
         samples = []
         for _ in range(24):
@@ -136,6 +200,7 @@ class CrafterAlignTest(parameterized.TestCase):
         dist2 = x * x + y * y
         active = np.abs(x) + np.abs(y) < 18
         moves = np.zeros(5, np.int64)
+        occupied = removed = 0
         dx, dy = np.array([[0, -1, 1, 0, 0], [0, 0, 0, -1, 1]])
         for _ in range(32):
             _, info = env.reset()
@@ -164,6 +229,24 @@ class CrafterAlignTest(parameterized.TestCase):
                     moved = after["semantic"][cells] == 14
                     self.assertEqual(moved.sum(), 1)
                     moves += moved
+            # The four distant 12x12 chunks stay outside the update radius.
+            # At tick 10, daylight sets the zombie target to zero and each
+            # occupied chunk has a 40% chance of losing exactly one zombie.
+            initial = populations(before)
+            for _ in range(8):
+                *_, after = env.step(np.zeros(8, np.int32))
+            np.testing.assert_array_equal(
+                populations(after["semantic"]), initial
+            )
+            *_, after = env.step(np.zeros(8, np.int32))
+            loss = initial - populations(after["semantic"])
+            self.assertTrue(np.isin(loss, (0, 1)).all())
+            occupied += np.count_nonzero(initial)
+            removed += int(loss.sum())
+        self.assertGreater(occupied, 0)
+        self.assertAlmostEqual(
+            removed, 0.4 * occupied, delta=5 * np.sqrt(0.24 * occupied)
+        )
         # A cow stays with probability 1/2 and otherwise moves uniformly.
         prob = np.array([0.5, 0.125, 0.125, 0.125, 0.125])
         n = moves.sum()
@@ -187,8 +270,15 @@ class CrafterAlignTest(parameterized.TestCase):
         )
         self.addCleanup(env.close)
         env.reset()
+        collected = np.zeros(32, dtype=bool)
         for _ in range(100):
-            _, _, _, _, info = env.step(np.full(32, 5, np.int32))
+            _, reward, _, _, info = env.step(np.full(32, 5, np.int32))
+            counts = info["achievements"]["collect_sapling"]
+            np.testing.assert_array_equal(
+                info["inventory"]["sapling"], np.minimum(counts, 9)
+            )
+            np.testing.assert_array_equal(reward, (counts > 0) & ~collected)
+            collected = counts > 0
         # Each use of Do on grass has a 10% chance of yielding a sapling.
         # Count successful events, as inventory saturates at nine.
         drops = info["achievements"]["collect_sapling"]

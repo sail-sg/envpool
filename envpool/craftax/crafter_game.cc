@@ -119,9 +119,6 @@ void CrafterGame::Reset() {
   chunks_.clear();
   VisitChunk(player.player_position);
   timestep_ = 0;
-#ifdef ENVPOOL_TEST
-  draws.clear();
-#endif
   daylight = Daylight(timestep_, 300);
   Generate();
   render_seed = rng_.Bits();
@@ -179,22 +176,6 @@ void CrafterGame::Unlock(int achievement) {
   }
 }
 
-double CrafterGame::Chance() {
-  const double value = rng_.Uniform();
-#ifdef ENVPOOL_TEST
-  draws.push_back(value);
-#endif
-  return value;
-}
-
-int CrafterGame::Choice(int n) {
-  const int value = rng_.Integer(n);
-#ifdef ENVPOOL_TEST
-  draws.push_back(value);
-#endif
-  return value;
-}
-
 void CrafterGame::UpdatePlayer(int action) {
   auto& p = player;
   if (p.is_sleeping) {
@@ -220,7 +201,7 @@ void CrafterGame::UpdatePlayer(int action) {
     Object* obj = At(target);
     if (obj == nullptr) {
       int& block = map[Index(target)];
-      Unlock(p.Collect(&block, block == b::GRASS && Chance() <= 0.1));
+      Unlock(p.Collect(&block, block == b::GRASS && rng_.Uniform() <= 0.1));
     } else if (obj->kind == Kind::kPlant) {
       if (obj->Ripe()) {
         obj->timer = 0;
@@ -275,7 +256,7 @@ void CrafterGame::Update(Object* obj) {
   const Pos pos = obj->pos;
   const Pos delta = player.player_position - pos;
   const int distance = Distance(pos, player.player_position);
-  auto random_dir = [&] { return Direction(1 + Choice(4)); };
+  auto random_dir = [&] { return Direction(1 + rng_.Integer(4)); };
   auto toward = [&](bool longer) {
     if ((std::abs(delta.x) > std::abs(delta.y)) == longer) {
       if (delta.x == 0) {
@@ -323,12 +304,12 @@ void CrafterGame::Update(Object* obj) {
     Remove(obj);
   }
   if (obj->kind == Kind::kCow) {
-    if (Chance() < 0.5) {
+    if (rng_.Uniform() < 0.5) {
       Move(obj, random_dir());
     }
   } else if (obj->kind == Kind::kZombie) {
-    const bool chase = distance <= 8 && Chance() < 0.9;
-    Move(obj, chase ? Direction(toward(Chance() < 0.8)) : random_dir());
+    const bool chase = distance <= 8 && rng_.Uniform() < 0.9;
+    Move(obj, chase ? Direction(toward(rng_.Uniform() < 0.8)) : random_dir());
     if (Distance(obj->pos, player.player_position) <= 1) {
       if (obj->timer > 0) {
         --obj->timer;
@@ -340,19 +321,19 @@ void CrafterGame::Update(Object* obj) {
     }
   } else {
     obj->timer = std::max(0, obj->timer - 1);
-    if (distance <= 3 && Move(obj, -Direction(toward(Chance() < 0.6)))) {
+    if (distance <= 3 && Move(obj, -Direction(toward(rng_.Uniform() < 0.6)))) {
       return;
     }
-    if (distance <= 5 && Chance() < 0.5) {
+    if (distance <= 5 && rng_.Uniform() < 0.5) {
       const int dir = toward(true);
       const Pos start = pos + Direction(dir);
       if (obj->timer == 0 && dir != a::NOOP && Free(start, true)) {
         Add(Kind::kArrow, start, dir);
         obj->timer = 4;
       }
-    } else if (distance <= 8 && Chance() < 0.3) {
-      Move(obj, Direction(toward(Chance() < 0.6)));
-    } else if (Chance() < 0.2) {
+    } else if (distance <= 8 && rng_.Uniform() < 0.3) {
+      Move(obj, Direction(toward(rng_.Uniform() < 0.6)));
+    } else if (rng_.Uniform() < 0.2) {
       Move(obj, random_dir());
     }
   }
@@ -391,14 +372,14 @@ void CrafterGame::Balance(Pos origin) {
                      double despawn, int low, int high) {
     const int count = static_cast<int>(group.size());
     if (static_cast<int>(cells.size()) >= min_space && count < low &&
-        Chance() < spawn) {
-      const Pos pos = cells[Choice(cells.size())];
+        rng_.Uniform() < spawn) {
+      const Pos pos = cells[rng_.Integer(cells.size())];
       if (At(pos) == nullptr &&
           Distance(pos, player.player_position) >= spawn_distance) {
         Add(kind, pos);
       }
-    } else if (count > high && Chance() < despawn) {
-      auto* obj = group[Choice(count)];
+    } else if (count > high && rng_.Uniform() < despawn) {
+      auto* obj = group[rng_.Integer(count)];
       if (Distance(obj->pos, player.player_position) >= despawn_distance) {
         Remove(obj);
       }
@@ -413,9 +394,6 @@ void CrafterGame::Balance(Pos origin) {
 
 float CrafterGame::Step(int action) {
   ++timestep_;
-#ifdef ENVPOOL_TEST
-  draws.clear();
-#endif
   daylight = Daylight(timestep_, 300);
   const float health = player.player_health;
   unlocked_ = false;
