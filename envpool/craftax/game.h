@@ -244,7 +244,6 @@ class Game {
     return (state.mob_map[Index(p)] != 0u) || p == state.player_position;
   }
   bool Near(int block) const;
-  bool ClassicSolid(Pos p) const;
   bool ClassicValid(Pos p) const;
   float Light(int timestep) const;
   void MoveMob(Mob* mob, Pos proposed, int cooldown);

@@ -16,6 +16,7 @@
 // (Michael Matthews). Both MIT notices ship with the extension.
 
 #include <algorithm>
+#include <iterator>
 #include <numeric>
 #include <vector>
 
@@ -28,16 +29,17 @@ namespace a = classic::action;
 namespace c = classic::achievement;
 
 static bool Solid(int block) {
-  return block == b::WATER || block == b::STONE || block == b::TREE ||
-         block == b::COAL || block == b::IRON || block == b::DIAMOND ||
-         block == b::CRAFTING_TABLE || block == b::FURNACE ||
-         block == b::PLANT || block == b::RIPE_PLANT;
+  const auto& blocks = classic::SOLID_BLOCKS;
+  return std::find(std::begin(blocks), std::end(blocks), block) !=
+         std::end(blocks);
 }
 
-bool Game::ClassicSolid(Pos p) const { return Solid(Block(p)); }
-
 bool Game::ClassicValid(Pos p) const {
-  return InBounds(p) && !ClassicSolid(p) && !InMob(p) && Block(p) != b::LAVA;
+  if (!InBounds(p) || InMob(p)) {
+    return false;
+  }
+  const int block = Block(p);
+  return !Solid(block) && block != b::LAVA;
 }
 
 // Player actions return an achievement index or COUNT for no event.
@@ -305,8 +307,7 @@ void Game::ClassicMobs() {
     const bool hit = proposed == state.player_position && mob.mask;
     const bool destroy =
         (block == b::FURNACE || block == b::CRAFTING_TABLE) && mob.mask;
-    mob.mask = InBounds(proposed) &&
-               (!ClassicSolid(proposed) || block == b::WATER) &&
+    mob.mask = InBounds(proposed) && (!Solid(block) || block == b::WATER) &&
                !InMob(proposed) && mob.mask;
     mob.position = proposed;
     if (hit) {

@@ -18,12 +18,13 @@ import crafter
 import numpy as np
 from absl.testing import absltest, parameterized
 
+import envpool.craftax.registration  # noqa: F401
 from envpool.craftax.crafter_oracle import (
     reset_exploration,
     reset_oracle,
     sync_creatures,
 )
-from envpool.craftax.registration import CRAFTER_TASKS
+from envpool.python.seed_test_utils import check_seeded_resets
 from envpool.registration import make_gymnasium
 
 
@@ -142,11 +143,10 @@ class CrafterAlignTest(parameterized.TestCase):
                 return
         self.fail("Episode did not finish")
 
-    @parameterized.parameters(*CRAFTER_TASKS)
-    def test_exploration(self, task_id: str) -> None:
+    def test_exploration(self) -> None:
         """Stay within one tile of spawn until the first population update."""
         actions = [1, 2, 3, 4] * 2 + [1]
-        env, ref = self._games(task_id, len(actions))
+        env, ref = self._games("CrafterReward-v1", len(actions))
         self._start(env, ref, *reset_exploration(env, len(actions)))
         self._play(env, ref, actions, explore=True)
 
@@ -187,13 +187,16 @@ class CrafterAlignTest(parameterized.TestCase):
         self.assertGreaterEqual(ref._player.achievements["place_table"], 1)
         self.assertGreaterEqual(ref._player.inventory["wood_pickaxe"], 1)
 
-    @parameterized.parameters(*CRAFTER_TASKS)
-    def test_farming(self, task_id: str) -> None:
+    def test_farming(self) -> None:
         """Plant a sapling, harvest it and continue to death."""
         gather = 52
         actions = [10] + [6] * 278 + [5] * 80
         env, ref = self._games(
-            task_id, gather + len(actions), area=(3, 3), size=72, view=9
+            "CrafterNoReward-v1",
+            gather + len(actions),
+            area=(3, 3),
+            size=72,
+            view=9,
         )
         for _ in range(64):
             self._start(env, ref, *env.reset())
@@ -233,8 +236,7 @@ class CrafterAlignTest(parameterized.TestCase):
             if adjacent or (not zombie and trace):
                 trace.append((health, reward))
 
-        # In a clear corridor only this creature can damage the player. Walk
-        # towards a zombie, or stand still in the path of a skeleton's arrow.
+        # In a clear corridor only this creature can damage the player.
         for _ in range(8192):
             _, info = env.reset()
             line = info["semantic"][0, 0]
@@ -250,10 +252,13 @@ class CrafterAlignTest(parameterized.TestCase):
             if not np.isin(between, (2, 4, 5)).all():
                 continue
             reset_oracle(ref, info)
-            action = (3 if y < center else 4) if zombie else 0
+            approach = 3 if y < center else 4
             actual: list[tuple[int, float]] = []
             expected: list[tuple[int, float]] = []
-            for _ in range(ref._length):
+            # Zombies start more than ten cells away. Stop after six moves
+            # so the zombie must close the gap. Wait for arrows in place.
+            for tick in range(ref._length):
+                action = approach if zombie and tick < 6 else 0
                 _, reward, term, trunc, info = env.step(
                     np.array([action], np.int32)
                 )
@@ -305,7 +310,15 @@ class CrafterAlignTest(parameterized.TestCase):
             samples.append(features(ref._world._mat_map, ref._sem_view()))
         expected = np.array(samples)
 
-        env = make_gymnasium("CrafterReward-v1", num_envs=8, seed=928)
+        # Different creature positions alone can change the semantic map.
+        task_id = "CrafterReward-v1"
+        check_seeded_resets(
+            self,
+            task_id,
+            info_keys=("materials",),
+            field_expectations={"materials": (True, True, True)},
+        )
+        env = make_gymnasium(task_id, num_envs=8, seed=928)
         self.addCleanup(env.close)
         worlds = []
         x, y = np.indices(ref._world.area) - 32

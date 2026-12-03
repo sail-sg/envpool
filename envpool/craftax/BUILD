@@ -242,6 +242,7 @@ py_test(
         ":craftax",
         ":craftax_registration",
         ":crafter_oracle",
+        "//envpool/python:seed_test_utils",
         "@crafter_upstream//:oracle",
         requirement("absl-py"),
         requirement("numpy"),
