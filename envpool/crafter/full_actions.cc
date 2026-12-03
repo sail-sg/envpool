@@ -19,7 +19,7 @@
 #include <numeric>
 #include <vector>
 
-#include "envpool/craftax/game.h"
+#include "envpool/crafter/game.h"
 #include "third_party/craftax/constants.h"
 
 namespace craftax {

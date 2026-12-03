@@ -18,7 +18,7 @@ from typing import Any
 import numpy as np
 from absl.testing import absltest, parameterized
 
-from envpool.craftax.registration import CRAFTAX_IDS, CRAFTER_TASKS
+from envpool.crafter.registration import CRAFTAX_IDS, CRAFTER_TASKS
 from envpool.python.seed_test_utils import check_seeded_resets
 from envpool.registration import list_all_envs, make_dm, make_gymnasium
 

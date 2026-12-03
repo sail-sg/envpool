@@ -9,7 +9,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#include "envpool/craftax/crafter_game.h"
+#include "envpool/crafter/crafter_game.h"
 
 #include <gtest/gtest.h>
 

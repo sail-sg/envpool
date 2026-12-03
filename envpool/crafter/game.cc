@@ -14,7 +14,7 @@
 //
 // Adapted from Craftax v1.6.1, copyright (c) 2024 Michael Matthews, MIT.
 
-#include "envpool/craftax/game.h"
+#include "envpool/crafter/game.h"
 
 #include <algorithm>
 #include <stdexcept>

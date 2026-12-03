@@ -9,15 +9,15 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#ifndef ENVPOOL_CRAFTAX_CRAFTER_GAME_H_
-#define ENVPOOL_CRAFTAX_CRAFTER_GAME_H_
+#ifndef ENVPOOL_CRAFTER_CRAFTER_GAME_H_
+#define ENVPOOL_CRAFTER_CRAFTER_GAME_H_
 
 #include <array>
 #include <cstdint>
 #include <list>
 #include <vector>
 
-#include "envpool/craftax/game.h"
+#include "envpool/crafter/game.h"
 #include "third_party/craftax/constants.h"
 
 namespace craftax {
@@ -94,7 +94,7 @@ class CrafterGame {
   void VisitChunk(Pos pos);
   void Add(Kind kind, Pos pos, int direction = 0);
   void Remove(Object* obj);
-  bool Free(Pos pos, bool arrow = false) const;
+  bool Free(Pos pos, Kind kind) const;
   bool Move(Object* obj, Pos delta);
   void Generate();
   void UpdatePlayer(int action);
@@ -105,4 +105,4 @@ class CrafterGame {
 
 }  // namespace craftax
 
-#endif  // ENVPOOL_CRAFTAX_CRAFTER_GAME_H_
+#endif  // ENVPOOL_CRAFTER_CRAFTER_GAME_H_

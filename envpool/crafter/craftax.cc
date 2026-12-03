@@ -12,11 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#include "envpool/craftax/craftax.h"
+#include "envpool/crafter/craftax.h"
 
 #include "envpool/core/async_envpool.h"
 #include "envpool/core/py_envpool.h"
-#include "envpool/craftax/crafter.h"
+#include "envpool/crafter/crafter.h"
 
 using CraftaxSymbolicEnvSpec =
     PyEnvSpec<craftax::CraftaxEnv<false, false>::Spec>;

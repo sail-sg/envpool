@@ -18,8 +18,8 @@
 #include <numeric>
 #include <vector>
 
-#include "envpool/craftax/game.h"
-#include "envpool/craftax/noise.h"
+#include "envpool/crafter/game.h"
+#include "envpool/crafter/noise.h"
 #include "third_party/craftax/constants.h"
 
 namespace craftax {

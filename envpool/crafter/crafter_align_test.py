@@ -18,8 +18,8 @@ import crafter
 import numpy as np
 from absl.testing import absltest, parameterized
 
-import envpool.craftax.registration  # noqa: F401
-from envpool.craftax.crafter_oracle import (
+import envpool.crafter.registration  # noqa: F401
+from envpool.crafter.crafter_oracle import (
     reset_exploration,
     reset_oracle,
     sync_creatures,
@@ -409,13 +409,19 @@ class CrafterAlignTest(parameterized.TestCase):
         drops = info["achievements"]["collect_sapling"]
         self.assertGreater(drops.std(), 0)
         self.assertAlmostEqual(drops.sum(), 320, delta=5 * np.sqrt(320 * 0.9))
-        for _ in range(110):
-            obs, *_ = env.step(np.zeros(32, np.int32))
+        idle = np.zeros(32, np.int32)
+        for _ in range(109):
+            obs, *_ = env.step(idle)
+        previous = obs[:, :6, :6, 0].astype(np.int16)
+        obs, *_ = env.step(idle)
         # At midnight the outer corners see the noise through a half-strength
-        # red channel. Uniform [32, 127) gives mean ~40, standard deviation ~14.
+        # red channel. Check the spread of each pixel across environments.
         corner = obs[:, :6, :6, 0]
         self.assertAlmostEqual(corner.mean(), 40, delta=3)
-        self.assertAlmostEqual(corner.std(), 14, delta=3)
+        self.assertAlmostEqual(corner.std(axis=0).mean(), 14, delta=3)
+        # Independent uniform draws differ by a third of their range on
+        # average, about (127 - 32) / 6 after lighting.
+        self.assertAlmostEqual(np.abs(corner - previous).mean(), 15, delta=3)
 
 
 if __name__ == "__main__":

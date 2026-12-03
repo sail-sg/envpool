@@ -15,7 +15,7 @@
 // Adapted from Craftax v1.6.1 (Michael Matthews) and Crafter 1.8.3
 // (Danijar Hafner). Both MIT notices ship with the extension.
 
-#include "envpool/craftax/renderer.h"
+#include "envpool/crafter/renderer.h"
 
 #include <algorithm>
 #include <map>
@@ -29,7 +29,7 @@
 #include <utility>
 #include <vector>
 
-#include "envpool/craftax/crafter_game.h"
+#include "envpool/crafter/crafter_game.h"
 #include "lodepng.h"
 #include "third_party/craftax/constants.h"
 

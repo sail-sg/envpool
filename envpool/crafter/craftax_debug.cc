@@ -20,8 +20,8 @@
 #include <string>
 #include <vector>
 
-#include "envpool/craftax/renderer.h"
-#include "envpool/craftax/state_io.h"
+#include "envpool/crafter/renderer.h"
+#include "envpool/crafter/state_io.h"
 
 namespace py = pybind11;
 using craftax::Game;

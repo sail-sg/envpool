@@ -23,9 +23,9 @@ py_binary(
     imports = [".."],
     visibility = ["//visibility:public"],
     deps = [
-        "//envpool/craftax:craftax_registration",
-        "//envpool/craftax:crafter_oracle",
-        "//envpool/craftax:oracle",
+        "//envpool/crafter:crafter_oracle",
+        "//envpool/crafter:oracle",
+        "//envpool/crafter:registration",
         "//envpool/jumanji",
         "//envpool/jumanji:jumanji_registration",
         "//envpool/jumanji:oracle",

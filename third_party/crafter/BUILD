@@ -20,6 +20,6 @@ exports_files([
 py_binary(
     name = "generate",
     srcs = ["generate.py"],
-    visibility = ["//envpool/craftax:__pkg__"],
+    visibility = ["//envpool/crafter:__pkg__"],
     deps = [requirement("pyyaml")],
 )

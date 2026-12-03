@@ -91,8 +91,8 @@ def _make_crafter_family() -> RenderFamily:
     """Render Crafter from a shared initial world and the same player actions."""
     import crafter
 
-    import envpool.craftax.registration  # noqa: F401
-    from envpool.craftax.crafter_oracle import (
+    import envpool.crafter.registration  # noqa: F401
+    from envpool.crafter.crafter_oracle import (
         can_explore,
         reset_exploration,
         reset_oracle,
@@ -147,8 +147,8 @@ def _make_crafter_family() -> RenderFamily:
 
 def _make_craftax_family() -> RenderFamily:
     """Build the Craftax comparison adapter using actual gameplay frames."""
-    import envpool.craftax.registration  # noqa: F401
-    from envpool.craftax.oracle import (
+    import envpool.crafter.registration  # noqa: F401
+    from envpool.crafter.oracle import (
         assert_pixels,
         encode,
         jax,

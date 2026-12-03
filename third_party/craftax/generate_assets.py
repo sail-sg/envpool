@@ -27,7 +27,7 @@ def main() -> None:
     args = parser.parse_args()
     lines = [
         "// Generated from Craftax v1.6.1 assets; MIT license.",
-        '#include "envpool/craftax/renderer.h"',
+        '#include "envpool/crafter/renderer.h"',
         "namespace craftax {",
     ]
     tables = []

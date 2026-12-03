@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#ifndef ENVPOOL_CRAFTAX_RENDERER_H_
-#define ENVPOOL_CRAFTAX_RENDERER_H_
+#ifndef ENVPOOL_CRAFTER_RENDERER_H_
+#define ENVPOOL_CRAFTER_RENDERER_H_
 
 #include <algorithm>
 #include <cstddef>
@@ -21,7 +21,7 @@
 #include <stdexcept>
 #include <vector>
 
-#include "envpool/craftax/game.h"
+#include "envpool/crafter/game.h"
 
 namespace craftax {
 
@@ -68,4 +68,4 @@ void RenderRgb(const std::vector<Pixel>& pixels, int source_width,
 
 }  // namespace craftax
 
-#endif  // ENVPOOL_CRAFTAX_RENDERER_H_
+#endif  // ENVPOOL_CRAFTER_RENDERER_H_

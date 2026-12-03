@@ -62,8 +62,8 @@ def main() -> None:
     (
         out / "crafter_info.h"
     ).write_text(f"""// Generated from Crafter 1.8.3 (MIT).
-#ifndef ENVPOOL_CRAFTAX_CRAFTER_INFO_H_
-#define ENVPOOL_CRAFTAX_CRAFTER_INFO_H_
+#ifndef ENVPOOL_CRAFTER_CRAFTER_INFO_H_
+#define ENVPOOL_CRAFTER_CRAFTER_INFO_H_
 #include <array>
 #include <cstdint>
 namespace craftax {{
@@ -78,7 +78,7 @@ void WriteCrafterInfo(State& out, const Player& player, const CrafterCounts& cou
 {writes}
 }}
 }}  // namespace craftax
-#endif  // ENVPOOL_CRAFTAX_CRAFTER_INFO_H_
+#endif  // ENVPOOL_CRAFTER_CRAFTER_INFO_H_
 """)
 
 

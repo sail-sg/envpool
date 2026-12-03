@@ -32,7 +32,7 @@ for task_id in CRAFTAX_IDS:
     register(
         task_id=task_id,
         aliases=("Craftax/" + task_id.removeprefix("Craftax-"),),
-        import_path="envpool.craftax",
+        import_path="envpool.crafter",
         spec_cls=prefix + "EnvSpec",
         dm_cls=prefix + "DMEnvPool",
         gymnasium_cls=prefix + "GymnasiumEnvPool",
@@ -44,7 +44,7 @@ for task_id, (limit, reward) in CRAFTER_TASKS.items():
     register(
         task_id=task_id,
         aliases=("Crafter/" + task_id.removeprefix("Crafter"),),
-        import_path="envpool.craftax",
+        import_path="envpool.crafter",
         spec_cls="CrafterEnvSpec",
         dm_cls="CrafterDMEnvPool",
         gymnasium_cls="CrafterGymnasiumEnvPool",

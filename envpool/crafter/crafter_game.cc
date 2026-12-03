@@ -10,9 +10,9 @@
 // limitations under the License.
 
 // Adapted from Crafter 1.8.3, copyright (c) 2021 Danijar Hafner.
-// The upstream MIT notice ships in craftax/CRAFTER_LICENSE.
+// The upstream MIT notice ships alongside this module as CRAFTER_LICENSE.
 
-#include "envpool/craftax/crafter_game.h"
+#include "envpool/crafter/crafter_game.h"
 
 #include <algorithm>
 #include <cmath>
@@ -149,16 +149,18 @@ void CrafterGame::Remove(Object* obj) {
   obj->removed = true;
 }
 
-bool CrafterGame::Free(Pos pos, bool arrow) const {
+bool CrafterGame::Free(Pos pos, Kind kind) const {
+  if (pos == player.player_position || At(pos) != nullptr) {
+    return false;
+  }
   const int block = Block(pos);
-  return pos != player.player_position && At(pos) == nullptr &&
-         (Walkable(block) ||
-          (arrow && (block == b::WATER || block == b::LAVA)));
+  return Walkable(block) || (block == b::WATER && kind == Kind::kArrow) ||
+         (block == b::LAVA && (kind == Kind::kPlayer || kind == Kind::kArrow));
 }
 
 bool CrafterGame::Move(Object* obj, Pos delta) {
   const Pos next = obj->pos + delta;
-  if (!Free(next, obj->kind == Kind::kArrow)) {
+  if (!Free(next, obj->kind)) {
     return false;
   }
   if (!obj->removed) {
@@ -189,8 +191,7 @@ void CrafterGame::UpdatePlayer(int action) {
   const Pos target = p.Target();
   if (action >= a::LEFT && action <= a::DOWN) {
     const Pos next = p.player_position + Direction(action);
-    const bool lava = Block(next) == b::LAVA;
-    p.Move(action, Free(next) || (lava && At(next) == nullptr));
+    p.Move(action, Free(next, Kind::kPlayer));
     if (Block(p.player_position) == b::LAVA) {
       p.player_health = 0;
     }
@@ -325,7 +326,7 @@ void CrafterGame::Update(Object* obj) {
     if (distance <= 5 && rng_.Uniform() < 0.5) {
       const int dir = toward(true);
       const Pos start = pos + Direction(dir);
-      if (obj->timer == 0 && dir != a::NOOP && Free(start, true)) {
+      if (obj->timer == 0 && dir != a::NOOP && Free(start, Kind::kArrow)) {
         Add(Kind::kArrow, start, dir);
         obj->timer = 4;
       }

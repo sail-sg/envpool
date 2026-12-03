@@ -106,7 +106,7 @@ pybind_extension(
 )
 
 py_library(
-    name = "craftax",
+    name = "crafter",
     srcs = ["__init__.py"],
     data = [
         "CRAFTER_LICENSE",
@@ -118,7 +118,7 @@ py_library(
 )
 
 py_library(
-    name = "craftax_registration",
+    name = "registration",
     srcs = [
         "_registry.py",
         "crafter_catalog.py",
@@ -134,8 +134,8 @@ py_test(
     srcs = ["craftax_test.py"],
     imports = ["../.."],
     deps = [
-        ":craftax",
-        ":craftax_registration",
+        ":crafter",
+        ":registration",
         "//envpool/python:seed_test_utils",
         requirement("absl-py"),
         requirement("numpy"),
@@ -151,7 +151,7 @@ py_library(
         ":oracle_textures",
     ],
     deps = [
-        ":craftax",
+        ":crafter",
         "@craftax_upstream//:oracle",
         craftax_oracle_requirement("flax"),
         craftax_oracle_requirement("imageio"),
@@ -196,8 +196,8 @@ py_test(
     imports = ["../.."],
     shard_count = 2,
     deps = [
-        ":craftax_registration",
         ":oracle",
+        ":registration",
         requirement("absl-py"),
     ],
 )
@@ -239,9 +239,9 @@ py_test(
     srcs = ["crafter_align_test.py"],
     imports = ["../.."],
     deps = [
-        ":craftax",
-        ":craftax_registration",
+        ":crafter",
         ":crafter_oracle",
+        ":registration",
         "//envpool/python:seed_test_utils",
         "@crafter_upstream//:oracle",
         requirement("absl-py"),

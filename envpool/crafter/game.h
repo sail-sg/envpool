@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#ifndef ENVPOOL_CRAFTAX_GAME_H_
-#define ENVPOOL_CRAFTAX_GAME_H_
+#ifndef ENVPOOL_CRAFTER_GAME_H_
+#define ENVPOOL_CRAFTER_GAME_H_
 
 #include <algorithm>
 #include <array>
@@ -287,4 +287,4 @@ class Game {
 
 }  // namespace craftax
 
-#endif  // ENVPOOL_CRAFTAX_GAME_H_
+#endif  // ENVPOOL_CRAFTER_GAME_H_

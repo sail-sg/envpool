@@ -9,8 +9,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#ifndef ENVPOOL_CRAFTAX_CRAFTER_H_
-#define ENVPOOL_CRAFTAX_CRAFTER_H_
+#ifndef ENVPOOL_CRAFTER_CRAFTER_H_
+#define ENVPOOL_CRAFTER_CRAFTER_H_
 
 #include <algorithm>
 #include <cstdint>
@@ -22,9 +22,9 @@
 #include <vector>
 
 #include "envpool/core/env.h"
-#include "envpool/craftax/crafter_game.h"
-#include "envpool/craftax/crafter_info.h"
-#include "envpool/craftax/renderer.h"
+#include "envpool/crafter/crafter_game.h"
+#include "envpool/crafter/crafter_info.h"
+#include "envpool/crafter/renderer.h"
 
 namespace craftax {
 
@@ -159,4 +159,4 @@ class CrafterEnv : public TimeLimitEnv<CrafterSpec>, public RenderableEnv {
 
 }  // namespace craftax
 
-#endif  // ENVPOOL_CRAFTAX_CRAFTER_H_
+#endif  // ENVPOOL_CRAFTER_CRAFTER_H_

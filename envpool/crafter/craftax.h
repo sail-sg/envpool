@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#ifndef ENVPOOL_CRAFTAX_CRAFTAX_H_
-#define ENVPOOL_CRAFTAX_CRAFTAX_H_
+#ifndef ENVPOOL_CRAFTER_CRAFTAX_H_
+#define ENVPOOL_CRAFTER_CRAFTAX_H_
 
 #include <algorithm>
 #include <numeric>
@@ -21,8 +21,8 @@
 #include <vector>
 
 #include "envpool/core/env.h"
-#include "envpool/craftax/renderer.h"
-#include "envpool/craftax/state_io.h"
+#include "envpool/crafter/renderer.h"
+#include "envpool/crafter/state_io.h"
 #include "third_party/craftax/constants.h"
 #include "third_party/craftax/info.h"
 
@@ -248,4 +248,4 @@ class CraftaxEnv : public Env<EnvSpec<CraftaxEnvFns<Classic, Pixel>>>,
 
 }  // namespace craftax
 
-#endif  // ENVPOOL_CRAFTAX_CRAFTAX_H_
+#endif  // ENVPOOL_CRAFTER_CRAFTAX_H_

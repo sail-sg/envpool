@@ -67,7 +67,7 @@ _FAMILY_SMOKE_TASKS: dict[str, tuple[str, ...]] = {
     "envpool.atari": ("Defender-v5",),
     "envpool.box2d": ("LunarLander-v3",),
     "envpool.classic_control": ("CartPole-v1",),
-    "envpool.craftax": ("Craftax-Symbolic-v1",),
+    "envpool.crafter": ("Craftax-Symbolic-v1", "CrafterReward-v1"),
     "envpool.gfootball": ("gfootball/academy_empty_goal_close-v1",),
     "envpool.gymnax": ("Gymnax/Breakout-MinAtar",),
     "envpool.mo_gymnasium": ("mo-reacher-v5", "deep-sea-treasure-v0"),
@@ -495,7 +495,7 @@ class _MakeTest(absltest.TestCase):
             self.assertTrue((term & trunc).all())
 
     def test_crafter_public_resets(self) -> None:
-        from envpool.craftax.registration import CRAFTER_TASKS
+        from envpool.crafter.registration import CRAFTER_TASKS
         from envpool.python.seed_test_utils import check_seeded_resets
 
         for task_id in CRAFTER_TASKS:
