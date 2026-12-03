@@ -133,12 +133,11 @@ struct Player {
   Pos Target() const { return player_position + Direction(player_direction); }
   void Move(int action, bool allowed);
   int Craft(int action, bool furnace, Rules rules);
-  int Collect(int* block, bool sapling);
+  int Collect(int* block, envpool::Random& rng);
   int Place(int action, int* block, Rules rules);
   int Damage(Rules rules) const;
   void EatCow();
   void UpdateLife();
-  void ClampInventory();
 };
 
 struct State : Player {

@@ -19,6 +19,26 @@ import numpy as np
 from crafter import objects
 
 
+def can_explore(info: dict[str, Any], steps: int = 1) -> bool:
+    """Stay out of combat while moving at most one tile from this position."""
+    grid = info["semantic"][0]
+    hostile = np.argwhere((grid == 15) | (grid == 16))
+    distance = np.abs(hostile - info["player_pos"][0]).sum(1)
+    # Hostiles move one tile per turn and can shoot from five tiles away.
+    return bool(np.all(distance > steps + 1 + 5))
+
+
+def reset_exploration(
+    env: Any, steps: int = 1
+) -> tuple[np.ndarray, dict[str, Any]]:
+    """Find a safe starting position before the first population update."""
+    for _ in range(64):
+        obs, info = env.reset()
+        if can_explore(info, steps):
+            return obs, info
+    raise RuntimeError("No starting position away from hostile creatures")
+
+
 def sync_creatures(env: Any, grid: np.ndarray) -> None:
     """Align free-roaming creatures during exploration away from combat."""
     species = (objects.Cow, objects.Zombie, objects.Skeleton)

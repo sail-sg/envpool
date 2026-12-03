@@ -54,19 +54,24 @@ def main() -> None:
         f'out["info:{name}"_] = static_cast<int>({value});'
         for name, value in fields.items()
     )
-    blocks = ["INVALID"] + [
-        "CRAFTING_TABLE" if name == "table" else name.upper()
-        for name in config["materials"]
-    ]
-    ids = ", ".join("classic::block::" + name for name in blocks)
+    blocks = []
+    for index, name in enumerate(config["materials"], 1):
+        block = "CRAFTING_TABLE" if name == "table" else name.upper()
+        blocks.append(f"  ids[classic::block::{block}] = {index};")
+    ids = "\n".join(blocks)
     (
         out / "crafter_info.h"
     ).write_text(f"""// Generated from Crafter 1.8.3 (MIT).
 #ifndef ENVPOOL_CRAFTAX_CRAFTER_INFO_H_
 #define ENVPOOL_CRAFTAX_CRAFTER_INFO_H_
 #include <array>
+#include <cstdint>
 namespace craftax {{
-inline constexpr std::array kCrafterMaterials = {{{ids}}};
+inline constexpr auto kCrafterMaterialIds = [] {{
+  std::array<std::uint8_t, classic::block::COUNT> ids{{}};
+{ids}
+  return ids;
+}}();
 inline auto CrafterInfoSpec() {{ return MakeDict({specs}); }}
 template <typename State>
 void WriteCrafterInfo(State& out, const Player& player, const CrafterCounts& counts) {{

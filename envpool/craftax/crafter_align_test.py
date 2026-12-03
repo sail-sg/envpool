@@ -18,9 +18,31 @@ import crafter
 import numpy as np
 from absl.testing import absltest, parameterized
 
-import envpool.craftax.registration  # noqa: F401
-from envpool.craftax.crafter_oracle import reset_oracle, sync_creatures
+from envpool.craftax.crafter_oracle import (
+    reset_exploration,
+    reset_oracle,
+    sync_creatures,
+)
+from envpool.craftax.registration import CRAFTER_TASKS
 from envpool.registration import make_gymnasium
+
+
+def _craft_route(grid: np.ndarray) -> list[int]:
+    """Find three reachable trees along the player's row or column."""
+    vertical = grid.shape[0] == 2
+    line = grid[1] if vertical else grid[:, 1]
+    center = len(line) // 2
+    for step, move in ((-1, 3 if vertical else 1), (1, 4 if vertical else 2)):
+        actions = []
+        for tile in line[center + step :: step]:
+            if tile == 6:  # Face the tree, then chop it.
+                actions.extend([move, 5])
+                if actions.count(5) == 3:
+                    return actions + [8, 11]
+            elif tile not in (2, 4, 5):
+                break
+            actions.append(move)
+    return []
 
 
 class CrafterAlignTest(parameterized.TestCase):
@@ -62,110 +84,200 @@ class CrafterAlignTest(parameterized.TestCase):
             frame[0], np.clip(frame[0], lower, upper), rtol=0, atol=2
         )
 
-    @parameterized.parameters("CrafterReward-v1", "CrafterNoReward-v1")
-    def test_episode(self, task_id: str) -> None:
-        """Exercise both reward modes, death, truncation and asymmetric images."""
-        rng = np.random.default_rng(84)
-        # Two cells across limits each 12x12 chunk to at most 24 tiles,
-        # below the cow/zombie spawn thresholds. Select a natural reset
-        # without creatures or enough paths for skeletons to spawn.
-        for kwargs, gather, actions in (
-            ({}, 0, [1, 2, 3, 4] * 2 + [1]),
-            (dict(area=(2, 23)), 0, rng.integers(17, size=512)),
-            (
-                dict(area=(19, 2), view=(8, 11), size=(73, 112)),
-                0,
-                rng.integers(17, size=73),
-            ),
-            (
-                dict(area=(3, 3), size=72, view=9),
-                52,
-                [10] + [6] * 278 + [5] * 80,
-            ),
-        ):
-            limit = gather + len(actions)
-            env = make_gymnasium(
-                task_id,
-                num_envs=1,
-                seed=42,
-                render_mode="rgb_array",
-                max_episode_steps=limit,
-                **kwargs,
+    def _games(
+        self, task_id: str, limit: int, **kwargs: Any
+    ) -> tuple[Any, Any]:
+        env = make_gymnasium(
+            task_id,
+            num_envs=1,
+            seed=42,
+            render_mode="rgb_array",
+            max_episode_steps=limit,
+            **kwargs,
+        )
+        self.addCleanup(env.close)
+        return env, crafter.Env(
+            seed=9, length=limit, reward=task_id == "CrafterReward-v1", **kwargs
+        )
+
+    def _start(
+        self, env: Any, ref: Any, obs: np.ndarray, info: dict[str, Any]
+    ) -> None:
+        self._check_frame(env, ref, obs, reset_oracle(ref, info), info)
+
+    def _play(
+        self,
+        env: Any,
+        ref: Any,
+        actions: list[int] | np.ndarray,
+        *,
+        explore: bool = False,
+    ) -> None:
+        for action in actions:
+            obs, rewards, term, trunc, info = env.step(
+                np.array([action], np.int32)
             )
-            self.addCleanup(env.close)
-            ref = crafter.Env(
-                seed=9,
-                length=limit,
-                reward=task_id == "CrafterReward-v1",
-                **kwargs,
+            pixels, reward, done, expected = ref.step(int(action))
+            if explore:
+                # Population is conserved before the first rebalance.
+                # Check each species before aligning just the positions.
+                native = info["semantic"][0]
+                official = expected["semantic"]
+                self.assertCountEqual(
+                    native[native > 13], official[official > 13]
+                )
+                sync_creatures(ref, native)
+                pixels = ref.render()
+            self._check_frame(env, ref, obs, pixels, info)
+            self.assertEqual(term[0], not expected["discount"])
+            self.assertEqual(trunc[0], ref._step == ref._length)
+            self.assertEqual(term[0] or trunc[0], done)
+            self.assertEqual(info["discount"][0], expected["discount"])
+            # The public reward is float32, including sums of 1 and tenths.
+            self.assertAlmostEqual(rewards[0], reward, delta=1e-7)
+            self.assertAlmostEqual(
+                info["reward"][0], expected["reward"], delta=1e-7
             )
-            explore = "area" not in kwargs
-            for _ in range(64):
-                obs, info = env.reset()
-                grid = info["semantic"][0]
-                if explore:
-                    # Hostiles can move one tile per tick and shoot from five.
-                    # Stay within one tile of spawn until the first rebalance.
-                    hostile = np.argwhere((grid == 15) | (grid == 16))
-                    distance = np.abs(hostile - info["player_pos"][0]).sum(1)
-                    if np.any(distance <= limit + 6):
-                        continue
-                elif grid.max() > 13 or np.count_nonzero(grid == 4) >= 6:
-                    continue
-                pixels = reset_oracle(ref, info)
-                self._check_frame(env, ref, obs, pixels, info)
-                if gather:
-                    # Start planting after both players have found saplings.
-                    # Only this inventory item and its counter are aligned.
-                    for _ in range(gather):
-                        *_, info = env.step(np.array([5], np.int32))
-                        ref.step(5)
-                    count = int(info["achievements"]["collect_sapling"][0])
-                    player = ref._player
-                    if not count or not player.inventory["sapling"]:
-                        continue
-                    player.achievements["collect_sapling"] = count
-                    player.inventory["sapling"] = int(
-                        info["inventory"]["sapling"][0]
-                    )
+            if done:
+                return
+        self.fail("Episode did not finish")
+
+    @parameterized.parameters(*CRAFTER_TASKS)
+    def test_exploration(self, task_id: str) -> None:
+        """Stay within one tile of spawn until the first population update."""
+        actions = [1, 2, 3, 4] * 2 + [1]
+        env, ref = self._games(task_id, len(actions))
+        self._start(env, ref, *reset_exploration(env, len(actions)))
+        self._play(env, ref, actions, explore=True)
+
+    @parameterized.parameters(
+        ("CrafterReward-v1", 512, dict(area=(2, 23))),
+        (
+            "CrafterNoReward-v1",
+            73,
+            dict(area=(19, 2), view=(8, 11), size=(73, 112)),
+        ),
+    )
+    def test_crafting(
+        self, task_id: str, limit: int, kwargs: dict[str, Any]
+    ) -> None:
+        """Chop three trees, place a table and make a pickaxe before free play."""
+        env, ref = self._games(task_id, limit, **kwargs)
+        # A two-cell strip is too small for cows or zombies to spawn. Avoid
+        # existing creatures and enough path tiles for a skeleton to spawn.
+        for _ in range(1024):
+            obs, info = env.reset()
+            grid = info["semantic"][0]
+            if grid.max() > 13 or np.count_nonzero(grid == 4) >= 6:
+                continue
+            route = _craft_route(grid)
+            if route:
                 break
-            else:
-                self.fail("No suitable starting state for independent play")
-            for tick, action in enumerate(actions, gather + 1):
-                # Avoid stochastic grass drops during independent play.
-                player = ref._player
-                if action == 5 and ref._world[player.pos + player.facing] == (
-                    "grass",
-                    None,
-                ):
-                    action = 0
-                obs, rewards, term, trunc, info = env.step(
+        else:
+            self.fail("No clear route to three trees")
+        self._start(env, ref, obs, info)
+        # Move and rest after crafting. Further mining can open paths for
+        # skeletons to spawn, and Do on grass gives random saplings.
+        actions = np.random.default_rng(84).choice(
+            [0, 1, 2, 3, 4, 6], size=limit
+        )
+        actions[: len(route)] = route
+        self._play(env, ref, actions)
+        self.assertGreaterEqual(ref._player.achievements["collect_wood"], 3)
+        self.assertGreaterEqual(ref._player.achievements["place_table"], 1)
+        self.assertGreaterEqual(ref._player.inventory["wood_pickaxe"], 1)
+
+    @parameterized.parameters(*CRAFTER_TASKS)
+    def test_farming(self, task_id: str) -> None:
+        """Plant a sapling, harvest it and continue to death."""
+        gather = 52
+        actions = [10] + [6] * 278 + [5] * 80
+        env, ref = self._games(
+            task_id, gather + len(actions), area=(3, 3), size=72, view=9
+        )
+        for _ in range(64):
+            self._start(env, ref, *env.reset())
+            for _ in range(gather):
+                *_, info = env.step(np.array([5], np.int32))
+                ref.step(5)
+            count = int(info["achievements"]["collect_sapling"][0])
+            if count and ref._player.inventory["sapling"]:
+                break
+        else:
+            self.fail("No saplings collected")
+        # Only this inventory item and its counter are aligned before planting.
+        ref._player.achievements["collect_sapling"] = count
+        ref._player.inventory["sapling"] = int(info["inventory"]["sapling"][0])
+        self._play(env, ref, actions)
+        self.assertEqual(ref._player.achievements["eat_plant"], 1)
+        self.assertEqual(ref._player.health, 0)
+
+    @parameterized.named_parameters(("zombie", 15), ("skeleton", 16))
+    def test_hostile_contact(self, kind: int) -> None:
+        """Compare damage on contact turns, independently of random approach times."""
+        env, ref = self._games("CrafterReward-v1", 18, area=(1, 25), size=18)
+        zombie = kind == 15
+        # Zombie cooldown advances only while adjacent. For a projectile
+        # compare the turn before impact and the following turn.
+        length = 7 if zombie else 2
+
+        def record(
+            trace: list[tuple[int, float]],
+            grid: np.ndarray,
+            health: int,
+            reward: float,
+        ) -> None:
+            pos = int((grid == 13).argmax())
+            near = grid[max(pos - 1, 0) : pos + 2]
+            adjacent = (15 if zombie else 17) in near
+            if adjacent or (not zombie and trace):
+                trace.append((health, reward))
+
+        # In a clear corridor only this creature can damage the player. Walk
+        # towards a zombie, or stand still in the path of a skeleton's arrow.
+        for _ in range(8192):
+            _, info = env.reset()
+            line = info["semantic"][0, 0]
+            if (
+                line.max() != kind
+                or (line > 13).sum() != 1
+                or (line == 4).sum() >= 6
+            ):
+                continue
+            center = len(line) // 2
+            y = int(line.argmax())
+            between = line[min(y, center) + 1 : max(y, center)]
+            if not np.isin(between, (2, 4, 5)).all():
+                continue
+            reset_oracle(ref, info)
+            action = (3 if y < center else 4) if zombie else 0
+            actual: list[tuple[int, float]] = []
+            expected: list[tuple[int, float]] = []
+            for _ in range(ref._length):
+                _, reward, term, trunc, info = env.step(
                     np.array([action], np.int32)
                 )
-                pixels, reward, done, expected = ref.step(int(action))
-                if explore:
-                    # Population is conserved before the first rebalance.
-                    # Check each species before aligning just the positions.
-                    native = info["semantic"][0]
-                    official = expected["semantic"]
-                    self.assertCountEqual(
-                        native[native > 13], official[official > 13]
-                    )
-                    sync_creatures(ref, native)
-                    pixels = ref.render()
-                self._check_frame(env, ref, obs, pixels, info)
-                self.assertEqual(term[0], not expected["discount"])
-                self.assertEqual(trunc[0], tick == limit)
+                _, score, done, oracle = ref.step(action)
                 self.assertEqual(term[0] or trunc[0], done)
-                self.assertEqual(info["discount"][0], expected["discount"])
-                # The public reward is float32, including sums of 1 and tenths.
-                self.assertAlmostEqual(rewards[0], reward, delta=1e-7)
-                self.assertAlmostEqual(
-                    info["reward"][0], expected["reward"], delta=1e-7
+                record(
+                    actual,
+                    info["semantic"][0, 0],
+                    info["inventory"]["health"][0],
+                    reward[0],
                 )
-                if done:
-                    break
-            self.assertTrue(done)
+                record(
+                    expected,
+                    oracle["semantic"][0],
+                    oracle["inventory"]["health"],
+                    score,
+                )
+                if min(len(actual), len(expected)) >= length:
+                    self.assertLess(expected[length - 1][1], 0)
+                    np.testing.assert_allclose(
+                        actual[:length], expected[:length], rtol=0, atol=1e-7
+                    )
+                    return
+        self.fail("No complete contact sequence")
 
     def test_world_generation(self) -> None:
         """Check the fields copied at reset against independent upstream worlds."""

@@ -72,14 +72,30 @@ and one in Classic. Classic also has a different observation format.
 
 The C++ extension runs without Python game dependencies. Replaying a seed
 and actions on the same build reproduces the native trajectory. Both games
-use their own random generators. The tests compare independent episodes on
-shared terrain, including a farming scenario that synchronizes the sapling
-count once before planting. During exploration outside combat, the tests
-and comparison images align roaming creatures by position. Separate checks
-cover terrain, creature movement, population changes, drops and lighting.
+use their own random generators. On shared terrain the tests collect wood,
+place a table and unlock ``make_wood_pickaxe``. The farming scenario
+synchronizes the sapling count once before planting. The two games advance
+combat independently. The tests compare health and rewards on two zombie
+hits, the five turns in contact between them and the impact of a skeleton's
+arrow.
+
+During exploration the tests and comparison images align roaming creatures
+by position outside combat. The image generator stops before an enemy can
+attack. Other checks cover terrain, movement, population changes, drops
+and lighting.
 
 .. figure:: /_static/render_samples/crafter_official_compare.png
    :alt: Crafter at reset and during exploration in EnvPool and the official game
 
    Each pair shows EnvPool on the left and official Crafter on the right
    with ``size=(216, 216)``.
+
+Regenerate the image with the test build, which exposes the terrain under
+objects. The comparison allows one RGB level for rounding during lighting
+and compositing.
+
+.. code-block:: bash
+
+   bazel run --config=test //scripts:render_compare -- \
+     --family=crafter --seed=32 --columns=2 --max-ignored-abs-diff=1 \
+     --source-width=216 --source-height=216 --tile-width=216 --tile-height=216

@@ -200,8 +200,7 @@ void CrafterGame::UpdatePlayer(int action) {
   } else if (action == a::DO && Inside(target)) {
     Object* obj = At(target);
     if (obj == nullptr) {
-      int& block = map[Index(target)];
-      Unlock(p.Collect(&block, block == b::GRASS && rng_.Uniform() <= 0.1));
+      Unlock(p.Collect(&map[Index(target)], rng_));
     } else if (obj->kind == Kind::kPlant) {
       if (obj->Ripe()) {
         obj->timer = 0;
@@ -243,7 +242,6 @@ void CrafterGame::UpdatePlayer(int action) {
     }
   }
   p.UpdateLife();
-  p.ClampInventory();
   p.player_food = std::min(p.player_food, 9);
   p.player_health = std::max(0.0f, p.player_health);
   if (p.player_health < last_health_) {

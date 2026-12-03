@@ -13,10 +13,7 @@
 #define ENVPOOL_CRAFTAX_CRAFTER_H_
 
 #include <algorithm>
-#include <array>
-#include <cstddef>
 #include <cstdint>
-#include <iterator>
 #include <limits>
 #include <memory>
 #include <stdexcept>
@@ -147,15 +144,8 @@ class CrafterEnv : public TimeLimitEnv<CrafterSpec>, public RenderableEnv {
     state["info:player_pos"_][1] = p.player_position.y;
     WriteCrafterInfo(state, p, game_.counts);
     auto* grid = static_cast<std::uint8_t*>(state["info:semantic"_].Data());
-    static constexpr auto ids = [] {
-      std::array<std::uint8_t, classic::block::COUNT> result{};
-      for (std::size_t i = 1; i < std::size(kCrafterMaterials); ++i) {
-        result[kCrafterMaterials[i]] = static_cast<std::uint8_t>(i);
-      }
-      return result;
-    }();
     std::transform(game_.map.begin(), game_.map.end(), grid,
-                   [](int block) { return ids[block]; });
+                   [](int block) { return kCrafterMaterialIds[block]; });
 #ifdef ENVPOOL_TEST
     state["info:materials"_].Assign(grid, game_.map.size());
 #endif

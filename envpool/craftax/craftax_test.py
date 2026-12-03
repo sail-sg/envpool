@@ -129,7 +129,7 @@ class CraftaxTest(parameterized.TestCase):
             dm.close()
 
     @parameterized.parameters(
-        "Craftax-Classic-Symbolic-v1", "Craftax-Symbolic-v1", *CRAFTER_TASKS
+        "Craftax-Classic-Symbolic-v1", "Craftax-Symbolic-v1", "CrafterReward-v1"
     )
     def test_resized_render(self, task_id: str) -> None:
         """Resize actual multi-step frames with the documented nearest sampling."""

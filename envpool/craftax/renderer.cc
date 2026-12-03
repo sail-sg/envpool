@@ -114,16 +114,17 @@ class Textures {
 
 namespace {
 
-const Textures& GetTextures(bool classic, int tile) {
+const std::shared_ptr<const Textures>& GetTextures(bool classic, int tile) {
   static std::mutex mutex;
-  static std::map<std::pair<bool, int>, std::unique_ptr<Textures>> textures;
+  static std::map<std::pair<bool, int>, std::shared_ptr<const Textures>>
+      textures;
   std::scoped_lock lock(mutex);
   auto& entry = textures[{classic, tile}];
   if (!entry) {
-    entry = std::make_unique<Textures>(classic, tile, tile, classic ? 9 : 11,
+    entry = std::make_shared<Textures>(classic, tile, tile, classic ? 9 : 11,
                                        classic ? 7 : 9);
   }
-  return *entry;
+  return entry;
 }
 
 // Raw RGB is used for several inventory icons. Sprites instead use either
@@ -214,30 +215,35 @@ void ApplyLight(std::vector<float>* pixels, int mh, int w,
 }
 
 template <typename Item>
-void PlayerItems(const Player& p, bool classic, Item item) {
+void PlayerItems(const Player& p, bool classic, int cols, Item draw) {
+  int slot = 0;
+  auto item = [&](const char* name, int n, Blend blend = Blend::kRgb) {
+    draw(name, n, slot % cols, slot / cols, blend);
+    ++slot;
+  };
   const int health =
       classic ? static_cast<int>(p.player_health)
               : std::max(1, static_cast<int>(std::floor(p.player_health)));
-  item("health.png", health, 0, 0);
-  item("food.png", p.player_food, 1, 0);
-  item("drink.png", p.player_drink, 2, 0);
-  item("energy.png", p.player_energy, 3, 0);
+  item("health.png", health);
+  item("food.png", p.player_food);
+  item("drink.png", p.player_drink);
+  item("energy.png", p.player_energy);
   if (!classic) {
     return;
   }
   const auto& inv = p.inventory;
-  item("sapling.png", inv.sapling, 4, 0);
-  item("wood.png", inv.wood, 5, 0);
-  item("stone.png", inv.stone, 6, 0);
-  item("coal.png", inv.coal, 7, 0);
-  item("iron.png", inv.iron, 8, 0);
-  item("diamond.png", inv.diamond, 0, 1);
-  item("wood_pickaxe.png", inv.wood_pickaxe, 1, 1);
-  item("stone_pickaxe.png", inv.stone_pickaxe, 2, 1, Blend::kBinary);
-  item("iron_pickaxe.png", inv.iron_pickaxe, 3, 1, Blend::kBinary);
-  item("wood_sword.png", inv.wood_sword, 4, 1, Blend::kBinary);
-  item("stone_sword.png", inv.stone_sword, 5, 1, Blend::kBinary);
-  item("iron_sword.png", inv.iron_sword, 6, 1, Blend::kBinary);
+  item("sapling.png", inv.sapling);
+  item("wood.png", inv.wood);
+  item("stone.png", inv.stone);
+  item("coal.png", inv.coal);
+  item("iron.png", inv.iron);
+  item("diamond.png", inv.diamond);
+  item("wood_pickaxe.png", inv.wood_pickaxe);
+  item("stone_pickaxe.png", inv.stone_pickaxe, Blend::kBinary);
+  item("iron_pickaxe.png", inv.iron_pickaxe, Blend::kBinary);
+  item("wood_sword.png", inv.wood_sword, Blend::kBinary);
+  item("stone_sword.png", inv.stone_sword, Blend::kBinary);
+  item("iron_sword.png", inv.iron_sword, Blend::kBinary);
 }
 
 void InventoryPixels(const Game& game, const Textures& textures, int tile,
@@ -282,7 +288,7 @@ void InventoryPixels(const Game& game, const Textures& textures, int tile,
     }
     count(n, x, y, two);
   };
-  PlayerItems(s, classic, item);
+  PlayerItems(s, classic, cols, item);
   if (classic) {
     return;
   }
@@ -359,7 +365,7 @@ std::vector<float> Pixels(const Game& game, int tile) {
   const auto& s = game.state;
   const auto& p = game.params;
   const bool classic = p.classic;
-  const auto& textures = GetTextures(classic, tile);
+  const auto& textures = *GetTextures(classic, tile);
   const int rows = classic ? 7 : 9;
   const int cols = classic ? 9 : 11;
   const int mh = rows * tile;
@@ -461,8 +467,13 @@ std::vector<float> Pixels(const Game& game, int tile) {
 std::shared_ptr<const Textures> CrafterTextures(const std::vector<int>& view,
                                                 const std::vector<int>& size) {
   const int rows = view[1] - InventoryRows(view[0]);
-  return std::make_shared<Textures>(true, size[0] / view[0], size[1] / view[1],
-                                    view[0], rows);
+  const int tw = size[0] / view[0];
+  const int th = size[1] / view[1];
+  // Share Classic's pixel atlas. Arbitrary sizes live only as long as the spec.
+  if (view[0] == 9 && rows == 7 && tw == 7 && th == 7) {
+    return GetTextures(true, tw);
+  }
+  return std::make_shared<Textures>(true, tw, th, view[0], rows);
 }
 
 void CrafterPixels(const CrafterGame& game, const Textures& textures, int width,
@@ -525,14 +536,12 @@ void CrafterPixels(const CrafterGame& game, const Textures& textures, int width,
   ApplyLight(&pixels, mh, w, textures, game.daylight, p.is_sleeping, true,
              {game.render_seed, 0}, [](int, int) { return 1.0f; });
 
-  auto item = [&](const std::string& name, int n, int col, int row,
-                  Blend = Blend::kFractional) {
+  auto item = [&](const std::string& name, int n, int col, int row, Blend) {
     if (n <= 0) {
       return;
     }
-    const int index = row * 9 + col;
-    const int x = (index % game.kCols) * tw;
-    const int y = (rows + index / game.kCols) * th;
+    const int x = col * tw;
+    const int y = (rows + row) * th;
     auto draw = [&](const std::string& icon, double scale, double inset) {
       Draw(&pixels, h, w,
            textures.Get(icon, static_cast<int>(scale * tw),
@@ -543,7 +552,7 @@ void CrafterPixels(const CrafterGame& game, const Textures& textures, int width,
     draw(name, 0.8, 0.1);
     draw(std::to_string(n) + ".png", 0.6, 0.4);
   };
-  PlayerItems(p, true, item);
+  PlayerItems(p, true, game.kCols, item);
 
   // Whole tiles are centered on black. Leave the inventory unlit.
   std::fill_n(rgb, width * height * 3, 0);

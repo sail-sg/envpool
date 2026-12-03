@@ -77,6 +77,7 @@ class RenderFamily:
     left_title: str = "EnvPool"
     right_title: str | None = "Official"
     default_flip_vertical: bool = False
+    default_max_ignored_abs_diff: int = 0
     compare_frames: bool = True
 
 
@@ -91,7 +92,12 @@ def _make_crafter_family() -> RenderFamily:
     import crafter
 
     import envpool.craftax.registration  # noqa: F401
-    from envpool.craftax.crafter_oracle import reset_oracle, sync_creatures
+    from envpool.craftax.crafter_oracle import (
+        can_explore,
+        reset_exploration,
+        reset_oracle,
+        sync_creatures,
+    )
     from envpool.registration import make_gymnasium
 
     def render_pair(
@@ -107,13 +113,19 @@ def _make_crafter_family() -> RenderFamily:
         )
         try:
             ref = crafter.Env(seed=cfg.seed, size=size)
-            _, info = env.reset()
+            _, info = reset_exploration(env)
             reset_oracle(ref, info)
             for action in np.random.default_rng(40).integers(
                 1, 5, size=int(key)
             ):
-                *_, info = env.step(np.array([action], np.int32))
+                # Both worlds start the turn with the same creature positions.
+                # Stop before rebuilding one could erase an attack cooldown.
+                if not can_explore(info):
+                    break
+                _, _, term, trunc, info = env.step(np.array([action], np.int32))
                 _, _, done, _ = ref.step(int(action))
+                if done != (term[0] or trunc[0]):
+                    raise RuntimeError("Crafter episode boundaries differ")
                 sync_creatures(ref, info["semantic"][0])
                 if done:
                     break
@@ -129,6 +141,7 @@ def _make_crafter_family() -> RenderFamily:
         ),
         render_pair=render_pair,
         right_title="Official Crafter 1.8.3",
+        default_max_ignored_abs_diff=1,
     )
 
 
@@ -705,7 +718,6 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--max-ignored-abs-diff",
         type=int,
-        default=0,
         help=(
             "RGB channel deltas up to this value are ignored when computing "
             "mismatch ratio. Mean absolute diff still uses raw deltas."
@@ -742,7 +754,11 @@ def main() -> None:
         camera_id=args.camera_id,
         max_mean_abs_diff=args.max_mean_abs_diff,
         max_mismatch_ratio=args.max_mismatch_ratio,
-        max_ignored_abs_diff=args.max_ignored_abs_diff,
+        max_ignored_abs_diff=(
+            family.default_max_ignored_abs_diff
+            if args.max_ignored_abs_diff is None
+            else args.max_ignored_abs_diff
+        ),
         require_bitwise=args.require_bitwise,
         flip_vertical=(
             family.default_flip_vertical

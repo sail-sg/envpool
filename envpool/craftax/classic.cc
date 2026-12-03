@@ -132,7 +132,7 @@ void Game::ClassicDo(int action) {
     return;
   }
   int& block = state.map[Index(pos)];
-  Unlock(state.Collect(&block, block == b::GRASS && rng_.Uniform() < 0.1f));
+  Unlock(state.Collect(&block, rng_));
   if (block == b::RIPE_PLANT) {
     SetBlock(pos, b::PLANT);
     state.player_food = std::min(9, state.player_food + 4);
@@ -149,7 +149,7 @@ void Game::ClassicDo(int action) {
   }
 }
 
-int Player::Collect(int* block, bool sapling) {
+int Player::Collect(int* block, envpool::Random& rng) {
   auto& inv = inventory;
   const std::array<int, 5> blocks{b::TREE, b::STONE, b::COAL, b::IRON,
                                   b::DIAMOND};
@@ -168,7 +168,7 @@ int Player::Collect(int* block, bool sapling) {
       return mining_achievements[i];
     }
   }
-  if (*block == b::GRASS && sapling) {
+  if (*block == b::GRASS && rng.Uniform() < 0.1) {
     ++inv.sapling;
     return c::COLLECT_SAPLING;
   }
@@ -391,6 +391,13 @@ void Player::UpdateLife() {
     --player_health;
     player_recover = 0;
   }
+  auto& inv = inventory;
+  for (int* item :
+       {&inv.wood, &inv.stone, &inv.coal, &inv.iron, &inv.diamond, &inv.sapling,
+        &inv.wood_pickaxe, &inv.stone_pickaxe, &inv.iron_pickaxe,
+        &inv.wood_sword, &inv.stone_sword, &inv.iron_sword}) {
+    *item = std::min(9, *item);
+  }
 }
 
 void Game::Plants() {
@@ -400,16 +407,6 @@ void Game::Plants() {
     if (age >= 600) {
       SetBlock(state.growing_plants_positions[i], b::RIPE_PLANT, 0);
     }
-  }
-}
-
-void Player::ClampInventory() {
-  auto& inv = inventory;
-  for (int* item :
-       {&inv.wood, &inv.stone, &inv.coal, &inv.iron, &inv.diamond, &inv.sapling,
-        &inv.wood_pickaxe, &inv.stone_pickaxe, &inv.iron_pickaxe,
-        &inv.wood_sword, &inv.stone_sword, &inv.iron_sword}) {
-    *item = std::min(9, *item);
   }
 }
 
@@ -435,7 +432,6 @@ float Game::ClassicStep(int action) {
     Unlock(c::WAKE_UP);
   }
   state.UpdateLife();
-  state.ClampInventory();
   if (Block(state.player_position) == b::LAVA) {
     state.player_health = 0;
   }
