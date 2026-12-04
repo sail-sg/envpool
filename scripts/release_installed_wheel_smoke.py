@@ -18,13 +18,17 @@ _ASSET_PACKAGES = {
         [
             "atari/roms/pong.bin",
             "gfootball/assets/data",
-            "mujoco/assets_dmc/cartpole.xml",
+            "gymnax/train-images-idx3-ubyte.gz",
+            "gymnax/train-labels-idx1-ubyte.gz",
+            "gymnax/NOTICE",
             "mujoco/assets_gym/ant.xml",
             "mujoco/locomotion/assets_dm_control/mocap_2019.bin",
             "mujoco/locomotion/assets_dm_control/mocap_2020.bin",
             "mujoco/locomotion/assets_labmaze/style_01/wall_blue_d.png",
             "mujoco/metaworld/assets/objects/assets/drawer.xml",
             "mujoco/robotics/assets/fetch/reach.xml",
+            "mujoco/safety_gymnasium/scenes/SafetyPointGoal1-v0.xml",
+            "pettingzoo/roms/warlords.bin",
             "procgen/assets/platformer/playerBlue_dead.png",
             "vizdoom/bin/freedoom2.wad",
             "vizdoom/maps/basic.wad",
@@ -33,6 +37,7 @@ _ASSET_PACKAGES = {
     "envpool-assets-mujoco-large": (
         "envpool_assets_mujoco_large",
         [
+            "mujoco/assets_dmc/cartpole.xml",
             "mujoco/myosuite/assets/myosuite/envs/myo/assets/hand/myohand_pose.xml",
             "mujoco/playground/assets/mujoco_menagerie/google_barkour_vb/scene_mjx.xml",
             (
@@ -196,17 +201,16 @@ def main() -> None:
             f"{package_base_path}, expected {envpool_package}"
         )
 
-    bundled_locomotion_assets = list(
-        (envpool_package / "mujoco/locomotion").glob("assets_*")
-    )
-    if bundled_locomotion_assets:
-        raise RuntimeError(
-            "locomotion data must ship in envpool-assets, not envpool: "
-            f"{bundled_locomotion_assets}"
-        )
-
-    if (envpool_package / "mujoco/mjlab/assets").exists():
-        raise RuntimeError("MJLab data must ship in envpool-assets-mjlab")
+    for pattern in (
+        "gymnax/train-*.gz",
+        "mujoco/assets_dmc",
+        "mujoco/locomotion/assets_*",
+        "mujoco/mjlab/assets",
+        "mujoco/safety_gymnasium/scenes",
+        "pettingzoo/roms",
+    ):
+        for path in envpool_package.glob(pattern):
+            raise RuntimeError(f"data duplicated in the envpool wheel: {path}")
 
     for distribution, (module_name, rels) in _ASSET_PACKAGES.items():
         _check_asset_package(distribution, module_name, rels)

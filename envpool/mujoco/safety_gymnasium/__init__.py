@@ -34,9 +34,7 @@ preload_windows_gl_dlls(strict=True)
 
 import envpool.mujoco.safety_gymnasium.safety_gymnasium_envpool as _native
 
-TASKS = json.loads(
-    (Path(__file__).parent / "scenes" / "registry.json").read_text()
-)
+TASKS = json.loads(Path(__file__).with_name("registry.json").read_text())
 
 for _prefix in {prefix for prefix, _ in TASKS.values()}:
     for _cls in py_env(

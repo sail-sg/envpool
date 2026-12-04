@@ -10,9 +10,13 @@
 # limitations under the License.
 """Register Gymnax tasks with namespaced IDs and short aliases."""
 
-from envpool.registration import package_base_path, register
+from envpool.registration import asset_base_path, register
 
 from .gymnax_envpool import TASKS
+
+_BASE_PATH = asset_base_path(
+    "envpool_assets", "gymnax/train-images-idx3-ubyte.gz"
+)
 
 for name, pool, limit in TASKS:
     register(
@@ -24,5 +28,5 @@ for name, pool, limit in TASKS:
         gymnasium_cls=pool + "GymnasiumEnvPool",
         task=name,
         max_episode_steps=limit,
-        base_path=package_base_path,
+        base_path=_BASE_PATH,
     )

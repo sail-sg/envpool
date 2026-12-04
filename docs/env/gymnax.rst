@@ -128,9 +128,9 @@ timeout alone.
 * ``MNISTBandit`` samples from all 60,000 training images. Gymnax reads
   the pixels as signed bytes and divides them by 255. Predicting the
   digit pays 1 for a match and −1 otherwise. The final observation is
-  all zeros. The wheel includes the two original compressed training
-  files (about 10 MB) for offline use. See ``envpool/gymnax/NOTICE``
-  for attribution.
+  all zeros. The ``envpool-assets`` wheel includes both original compressed
+  training files (about 10 MB) for offline use. See
+  ``envpool_assets/gymnax/NOTICE`` for attribution.
 
 Validation
 ----------

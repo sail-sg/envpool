@@ -14,11 +14,11 @@
 
 """Register the public Safety-Gymnasium IDs and their five-result aliases."""
 
-from envpool.registration import asset_base_path, package_base_path, register
+from envpool.registration import asset_base_path, register
 
 from . import TASKS
 
-_gym_assets = asset_base_path("envpool_assets", "mujoco/assets_gym")
+_BASE_PATH = asset_base_path("envpool_assets", "mujoco/safety_gymnasium/scenes")
 
 for task, (prefix, config) in TASKS.items():
     register(
@@ -28,6 +28,6 @@ for task, (prefix, config) in TASKS.items():
         spec_cls=f"{prefix}EnvSpec",
         dm_cls=f"{prefix}DMEnvPool",
         gymnasium_cls=f"{prefix}GymnasiumEnvPool",
-        base_path=_gym_assets if "Velocity-" in task else package_base_path,
+        base_path=_BASE_PATH,
         **config,
     )

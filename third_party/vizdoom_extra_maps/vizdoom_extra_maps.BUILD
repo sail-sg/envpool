@@ -15,7 +15,10 @@
 filegroup(
     name = "vizdoom_maps",
     srcs = glob(
-        ["maps/*"],
+        [
+            "maps/*.cfg",
+            "maps/*.wad",
+        ],
         exclude = ["maps/*99maps.*"],
     ),
     visibility = ["//visibility:public"],

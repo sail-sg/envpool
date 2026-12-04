@@ -14,6 +14,7 @@ load("@pybind11_bazel//:build_defs.bzl", "pybind_extension")
 load("@rules_cc//cc:defs.bzl", "cc_library")
 load("@rules_python//python:defs.bzl", "py_binary", "py_library", "py_test")
 load("//envpool:requirements.bzl", "requirement")
+load("//third_party:common.bzl", "copy_to_directory")
 load("//third_party/gymnax:repo.bzl", "MNIST_FILES")
 
 package(default_visibility = ["//visibility:public"])
@@ -30,6 +31,20 @@ copy_file(
     src = "@mnist//:" + f,
     out = f,
 ) for f in MNIST_FILES]
+
+_RUNTIME_DATA = [
+    "NOTICE",
+    ":license",
+] + [f for f in MNIST_FILES if f.startswith("train")]
+
+# Collect only the training split and its notices for the data wheel.
+copy_to_directory(
+    name = "mnist_assets",
+    srcs = _RUNTIME_DATA,
+    out = "mnist",
+    flatten = True,
+    strip_prefix = "",
+)
 
 cc_library(
     name = "games",
@@ -61,11 +76,7 @@ pybind_extension(
 py_library(
     name = "gymnax",
     srcs = ["__init__.py"],
-    data = [
-        "NOTICE",
-        ":gymnax_envpool",
-        ":license",
-    ] + [f for f in MNIST_FILES if f.startswith("train")],
+    data = [":gymnax_envpool"] + _RUNTIME_DATA,
     imports = ["../.."],
     deps = ["//envpool/python:api"],
 )

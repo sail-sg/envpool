@@ -60,5 +60,8 @@ cc_library(
 
 filegroup(
     name = "vizdoom_maps",
-    srcs = glob(["scenarios/*"]),
+    srcs = glob([
+        "scenarios/*.cfg",
+        "scenarios/*.wad",
+    ]),
 )

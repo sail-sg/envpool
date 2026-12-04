@@ -5,6 +5,10 @@ We use ``dm_control==1.0.44`` and ``mujoco==3.11.0`` as the codebase.
 See https://github.com/google-deepmind/dm_control/tree/1.0.44 and
 https://github.com/google-deepmind/mujoco/tree/3.11.0
 
+The suite models ship in ``envpool-assets-mujoco-large``, which pip
+installs with EnvPool. Composer locomotion and Soccer use the separate
+assets described in :doc:`dm_control_locomotion`.
+
 The ``domain_name`` and ``task_name`` for ``suite.load`` function are
 converted into ``DomainNameTaskName-v1`` in envpool, e.g.,
 

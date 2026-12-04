@@ -121,7 +121,7 @@ def _assets(directory: Path, models: dict[bytes, str]) -> None:
             )
 
 
-def export(directory: Path, catalog: Path) -> None:
+def export(directory: Path, catalog: Path, registry_path: Path) -> None:
     """Keep one model per distinct MJCF and one definition per object group."""
     directory.mkdir(parents=True, exist_ok=True)
     registry = {}
@@ -197,11 +197,11 @@ def export(directory: Path, catalog: Path) -> None:
         ]),
         encoding="utf-8",
     )
-    (directory / "registry.json").write_text(
+    registry_path.write_text(
         json.dumps(registry, separators=(",", ":")), encoding="utf-8"
     )
     _assets(directory, models)
 
 
 if __name__ == "__main__":
-    export(Path(sys.argv[1]), Path(sys.argv[2]))
+    export(Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]))

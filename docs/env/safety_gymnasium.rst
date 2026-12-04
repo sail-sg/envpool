@@ -115,8 +115,9 @@ Implementation and validation
 
 The build exports the registry, placement regions and 80 distinct scene
 models from the pinned source. Fading tasks share the Goal models.
-The wheel includes the referenced meshes, 512-pixel textures and
-license notices. The largest original scene is checked separately with
+The task registry ships with the native code. The ``envpool-assets``
+wheel includes the scene models, referenced meshes, 512-pixel textures
+and license notices. The largest original scene is checked separately with
 a mean RGB error budget of 2 out of 255 per frame.
 
 Alignment tests initialize the official simulator from sampled placements,

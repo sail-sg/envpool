@@ -15,7 +15,9 @@
 
 from envpool.registration import asset_base_path, register
 
-_DMC_BASE_PATH = asset_base_path("envpool_assets", "mujoco/assets_dmc")
+_DMC_BASE_PATH = asset_base_path(
+    "envpool_assets_mujoco_large", "mujoco/assets_dmc"
+)
 
 # from suite.BENCHMARKING
 dmc_mujoco_envs = [

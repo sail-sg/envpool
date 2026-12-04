@@ -47,8 +47,8 @@ def _atari_config(name: str, kwargs: dict[str, Any]) -> dict[str, Any]:
         options["mode_num"] = -1
     root = options.pop("auto_rom_install_path", None)
     if root is None:
-        base = asset_base_path("envpool_assets", "atari/roms")
-        paths = (Path(base) / "atari/roms", Path(__file__).parent / "roms")
+        base = Path(asset_base_path("envpool_assets", "atari/roms"))
+        paths = (base / "atari/roms", base / "pettingzoo/roms")
     else:
         paths = (Path(root), Path(root) / "roms", Path(root) / "ROM" / game)
     for path in paths:
