@@ -16,7 +16,11 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <chrono>
+#include <numeric>
 #include <random>
+#include <thread>
 #include <vector>
 
 #include "ThreadPool.h"
@@ -30,7 +34,6 @@ TEST(StateBufferQueueTest, Basic) {
   std::size_t num_envs = 50;
   std::size_t max_num_players = 10;
   StateBufferQueue queue(batch, num_envs, max_num_players, specs);
-  std::srand(std::time(nullptr));
   std::size_t size = 0;
   for (std::size_t i = 0; i < batch; ++i) {
     LOG(INFO) << i << " start";
@@ -50,74 +53,40 @@ TEST(StateBufferQueueTest, Basic) {
   EXPECT_EQ(batch, size);
 }
 
-TEST(StateBufferQueueTest, SinglePlayerSync) {
-  std::vector<ShapeSpec> specs{ShapeSpec(4, {-1}), ShapeSpec(4, {1, 2, 2})};
-  std::size_t batch = 256;
-  std::size_t num_envs = 256;
-  std::size_t max_num_players = 1;
-  StateBufferQueue queue(batch, num_envs, max_num_players, specs);
+TEST(StateBufferQueueTest, FixedPlayerSync) {
+  constexpr int batch = 256;
   std::mt19937 gen(0);
-  std::srand(std::time(nullptr));
-  std::size_t mul = 100;
-  std::vector<int> order;
-  std::vector<int> env_id;
-  for (std::size_t i = 0; i < num_envs; ++i) {
-    order.push_back(i);
-    env_id.push_back(i);
-  }
-  for (std::size_t m = 0; m < mul; ++m) {
-    std::shuffle(order.begin(), order.end(), gen);
-    for (std::size_t i = 0; i < batch; ++i) {
-      auto slice = queue.Allocate(1, order[i]);
-      EXPECT_EQ(slice.arr[0].Shape(0), 1);
-      slice.arr[0] = static_cast<int>(i);
-      slice.done_write();
-    }
-    std::vector<Array> out = queue.Wait();
-    EXPECT_EQ(out[0].Shape(0), batch);
-    auto* ptr = reinterpret_cast<int*>(out[0].Data());
-    for (std::size_t i = 0; i < batch; ++i) {
-      EXPECT_EQ(ptr[order[i]], i);
-    }
-  }
-  // remove env_id to see if it works with no deadlock
-  while (env_id.size() > 1) {
-    std::shuffle(env_id.begin(), env_id.end(), gen);
-    env_id.pop_back();
-    for (std::size_t i = 0; i < env_id.size(); ++i) {
-      auto slice = queue.Allocate(1, i);
-      slice.arr[0] = env_id[i];
-      slice.done_write();
-    }
-    std::vector<Array> out = queue.Wait(batch - env_id.size());
-    EXPECT_EQ(out[0].Shape(0), env_id.size());
-    auto* ptr = reinterpret_cast<int*>(out[0].Data());
-    for (std::size_t i = 0; i < env_id.size(); ++i) {
-      EXPECT_EQ(ptr[i], env_id[i]);
+  std::vector<int> order(batch);
+  for (int players : {1, 3}) {
+    // The multiplayer pool has spare capacity. Rows are still packed by
+    // the actual number of players, including on partial receives.
+    int capacity = players == 1 ? 1 : 5;
+    StateBufferQueue queue(batch, batch, capacity,
+                           {{sizeof(int), {-1}}, {sizeof(int), {}}});
+    for (int n = batch + 99; n > 0; --n) {
+      int count = std::min(n, batch);
+      std::iota(order.begin(), order.begin() + count, 0);
+      std::shuffle(order.begin(), order.begin() + count, gen);
+      for (int i = 0; i < count; ++i) {
+        auto slice = queue.Allocate(players, order[i]);
+        for (int p = 0; p < players; ++p) {
+          slice.arr[0][p] = i * players + p;
+        }
+        slice.arr[1] = i;
+        slice.done_write();
+      }
+      auto out = queue.Wait(batch - count);
+      ASSERT_EQ(out[0].Shape(0), count * players);
+      ASSERT_EQ(out[1].Shape(0), count);
+      for (int i = 0; i < count; ++i) {
+        EXPECT_EQ(static_cast<int*>(out[1].Data())[order[i]], i);
+        for (int p = 0; p < players; ++p) {
+          EXPECT_EQ(static_cast<int*>(out[0].Data())[order[i] * players + p],
+                    i * players + p);
+        }
+      }
     }
   }
-}
-
-TEST(StateBufferQueueTest, NumPlayers) {
-  std::vector<ShapeSpec> specs{ShapeSpec(1, {-1, 2, 4}),
-                               ShapeSpec(4, {1, 2, 2})};
-  std::size_t batch = 32;
-  std::size_t num_envs = 500;
-  std::size_t max_num_players = 10;
-  StateBufferQueue queue(batch, num_envs, max_num_players, specs);
-  std::srand(std::time(nullptr));
-  std::size_t size = 0;
-  for (std::size_t i = 0; i < batch; ++i) {
-    std::size_t num_players = 1 + std::rand() % max_num_players;
-    auto slice = queue.Allocate(num_players);
-    slice.done_write();
-    EXPECT_EQ(slice.arr[0].Shape(0), num_players);
-    EXPECT_EQ(slice.arr[1].Shape(0), 1);
-    size += num_players;
-  }
-  std::vector<Array> out = queue.Wait();
-  EXPECT_EQ(out[0].Shape(0), size);
-  EXPECT_EQ(out[1].Shape(0), batch);
 }
 
 TEST(StateBufferQueueTest, MultipleTimes) {
@@ -127,12 +96,12 @@ TEST(StateBufferQueueTest, MultipleTimes) {
   std::size_t num_envs = 500;
   std::size_t max_num_players = 10;
   StateBufferQueue queue(batch, num_envs, max_num_players, specs);
-  std::srand(std::time(nullptr));
+  std::mt19937 gen(0);
   std::size_t mul = 10000;
   for (std::size_t m = 0; m < mul; ++m) {
     std::size_t size = 0;
     for (std::size_t i = 0; i < batch; ++i) {
-      std::size_t num_players = 1 + std::rand() % max_num_players;
+      std::size_t num_players = 1 + gen() % max_num_players;
       auto slice = queue.Allocate(num_players);
       slice.done_write();
       EXPECT_EQ(slice.arr[0].Shape(0), num_players);
@@ -145,66 +114,42 @@ TEST(StateBufferQueueTest, MultipleTimes) {
   }
 }
 
-TEST(StateBufferQueueTest, ConcurrentSinglePlayer) {
+namespace {
+void CheckConcurrent(std::size_t batch, std::size_t num_envs,
+                     std::size_t max_num_players, std::size_t total) {
   std::vector<ShapeSpec> specs{ShapeSpec(8, {-1, 2, 4}),
                                ShapeSpec(4, {1, 2, 2})};
-  std::size_t batch = 31;
-  std::size_t num_envs = 100;
-  std::size_t max_num_players = 1;
   StateBufferQueue queue(batch, num_envs, max_num_players, specs);
   ThreadPool pool(batch);
-  std::srand(std::time(nullptr));
-  // reset
-  for (std::size_t i = 0; i < num_envs; ++i) {
-    pool.enqueue([&] {
-      auto slice = queue.Allocate(1);
+  std::mt19937 gen(0);
+  auto submit = [&](bool reset) {
+    auto players = 1 + gen() % max_num_players;
+    auto delay = reset ? 0 : 1 + gen() % 1000;
+    pool.enqueue([&queue, players, delay] {
+      auto slice = queue.Allocate(players);
+      if (delay != 0) {
+        std::this_thread::sleep_for(std::chrono::nanoseconds(delay));
+      }
       slice.done_write();
     });
+  };
+  for (std::size_t i = 0; i < num_envs; ++i) {
+    submit(true);
   }
-  std::size_t total = 10000;
   for (std::size_t m = 0; m < total; ++m) {
-    // recv
     auto out = queue.Wait();
+    EXPECT_EQ(out[1].Shape(0), batch);
     for (std::size_t i = 0; i < batch; ++i) {
-      pool.enqueue([&] {
-        auto slice = queue.Allocate(1);
-        std::this_thread::sleep_for(
-            std::chrono::nanoseconds(std::rand() % 1000 + 1));
-        slice.done_write();
-      });
+      submit(false);
     }
   }
 }
+}  // namespace
+
+TEST(StateBufferQueueTest, ConcurrentSinglePlayer) {
+  CheckConcurrent(31, 100, 1, 10000);
+}
 
 TEST(StateBufferQueueTest, ConcurrentMultiPlayer) {
-  std::vector<ShapeSpec> specs{ShapeSpec(8, {-1, 2, 4}),
-                               ShapeSpec(4, {1, 2, 2})};
-  std::size_t batch = 256;
-  std::size_t num_envs = 1000;
-  std::size_t max_num_players = 10;
-  StateBufferQueue queue(batch, num_envs, max_num_players, specs);
-  ThreadPool pool(batch);
-  std::srand(std::time(nullptr));
-  // reset
-  for (std::size_t i = 0; i < num_envs; ++i) {
-    pool.enqueue([&] {
-      std::size_t num_players = 1 + std::rand() % max_num_players;
-      auto slice = queue.Allocate(num_players);
-      slice.done_write();
-    });
-  }
-  std::size_t total = 1000;
-  for (std::size_t m = 0; m < total; ++m) {
-    // recv
-    auto out = queue.Wait();
-    for (std::size_t i = 0; i < batch; ++i) {
-      pool.enqueue([&] {
-        std::size_t num_players = 1 + std::rand() % max_num_players;
-        auto slice = queue.Allocate(num_players);
-        std::this_thread::sleep_for(
-            std::chrono::nanoseconds(std::rand() % 1000 + 1));
-        slice.done_write();
-      });
-    }
-  }
+  CheckConcurrent(256, 1000, 10, 1000);
 }

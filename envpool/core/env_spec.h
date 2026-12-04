@@ -23,6 +23,7 @@
 #include <string>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 #include "envpool/core/array.h"
 #include "envpool/core/dict.h"
@@ -75,15 +76,20 @@ class EnvSpec {
   Config config;
   StateSpec state_spec;
   ActionSpec action_spec;
+  // A positive count guarantees stable slots, even if the user reserves
+  // extra capacity in max_num_players. Zero leaves the count dynamic.
+  int fixed_num_players;
+  std::vector<ShapeSpec> action_shapes;
   static inline const Config kDefaultConfig =
       ConcatDict(common_config, EnvFns::DefaultConfig());
 
   EnvSpec() : EnvSpec(kDefaultConfig) {}
-  explicit EnvSpec(const ConfigValues& conf)
+  explicit EnvSpec(const ConfigValues& conf, int players = 0)
       : config(conf),
         state_spec(ConcatDict(common_state_spec, EnvFns::StateSpec(config))),
-        action_spec(
-            ConcatDict(common_action_spec, EnvFns::ActionSpec(config))) {
+        action_spec(ConcatDict(common_action_spec, EnvFns::ActionSpec(config))),
+        fixed_num_players(players),
+        action_shapes(action_spec.template AllValues<ShapeSpec>()) {
     // Vector rewards occupy the same buffer slot as scalar rewards.
     if constexpr (HasRewardSpec<EnvFns, Config>::value) {
       state_spec["reward"_] = EnvFns::RewardSpec(config);

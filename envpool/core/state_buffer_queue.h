@@ -54,14 +54,11 @@ class StateBufferQueue {
                    const std::vector<ShapeSpec>& specs)
       : batch_(batch_env),
         max_num_players_(max_num_players),
-        is_player_state_(Transform(specs,
-                                   [](const ShapeSpec& s) {
-                                     return (!s.shape.empty() &&
-                                             s.shape[0] == -1);
-                                   })),
+        is_player_state_(
+            Transform(specs, [](const ShapeSpec& s) { return s.IsPlayer(); })),
         specs_(Transform(specs,
                          [=](ShapeSpec s) {
-                           if (!s.shape.empty() && s.shape[0] == -1) {
+                           if (s.IsPlayer()) {
                              // If first dim is num_players
                              s.shape[0] = batch_ * max_num_players_;
                              return s;
