@@ -286,7 +286,7 @@
   "moduleExtensions": {
     "//envpool:workspace0.bzl%repositories": {
       "general": {
-        "bzlTransitiveDigest": "zTxAn9f0SLDRAO/ygl+QAhas1Eg2Qf3gtHoBKKWwX+o=",
+        "bzlTransitiveDigest": "tl+QF9bfFKHV01Cwh0cb9HAw5ca8vcant+Ur8lSNHG8=",
         "usagesDigest": "SajRKIR8nOGpEzuKj8QlLVuws2HdnARUg1NP1i0Q7/M=",
         "recordedInputs": [
           "REPO_MAPPING:,bazel_tools bazel_tools"
@@ -358,7 +358,13 @@
               "urls": [
                 "https://files.pythonhosted.org/packages/4e/29/db08a20df0fa91bf05ad62060da7a77f650527f7cfe08afc9b299bda7349/multi_agent_ale_py-0.1.12.tar.gz"
               ],
-              "build_file": "@@//third_party/pettingzoo:multi_agent_ale.BUILD"
+              "build_file": "@@//third_party/pettingzoo:multi_agent_ale.BUILD",
+              "patches": [
+                "@@//third_party/pettingzoo:rom_errors.patch"
+              ],
+              "patch_args": [
+                "-p1"
+              ]
             }
           },
           "hanabi": {

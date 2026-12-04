@@ -13,7 +13,10 @@ load("@rules_python//python:defs.bzl", "py_binary")
 
 package(default_visibility = ["//visibility:public"])
 
-exports_files(glob(["*.BUILD"]))
+exports_files(glob([
+    "*.BUILD",
+    "*.patch",
+]))
 
 py_binary(
     name = "generate",

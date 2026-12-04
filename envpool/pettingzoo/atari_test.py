@@ -10,6 +10,7 @@
 # limitations under the License.
 """Exact step and display comparisons with the official multiplayer ALE."""
 
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -17,6 +18,7 @@ from absl.testing import absltest
 from envpool.pettingzoo.catalog import TASKS
 
 from envpool.pettingzoo.oracle import check_frame, check_step, pair
+from envpool.registration import make_spec
 
 
 class _AtariTest(absltest.TestCase):
@@ -57,6 +59,12 @@ class _AtariTest(absltest.TestCase):
             if task.startswith("atari/"):
                 with self.subTest(task=task):
                     self._play(task, 360)
+
+    def test_invalid_rom(self) -> None:
+        folder = Path(self.create_tempdir().full_path)
+        (folder / "pong.bin").write_bytes(b"truncated")
+        with self.assertRaisesRegex(ValueError, "pong.bin"):
+            make_spec("atari/pong-v3", auto_rom_install_path=str(folder))
 
     def test_modes(self) -> None:
         self._play("atari/pong-v3", 3600, obs_type="ram")

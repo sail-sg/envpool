@@ -28,6 +28,9 @@ def pettingzoo_repositories():
         strip_prefix = "multi_agent_ale_py-0.1.12",
         urls = ["https://files.pythonhosted.org/packages/4e/29/db08a20df0fa91bf05ad62060da7a77f650527f7cfe08afc9b299bda7349/multi_agent_ale_py-0.1.12.tar.gz"],
         build_file = "//third_party/pettingzoo:multi_agent_ale.BUILD",
+        # Return control to the host process if a user-supplied ROM is invalid.
+        patches = ["//third_party/pettingzoo:rom_errors.patch"],
+        patch_args = ["-p1"],
     )
     http_archive(
         name = "hanabi",
