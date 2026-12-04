@@ -9,6 +9,7 @@ on:
   pull_request:
 
 permissions:
+  actions: read
   contents: read
 
 jobs:
@@ -64,6 +65,40 @@ jobs:
         run: |
           go install github.com/bazelbuild/bazelisk@latest
           echo "$HOME/go/bin" >> "$GITHUB_PATH"
+      # Staging only. Drop this commit when both 0.5.0 wheels reach PyPI.
+      - &candidate-base
+        uses: actions/download-artifact@v8
+        if: github.head_ref == 'jiayi/split-training-assets'
+        with:
+          repository: Trinkle23897/envpool-assets
+          github-token: ${{ github.token }}
+          run-id: 47377095526
+          name: envpool-assets-base-wheel
+          path: .asset-wheels
+      - &candidate-large
+        uses: actions/download-artifact@v8
+        if: github.head_ref == 'jiayi/split-training-assets'
+        with:
+          repository: Trinkle23897/envpool-assets
+          github-token: ${{ github.token }}
+          run-id: 47377100906
+          name: envpool-assets-mujoco-large-wheel
+          path: .asset-wheels
+      - &candidate-index
+        name: Verify the two candidate data wheels
+        if: github.head_ref == 'jiayi/split-training-assets'
+        shell: python
+        run: |
+          import hashlib, os, pathlib
+          for package, digest in (
+              ("envpool_assets", "d392877bfcbf47c799cd07dce5ab836ca5bc06fd825f53db0ff10720221dca1e"),
+              ("envpool_assets_mujoco_large", "c09bf469971b8ed7427e47928d20804afcf975bd68975badce55dcd1bc35a96f"),
+          ):
+              wheel = pathlib.Path(f".asset-wheels/{package}-0.5.0-py3-none-any.whl")
+              if hashlib.sha256(wheel.read_bytes()).hexdigest() != digest:
+                  raise SystemExit(f"Unexpected SHA-256 for {wheel}")
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as f:
+              print("PIP_FIND_LINKS=.asset-wheels", file=f)
       - name: Build
         id: build
         run: |
@@ -194,6 +229,9 @@ jobs:
         shell: bash
         run: |
           echo "LD_PRELOAD=$(g++ -print-file-name=libstdc++.so.6)" >> "$GITHUB_ENV"
+      - *candidate-base
+      - *candidate-large
+      - *candidate-index
       - name: Build
         id: build
         run: |
@@ -356,6 +394,9 @@ jobs:
           $cmakeBinDir = python -c "import cmake; print(cmake.CMAKE_BIN_DIR)"
           Add-Content -Path $env:GITHUB_PATH -Value $cmakeBinDir
           & (Join-Path $cmakeBinDir "cmake.exe") --version
+      - *candidate-base
+      - *candidate-large
+      - *candidate-index
       - name: Build
         id: build
         shell: bash
