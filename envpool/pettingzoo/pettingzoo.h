@@ -106,7 +106,7 @@ class GameSpec : public EnvSpec<EnvFns<G>> {
     return {c.AllValues(), players};
   }
 
-  explicit GameSpec(std::pair<Values, int> config)
+  explicit GameSpec(const std::pair<Values, int>& config)
       : Base(config.first, config.second) {}
 
  public:
