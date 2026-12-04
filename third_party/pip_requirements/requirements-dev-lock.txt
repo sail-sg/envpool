@@ -3,7 +3,9 @@ attrs==26.1.0
 box2d==2.3.2 ; (platform_machine == 'aarch64' and sys_platform == 'linux') or (platform_machine == 'arm64' and sys_platform == 'linux')
 box2d==2.3.10 ; (platform_machine != 'aarch64' and platform_machine != 'arm64') or sys_platform != 'linux'
 certifi==2026.7.22
+cffi==2.1.1
 charset-normalizer==3.5.1
+chess==1.11.2
 cloudpickle==3.1.2
 colorama==0.4.6
 contourpy==1.3.3
@@ -38,6 +40,7 @@ markdown==3.10.3
 markupsafe==3.0.3
 matplotlib==3.11.1
 minigrid==3.1.0
+ml-collections==1.1.0
 ml-dtypes==0.6.0
 mpmath==1.3.0
 mujoco==3.11.0
@@ -60,6 +63,7 @@ nvidia-nccl-cu13==2.29.7 ; sys_platform == 'linux'
 nvidia-nvjitlink==13.3.33 ; (platform_machine == 'aarch64' and sys_platform == 'linux') or (platform_machine == 'x86_64' and sys_platform == 'linux')
 nvidia-nvshmem-cu13==3.4.5 ; sys_platform == 'linux'
 nvidia-nvtx==13.0.85 ; (platform_machine == 'aarch64' and sys_platform == 'linux') or (platform_machine == 'x86_64' and sys_platform == 'linux')
+open-spiel==2.0.2
 opencv-python-headless==5.0.0.93
 opensimplex==0.4.5.1
 opt-einsum==3.4.0
@@ -70,22 +74,27 @@ pettingzoo==1.27.0
 pgx==2.6.0
 pillow==12.3.0
 protobuf==6.33.6
+pycparser==3.12
 pygame-ce==2.5.8
+pymunk==7.4.0
 pyopengl==3.1.10
 pyparsing==3.3.2
 python-dateutil==2.9.0.post0
 pyyaml==6.0.3
 requests==2.34.2
+rlcard==1.2.0
 ruamel-yaml==0.19.1
 scipy==1.18.0
 seaborn==0.13.2
 setuptools==84.0.0
+shimmy==2.0.1
 six==1.17.0
 svgwrite==1.4.3
 swig==4.4.1
 sympy==1.14.0
 tensorboard==2.21.0
 tensorboard-data-server==0.7.2
+termcolor==3.3.0
 tianshou==0.5.1
 torch==2.13.0
 tqdm==4.70.0

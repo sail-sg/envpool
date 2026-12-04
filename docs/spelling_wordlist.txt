@@ -124,6 +124,10 @@ gridworld
 Ndousse
 Craftax
 Crafter
+Pistonball
+Multiwalker
+Hanabi
+Tac
 OpenSimplex
 renderers
 autoreset

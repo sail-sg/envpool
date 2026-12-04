@@ -64,7 +64,7 @@ cc_library(
     deps = [
         "//envpool/core:async_envpool",
         "//envpool/utils:font",
-        "@lodepng",
+        "//envpool/utils:sprite",
         "@nes_py//:nes",
         "@opencv",
         "@zlib",

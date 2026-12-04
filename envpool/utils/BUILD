@@ -23,6 +23,15 @@ cc_library(
 )
 
 cc_library(
+    name = "sprite",
+    hdrs = ["sprite.h"],
+    deps = [
+        "@lodepng",
+        "@opencv",
+    ],
+)
+
+cc_library(
     name = "grid_render",
     hdrs = ["grid_render.h"],
     deps = ["@opencv"],

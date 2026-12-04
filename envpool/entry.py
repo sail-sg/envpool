@@ -34,6 +34,7 @@ import envpool.mujoco.myosuite.registration  # noqa: F401
 import envpool.mujoco.playground.registration  # noqa: F401
 import envpool.mujoco.robotics.registration  # noqa: F401
 import envpool.mujoco.safety_gymnasium.registration  # noqa: F401
+import envpool.pettingzoo.registration  # noqa: F401
 import envpool.pgx.registration  # noqa: F401
 import envpool.procgen.registration  # noqa: F401
 import envpool.toy_text.registration  # noqa: F401

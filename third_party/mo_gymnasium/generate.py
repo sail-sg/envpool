@@ -16,6 +16,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from third_party.sprites import write_sprites
+
 
 def _registrations(envs: Path) -> dict:
     tasks = {}
@@ -161,25 +163,13 @@ def _game_data(envs: Path) -> str:
     ])
 
 
-def _sprites(envs: Path) -> str:
-    images = {}
-    for path in sorted(envs.glob("*/assets/*.png")):
-        png = path.read_bytes()
-        if images.setdefault(path.stem, png) != png:
-            raise ValueError(f"Conflicting sprite names: {path}")
-    return "\n".join(
-        f'{{"{name}", Decode({{{",".join(map(str, image))}}})}},'
-        for name, image in images.items()
-    )
-
-
 if __name__ == "__main__":
     root = Path(sys.argv[1]).parent / "mo_gymnasium/envs"
     output = Path(sys.argv[2])
     (output / "catalog.py").write_text(f"TASKS = {_registrations(root)!r}\n")
     (output / "data.inc").write_text(_game_data(root))
-    (output / "sprites.inc").write_text(_sprites(root))
-    font = (root / "water_reservoir/assets/Minecraft.ttf").read_bytes()
-    (output / "font.inc").write_text(
-        _array("kFont", "unsigned char", list(font))
+    write_sprites(
+        root.glob("*/assets/*.png"),
+        root / "water_reservoir/assets/Minecraft.ttf",
+        output,
     )

@@ -197,6 +197,15 @@ class KuhnPokerEnv : public Env<KuhnPokerEnvSpec>, public RenderableEnv {
   }
 };
 
+inline std::array<float, 2> LeducShowdown(int first, int second, int table) {
+  if (first == second) {
+    return {0.0f, 0.0f};
+  }
+  float result =
+      first == table || (second != table && first > second) ? 1.0f : -1.0f;
+  return {result, -result};
+}
+
 class LeducHoldemEnvFns {
  public:
   static decltype(auto) DefaultConfig() {
@@ -337,7 +346,7 @@ class LeducHoldemEnv : public Env<LeducHoldemEnvSpec>, public RenderableEnv {
       reward[1 - current_player_] = 1.0f;
     }
     if (terminated && call) {
-      reward = UnitReward();
+      reward = LeducShowdown(cards_[0], cards_[1], cards_[2]);
     }
     const int min_chips = std::min(chips[0], chips[1]);
     reward[0] *= static_cast<float>(min_chips);
@@ -365,20 +374,6 @@ class LeducHoldemEnv : public Env<LeducHoldemEnvSpec>, public RenderableEnv {
     legal_action_mask_ = legal;
     rewards_ = reward;
     done_ = terminated;
-  }
-
-  std::array<float, 2> UnitReward() const {
-    const bool win_by_pair = cards_[current_player_] == cards_[2];
-    const bool lose_by_pair = cards_[1 - current_player_] == cards_[2];
-    const bool win =
-        win_by_pair || (!lose_by_pair &&
-                        cards_[current_player_] > cards_[1 - current_player_]);
-    if (cards_[current_player_] == cards_[1 - current_player_]) {
-      return {0.0f, 0.0f};
-    }
-    std::array<float, 2> reward{-1.0f, -1.0f};
-    reward[win ? current_player_ : 1 - current_player_] = 1.0f;
-    return reward;
   }
 
   void WriteState(const std::array<float, 2>& rewards) {

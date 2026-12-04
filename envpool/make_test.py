@@ -97,6 +97,7 @@ _FAMILY_SMOKE_TASKS: dict[str, tuple[str, ...]] = {
         "G1JoystickFlatTerrain-v1",
     ),
     "envpool.mujoco.robotics": ("FetchReach-v4",),
+    "envpool.pettingzoo": ("PettingZoo/Classic/RPS-v2",),
     "envpool.pgx": ("TicTacToe-v1",),
     "envpool.procgen": ("CoinrunEasy-v0",),
     "envpool.toy_text": ("Catch-v0",),
@@ -258,6 +259,25 @@ class _MakeTest(absltest.TestCase):
         for import_path, task_ids in smoke_tasks.items():
             with self.subTest(import_path=import_path):
                 self.check_step(list(task_ids))
+
+    def test_pettingzoo_public_resets(self) -> None:
+        from envpool.pettingzoo.catalog import TASKS
+
+        from envpool.python.seed_test_utils import check_seeded_resets
+
+        # Some games have a random hidden state but a fixed first frame.
+        # Their RAM, serves and spawn events are covered by the family tests.
+        for alias, task in TASKS.items():
+            varies = alias.startswith((
+                "atari/maze_craze-",
+                "butterfly/pistonball-",
+                "classic/hanabi-",
+                "classic/leduc_holdem-",
+                "classic/texas_holdem",
+                "sisl/",
+            ))
+            with self.subTest(task=task):
+                check_seeded_resets(self, task, expected=(varies,) * 3)
 
     def test_mpe2_public_resets(self) -> None:
         from envpool.python.seed_test_utils import (

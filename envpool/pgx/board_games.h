@@ -35,17 +35,6 @@ using Rgb = std::array<unsigned char, 3>;
 
 constexpr std::array<int, 8> kOthelloShifts = {1, -1, 8, -8, 7, -7, 9, -9};
 
-constexpr std::array<std::array<int, 3>, 8> TicTacToeLines() {
-  return {{{0, 1, 2},
-           {3, 4, 5},
-           {6, 7, 8},
-           {0, 3, 6},
-           {1, 4, 7},
-           {2, 5, 8},
-           {0, 4, 8},
-           {2, 4, 6}}};
-}
-
 inline int Sign(int value) {
   if (value > 0) {
     return 1;
@@ -135,362 +124,185 @@ inline void MaybeSetTerminalMask(Mask* legal_action_mask, bool done) {
   }
 }
 
+template <bool Gravity>
+struct LineBoard {
+  static constexpr int kRows = Gravity ? 6 : 3;
+  static constexpr int kCols = Gravity ? 7 : 3;
+  static constexpr int kActions = Gravity ? kCols : kRows * kCols;
+  static constexpr int kRun = Gravity ? 4 : 3;
+
+  std::array<int, kRows * kCols> cells{};
+  int turn = 0;
+  bool won = false;
+
+  void Reset() {
+    cells.fill(-1);
+    turn = 0;
+    won = false;
+  }
+
+  // In Connect Four the top cell indicates whether a column has room.
+  bool Legal(int action) const { return cells[action] < 0; }
+
+  bool Finished() const {
+    return won || std::none_of(cells.begin(), cells.begin() + kActions,
+                               [](int v) { return v < 0; });
+  }
+
+  void Play(int action) {
+    int cell = action;
+    if constexpr (Gravity) {
+      while (cell + kCols < static_cast<int>(cells.size()) &&
+             cells[cell + kCols] < 0) {
+        cell += kCols;
+      }
+      if (cells[cell] >= 0) {
+        turn = 1 - turn;
+        return;
+      }
+    }
+    cells[cell] = turn;
+    for (auto [dx, dy] : std::array<std::pair<int, int>, 4>{
+             {{1, 0}, {0, 1}, {1, 1}, {1, -1}}}) {
+      int length = 1;
+      for (int sign : {-1, 1}) {
+        int x = cell % kCols + sign * dx;
+        int y = cell / kCols + sign * dy;
+        while (x >= 0 && x < kCols && y >= 0 && y < kRows &&
+               cells[y * kCols + x] == turn) {
+          ++length;
+          x += sign * dx;
+          y += sign * dy;
+        }
+      }
+      won |= length >= kRun;
+    }
+    turn = 1 - turn;
+  }
+
+  template <class T>
+  void Observe(int color, T* out) const {
+    for (int cell : cells) {
+      *out++ = cell == color;
+      *out++ = cell == 1 - color;
+    }
+  }
+};
+
 }  // namespace board_games
 
-class TicTacToeEnvFns {
- public:
-  static decltype(auto) DefaultConfig() {
-    return MakeDict("task"_.Bind(std::string("tic_tac_toe")));
+template <bool Gravity>
+struct LineGameFns {
+  using Board = board_games::LineBoard<Gravity>;
+
+  static auto DefaultConfig() {
+    return MakeDict(
+        "task"_.Bind(std::string(Gravity ? "connect_four" : "tic_tac_toe")));
   }
 
-  template <typename Config>
-  static decltype(auto) StateSpec(const Config& conf) {
-    (void)conf;
-    return MakeDict("obs"_.Bind(Spec<bool>({-1, 3, 3, 2})),
-                    "info:board"_.Bind(Spec<int>({3, 3})),
-                    "info:current_player"_.Bind(Spec<int>({})),
-                    "info:legal_action_mask"_.Bind(Spec<bool>({9})),
-                    "info:players.id"_.Bind(Spec<int>({-1}, {0, 1})));
+  template <class Config>
+  static auto StateSpec(const Config&) {
+    return MakeDict(
+        "obs"_.Bind(Spec<bool>({-1, Board::kRows, Board::kCols, 2})),
+        "info:board"_.Bind(Spec<int>({Board::kRows, Board::kCols})),
+        "info:current_player"_.Bind(Spec<int>({})),
+        "info:legal_action_mask"_.Bind(Spec<bool>({Board::kActions})),
+        "info:players.id"_.Bind(Spec<int>({-1}, {0, 1})));
   }
 
-  template <typename Config>
-  static decltype(auto) ActionSpec(const Config& conf) {
-    (void)conf;
-    return MakeDict("action"_.Bind(Spec<int>({-1}, {0, 8})));
+  template <class Config>
+  static auto ActionSpec(const Config&) {
+    return MakeDict("action"_.Bind(Spec<int>({-1}, {0, Board::kActions - 1})));
   }
 };
 
-using TicTacToeEnvSpec = EnvSpec<TicTacToeEnvFns>;
+template <bool Gravity>
+class LineGameEnv : public Env<EnvSpec<LineGameFns<Gravity>>>,
+                    public RenderableEnv {
+  using Board = board_games::LineBoard<Gravity>;
+  using Base = Env<EnvSpec<LineGameFns<Gravity>>>;
 
-class TicTacToeEnv : public Env<TicTacToeEnvSpec>, public RenderableEnv {
  public:
-  using Spec = TicTacToeEnvSpec;
-  using Action = typename Env<TicTacToeEnvSpec>::Action;
-
-  TicTacToeEnv(const Spec& spec, int env_id)
-      : Env<TicTacToeEnvSpec>(spec, env_id) {}
-
+  using Base::Base;
   bool IsDone() override { return done_; }
 
   void Reset() override {
-    std::fill(board_.begin(), board_.end(), -1);
-    color_ = 0;
-    current_player_ = static_cast<int>(gen_() & 1U);
-    winner_ = -1;
+    board_.Reset();
+    first_ = static_cast<int>(this->gen_() & 1U);
     done_ = false;
-    std::fill(legal_action_mask_.begin(), legal_action_mask_.end(), true);
-    WriteState({0.0f, 0.0f});
+    WriteState({0, 0});
   }
 
-  void Step(const Action& action) override {
+  void Step(const typename Base::Action& action) override {
     const int act = action["action"_][0];
-    const int loser = current_player_;
-    const bool illegal =
-        act < 0 || act >= 9 || (act >= 0 && !legal_action_mask_[act]);
-    if (act >= 0 && act < 9) {
-      StepGame(act);
+    const int player = first_ ^ board_.turn;
+    bool in_range = act >= 0 && act < Board::kActions;
+    bool illegal = !in_range || !board_.Legal(act);
+    if (in_range) {
+      board_.Play(act);
     }
+    done_ = illegal || board_.Finished();
     std::array<float, 2> rewards{};
     if (illegal) {
-      done_ = true;
-      std::fill(legal_action_mask_.begin(), legal_action_mask_.end(), true);
-      rewards = board_games::IllegalRewards(loser);
-    } else {
-      UpdateLegalActionMask();
-      done_ = winner_ >= 0 || std::all_of(board_.begin(), board_.end(),
-                                          [](int v) { return v >= 0; });
-      rewards = done_ ? PlayerRewards(ColorRewards())
-                      : std::array<float, 2>{0.0f, 0.0f};
-      board_games::MaybeSetTerminalMask(&legal_action_mask_, done_);
+      rewards = board_games::IllegalRewards(player);
+    } else if (board_.won) {
+      rewards[player] = 1;
+      rewards[1 - player] = -1;
     }
     WriteState(rewards);
   }
 
   std::pair<int, int> RenderSize(int width, int height) const override {
-    return {width > 0 ? width : 192, height > 0 ? height : 192};
+    constexpr int default_width = Gravity ? 280 : 192;
+    constexpr int default_height = Gravity ? 240 : 192;
+    return {width > 0 ? width : default_width,
+            height > 0 ? height : default_height};
   }
 
-  void Render(int width, int height, int camera_id,
-              unsigned char* rgb) override {
-    (void)camera_id;
-    board_games::DrawGrid(rgb, width, height, 3, 3);
-    DrawPieces(rgb, width, height, 3, 3);
-  }
-
- private:
-  std::array<int, 9> board_{};
-  std::array<bool, 9> legal_action_mask_{};
-  int color_{0};
-  int current_player_{0};
-  int winner_{-1};
-  bool done_{true};
-
-  void StepGame(int action) {
-    board_[action] = color_;
-    bool won = false;
-    for (const auto& line : board_games::TicTacToeLines()) {
-      won = won || (board_[line[0]] == color_ && board_[line[1]] == color_ &&
-                    board_[line[2]] == color_);
-    }
-    winner_ = won ? color_ : -1;
-    color_ = 1 - color_;
-    current_player_ = 1 - current_player_;
-  }
-
-  void UpdateLegalActionMask() {
-    for (int i = 0; i < 9; ++i) {
-      legal_action_mask_[i] = board_[i] < 0;
-    }
-  }
-
-  std::array<float, 2> ColorRewards() const {
-    if (winner_ < 0) {
-      return {0.0f, 0.0f};
-    }
-    std::array<float, 2> rewards{-1.0f, -1.0f};
-    rewards[winner_] = 1.0f;
-    return rewards;
-  }
-
-  std::array<float, 2> PlayerRewards(
-      const std::array<float, 2>& color_rewards) const {
-    if (current_player_ == color_) {
-      return color_rewards;
-    }
-    return {color_rewards[1], color_rewards[0]};
-  }
-
-  void WriteState(const std::array<float, 2>& rewards) {
-    State state = Allocate(2);
-    state["info:current_player"_] = current_player_;
-    for (int i = 0; i < 9; ++i) {
-      state["info:board"_](i / 3, i % 3) = board_[i];
-      state["info:legal_action_mask"_][i] = legal_action_mask_[i];
-    }
-    for (int player = 0; player < 2; ++player) {
-      state["reward"_][player] = rewards[player];
-      state["info:players.id"_][player] = player;
-      WriteObservation(player, &state);
-    }
-  }
-
-  void WriteObservation(int player, State* state) const {
-    const int my_color = player == current_player_ ? color_ : 1 - color_;
-    for (int i = 0; i < 9; ++i) {
-      (*state)["obs"_](player, i / 3, i % 3, 0) = board_[i] == my_color;
-      (*state)["obs"_](player, i / 3, i % 3, 1) = board_[i] == 1 - my_color;
-    }
-  }
-
-  void DrawPieces(unsigned char* rgb, int width, int height, int rows,
-                  int cols) const {
-    const int radius = std::max(4, std::min(width / cols, height / rows) / 4);
-    for (int i = 0; i < 9; ++i) {
-      if (board_[i] < 0) {
-        continue;
+  void Render(int width, int height, int, unsigned char* rgb) override {
+    constexpr int rows = Board::kRows;
+    constexpr int cols = Board::kCols;
+    board_games::DrawGrid(rgb, width, height, rows, cols);
+    const int cell = std::min(width / cols, height / rows);
+    const int radius = Gravity ? std::max(3, cell / 3) : std::max(4, cell / 4);
+    const auto second =
+        Gravity ? board_games::Rgb{220, 60, 60} : board_games::Rgb{230, 70, 70};
+    for (int i = 0; i < rows * cols; ++i) {
+      if (board_.cells[i] >= 0) {
+        const int x = (i % cols) * width / cols + width / (cols * 2);
+        const int y = (i / cols) * height / rows + height / (rows * 2);
+        board_games::DrawCircle(
+            rgb, width, height, x, y, radius,
+            board_.cells[i] == 0 ? board_games::Rgb{30, 30, 30} : second);
       }
-      const int cx = (i % cols) * width / cols + width / (cols * 2);
-      const int cy = (i / cols) * height / rows + height / (rows * 2);
-      board_games::DrawCircle(rgb, width, height, cx, cy, radius,
-                              board_[i] == 0 ? board_games::Rgb{30, 30, 30}
-                                             : board_games::Rgb{230, 70, 70});
-    }
-  }
-};
-
-class ConnectFourEnvFns {
- public:
-  static decltype(auto) DefaultConfig() {
-    return MakeDict("task"_.Bind(std::string("connect_four")));
-  }
-
-  template <typename Config>
-  static decltype(auto) StateSpec(const Config& conf) {
-    (void)conf;
-    return MakeDict("obs"_.Bind(Spec<bool>({-1, 6, 7, 2})),
-                    "info:board"_.Bind(Spec<int>({6, 7})),
-                    "info:current_player"_.Bind(Spec<int>({})),
-                    "info:legal_action_mask"_.Bind(Spec<bool>({7})),
-                    "info:players.id"_.Bind(Spec<int>({-1}, {0, 1})));
-  }
-
-  template <typename Config>
-  static decltype(auto) ActionSpec(const Config& conf) {
-    (void)conf;
-    return MakeDict("action"_.Bind(Spec<int>({-1}, {0, 6})));
-  }
-};
-
-using ConnectFourEnvSpec = EnvSpec<ConnectFourEnvFns>;
-
-class ConnectFourEnv : public Env<ConnectFourEnvSpec>, public RenderableEnv {
- public:
-  using Spec = ConnectFourEnvSpec;
-  using Action = typename Env<ConnectFourEnvSpec>::Action;
-
-  ConnectFourEnv(const Spec& spec, int env_id)
-      : Env<ConnectFourEnvSpec>(spec, env_id) {}
-
-  bool IsDone() override { return done_; }
-
-  void Reset() override {
-    std::fill(board_.begin(), board_.end(), -1);
-    color_ = 0;
-    current_player_ = static_cast<int>(gen_() & 1U);
-    winner_ = -1;
-    done_ = false;
-    UpdateLegalActionMask();
-    WriteState({0.0f, 0.0f});
-  }
-
-  void Step(const Action& action) override {
-    const int act = action["action"_][0];
-    const int loser = current_player_;
-    const bool illegal =
-        act < 0 || act >= 7 || (act >= 0 && !legal_action_mask_[act]);
-    if (act >= 0 && act < 7) {
-      StepGame(act);
-    }
-    std::array<float, 2> rewards{};
-    if (illegal) {
-      done_ = true;
-      std::fill(legal_action_mask_.begin(), legal_action_mask_.end(), true);
-      rewards = board_games::IllegalRewards(loser);
-    } else {
-      UpdateLegalActionMask();
-      done_ = winner_ >= 0 ||
-              std::all_of(legal_action_mask_.begin(), legal_action_mask_.end(),
-                          [](bool v) { return !v; });
-      rewards = done_ ? PlayerRewards(ColorRewards())
-                      : std::array<float, 2>{0.0f, 0.0f};
-      board_games::MaybeSetTerminalMask(&legal_action_mask_, done_);
-    }
-    WriteState(rewards);
-  }
-
-  std::pair<int, int> RenderSize(int width, int height) const override {
-    return {width > 0 ? width : 280, height > 0 ? height : 240};
-  }
-
-  void Render(int width, int height, int camera_id,
-              unsigned char* rgb) override {
-    (void)camera_id;
-    board_games::DrawGrid(rgb, width, height, 6, 7);
-    const int radius = std::max(3, std::min(width / 7, height / 6) / 3);
-    for (int i = 0; i < 42; ++i) {
-      if (board_[i] < 0) {
-        continue;
-      }
-      const int cx = (i % 7) * width / 7 + width / 14;
-      const int cy = (i / 7) * height / 6 + height / 12;
-      board_games::DrawCircle(rgb, width, height, cx, cy, radius,
-                              board_[i] == 0 ? board_games::Rgb{30, 30, 30}
-                                             : board_games::Rgb{220, 60, 60});
     }
   }
 
  private:
-  std::array<int, 42> board_{};
-  std::vector<bool> legal_action_mask_ = std::vector<bool>(7, true);
-  int color_{0};
-  int current_player_{0};
-  int winner_{-1};
-  bool done_{true};
-
-  void StepGame(int action) {
-    int num_filled = 0;
-    for (int row = 0; row < 6; ++row) {
-      if (board_[row * 7 + action] >= 0) {
-        ++num_filled;
-      }
-    }
-    const int row = 5 - num_filled;
-    if (row >= 0) {
-      board_[row * 7 + action] = color_;
-    }
-    winner_ = HasWon(color_) ? color_ : -1;
-    color_ = 1 - color_;
-    current_player_ = 1 - current_player_;
-  }
-
-  bool HasWon(int color) const {
-    for (int row = 0; row < 6; ++row) {
-      for (int col = 0; col < 7; ++col) {
-        if (board_[row * 7 + col] != color) {
-          continue;
-        }
-        const std::array<std::pair<int, int>, 4> dirs{
-            std::pair<int, int>{1, 0}, {0, 1}, {1, 1}, {1, -1}};
-        for (auto [dr, dc] : dirs) {
-          bool ok = true;
-          for (int k = 1; k < 4; ++k) {
-            const int rr = row + dr * k;
-            const int cc = col + dc * k;
-            ok = ok && rr >= 0 && rr < 6 && cc >= 0 && cc < 7 &&
-                 board_[rr * 7 + cc] == color;
-          }
-          if (ok) {
-            return true;
-          }
-        }
-      }
-    }
-    return false;
-  }
-
-  void UpdateLegalActionMask() {
-    for (int col = 0; col < 7; ++col) {
-      int filled = 0;
-      for (int row = 0; row < 6; ++row) {
-        if (board_[row * 7 + col] >= 0) {
-          ++filled;
-        }
-      }
-      legal_action_mask_[col] = filled < 6;
-    }
-  }
-
-  std::array<float, 2> ColorRewards() const {
-    if (winner_ < 0) {
-      return {0.0f, 0.0f};
-    }
-    std::array<float, 2> rewards{-1.0f, -1.0f};
-    rewards[winner_] = 1.0f;
-    return rewards;
-  }
-
-  std::array<float, 2> PlayerRewards(
-      const std::array<float, 2>& color_rewards) const {
-    if (current_player_ == color_) {
-      return color_rewards;
-    }
-    return {color_rewards[1], color_rewards[0]};
-  }
+  Board board_;
+  int first_ = 0;
+  bool done_ = true;
 
   void WriteState(const std::array<float, 2>& rewards) {
-    State state = Allocate(2);
-    state["info:current_player"_] = current_player_;
-    for (int i = 0; i < 42; ++i) {
-      state["info:board"_](i / 7, i % 7) = board_[i];
-    }
-    for (int action = 0; action < 7; ++action) {
-      state["info:legal_action_mask"_][action] = legal_action_mask_[action];
+    auto state = this->Allocate(2);
+    state["info:current_player"_] = first_ ^ board_.turn;
+    state["info:board"_].Assign(board_.cells.data(), board_.cells.size());
+    for (int a = 0; a < Board::kActions; ++a) {
+      state["info:legal_action_mask"_][a] = done_ || board_.Legal(a);
     }
     for (int player = 0; player < 2; ++player) {
       state["reward"_][player] = rewards[player];
       state["info:players.id"_][player] = player;
-      WriteObservation(player, &state);
-    }
-  }
-
-  void WriteObservation(int player, State* state) const {
-    const int my_color = player == current_player_ ? color_ : 1 - color_;
-    for (int i = 0; i < 42; ++i) {
-      (*state)["obs"_](player, i / 7, i % 7, 0) = board_[i] == my_color;
-      (*state)["obs"_](player, i / 7, i % 7, 1) = board_[i] == 1 - my_color;
+      board_.Observe(first_ ^ player,
+                     static_cast<bool*>(state["obs"_][player].Data()));
     }
   }
 };
+
+using TicTacToeEnv = LineGameEnv<false>;
+using TicTacToeEnvSpec = TicTacToeEnv::Spec;
+using ConnectFourEnv = LineGameEnv<true>;
+using ConnectFourEnvSpec = ConnectFourEnv::Spec;
 
 class HexEnvFns {
  public:

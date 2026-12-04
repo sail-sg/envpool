@@ -12,32 +12,23 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <initializer_list>
-#include <stdexcept>
 #include <string>
 #include <unordered_map>
 #include <utility>
-#include <vector>
 
 #include "envpool/mo_gymnasium/minecart.h"
 #include "envpool/mo_gymnasium/tasks.h"
 #include "envpool/utils/font.h"
-#include "lodepng.h"
+#include "envpool/utils/sprite.h"
 #include "opencv2/geometry/2d.hpp"
 #include "opencv2/imgproc.hpp"
 
 namespace mo {
 namespace {
 
-cv::Mat Decode(std::initializer_list<unsigned char> png) {
-  std::vector<unsigned char> rgba;
-  unsigned w;
-  unsigned h;
-  if (lodepng::decode(rgba, w, h, png.begin(), png.size()) != 0) {
-    throw std::runtime_error("Invalid MO-Gymnasium sprite");
-  }
-  return cv::Mat(h, w, CV_8UC4, rgba.data()).clone();
-}
+using envpool::render::Blit;
+using envpool::render::Decode;
+using envpool::render::RotateAt;
 
 const cv::Mat& Sprite(const std::string& name) {
   static const std::unordered_map<std::string, cv::Mat> images{
@@ -46,29 +37,9 @@ const cv::Mat& Sprite(const std::string& name) {
   return images.at(name);
 }
 
-void Blit(cv::Mat& frame, const cv::Mat& rgba, cv::Point pos) {
-  auto bounds = cv::Rect(pos, rgba.size()) & cv::Rect({0, 0}, frame.size());
-  for (int y = bounds.y; y < bounds.br().y; ++y) {
-    const auto* src = rgba.ptr<cv::Vec4b>(y - pos.y);
-    auto* dst = frame.ptr<cv::Vec3b>(y);
-    for (int x = bounds.x; x < bounds.br().x; ++x) {
-      const auto& color = src[x - pos.x];
-      const int alpha = color[3];
-      for (int c = 0; c < 3; ++c) {
-        dst[x][c] = (color[c] * alpha + dst[x][c] * (255 - alpha) + 127) / 255;
-      }
-    }
-  }
-}
-
 void PaintSprite(cv::Mat& frame, const std::string& name, cv::Point pos,
                  cv::Size size, int flip = -1) {
-  cv::Mat scaled;
-  cv::resize(Sprite(name), scaled, size, 0, 0, cv::INTER_NEAREST_EXACT);
-  if (flip >= 0) {
-    cv::flip(scaled, scaled, flip);
-  }
-  Blit(frame, scaled, pos);
+  envpool::render::PaintSprite(frame, Sprite(name), pos, size, flip);
 }
 
 #include "envpool/mo_gymnasium/font.inc"
@@ -88,17 +59,6 @@ void Mountain(cv::Mat& frame, int row, int col) {
 cv::Point CartPosition(double x, double y) {
   return {static_cast<int>(480 * (0.16 + 0.68 * x)),
           static_cast<int>(480 * (0.16 + 0.68 * y))};
-}
-
-void RotateAt(cv::Mat& frame, const cv::Mat& image, cv::Point pos,
-              double degrees, int size) {
-  cv::Point2f center(image.cols / 2.0f, image.rows / 2.0f);
-  auto transform = cv::getRotationMatrix2D(center, degrees, 1);
-  transform.at<double>(0, 2) += size / 2.0 - center.x;
-  transform.at<double>(1, 2) += size / 2.0 - center.y;
-  cv::Mat rotated;
-  cv::warpAffine(image, rotated, transform, {size, size}, cv::INTER_NEAREST);
-  Blit(frame, rotated, pos - cv::Point(size / 2, size / 2));
 }
 
 }  // namespace

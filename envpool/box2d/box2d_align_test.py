@@ -21,7 +21,11 @@ import numpy as np
 from absl.testing import absltest
 
 import envpool.box2d.registration  # noqa: F401
-from envpool.box2d.oracle import lunar_draws, prepare_box2d_import
+from envpool.box2d.oracle import (
+    lunar_draws,
+    prepare_box2d_import,
+    set_walker_terrain,
+)
 from envpool.python.render_test_utils import render_array
 from envpool.registration import make_gym
 
@@ -44,7 +48,7 @@ def _set_body_state(body: Any, state: np.ndarray) -> None:
 
 def _patch_bipedal_walker(base: Any, info: dict[str, Any]) -> None:
     import Box2D
-    from Box2D.b2 import edgeShape, fixtureDef, polygonShape, revoluteJointDef
+    from Box2D.b2 import fixtureDef, polygonShape, revoluteJointDef
     from gymnasium.envs.box2d import bipedal_walker
 
     base._destroy()
@@ -74,26 +78,9 @@ def _patch_bipedal_walker(base: Any, info: dict[str, Any]) -> None:
         base.terrain.append(body)
 
     edge_paths = np.asarray(info["path2"][0], dtype=np.float64) / _SCALE
-    base.terrain_poly = []
-    for idx, edge in enumerate(edge_paths[::-1]):
-        p1 = tuple(float(v) for v in edge[0])
-        p2 = tuple(float(v) for v in edge[1])
-        body = base.world.CreateStaticBody(
-            fixtures=fixtureDef(
-                shape=edgeShape(vertices=[p1, p2]),
-                friction=2.5,
-                categoryBits=0x0001,
-            )
-        )
-        color = (76, 255 if idx % 2 == 0 else 204, 76)
-        body.color1 = color
-        body.color2 = color
-        base.terrain.append(body)
-        base.terrain_poly.append((
-            [p1, p2, (p2[0], 0.0), (p1[0], 0.0)],
-            (102, 153, 76),
-        ))
-    base.terrain.reverse()
+    set_walker_terrain(
+        base, edge_paths[::-1], np.asarray(info["cloud_poly"][0])
+    )
 
     init_x = bipedal_walker.TERRAIN_STEP * bipedal_walker.TERRAIN_STARTPAD / 2
     init_y = bipedal_walker.TERRAIN_HEIGHT + 2 * bipedal_walker.LEG_H
@@ -161,15 +148,6 @@ def _patch_bipedal_walker(base: Any, info: dict[str, Any]) -> None:
     base.drawlist = base.terrain + base.legs + [base.hull]
     base.step(np.array([0.0, 0.0, 0.0, 0.0], dtype=np.float32))
 
-    clouds = np.asarray(info["cloud_poly"][0], dtype=np.float64)
-    base.cloud_poly = [
-        (
-            [tuple(float(v) for v in point) for point in poly],
-            float(np.min(poly[:, 0])),
-            float(np.max(poly[:, 0])),
-        )
-        for poly in clouds
-    ]
     base.game_over = bool(np.asarray(info["game_over"])[0] > 0.5)
     base.prev_shaping = float(np.asarray(info["prev_shaping"])[0])
     base.scroll = float(np.asarray(info["scroll"])[0])

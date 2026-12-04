@@ -94,26 +94,26 @@ class BipedalWalkerEnv : public Env<BipedalWalkerEnvSpec>,
     state["info:path5"_].Assign(hull_path5_.data(), hull_path5_.size());
     auto cloud_poly = CloudPolyState();
     state["info:cloud_poly"_].Assign(cloud_poly.data(), cloud_poly.size());
-    auto hull_state = BodyState(hull_);
+    auto hull_state = BodyState(walker_.hull);
     state["info:hull_state"_].Assign(hull_state.data(), hull_state.size());
     std::array<float, 28> leg_states;
     for (int i = 0; i < 4; ++i) {
-      auto leg_state = BodyState(legs_[i]);
+      auto leg_state = BodyState(walker_.legs[i]);
       std::copy(leg_state.begin(), leg_state.end(),
                 leg_states.begin() + i * leg_state.size());
     }
     state["info:leg_states"_].Assign(leg_states.data(), leg_states.size());
     std::array<float, 16> joint_states;
     for (int i = 0; i < 4; ++i) {
-      joint_states[i * 4 + 0] = joints_[i]->GetJointAngle();
-      joint_states[i * 4 + 1] = joints_[i]->GetJointSpeed();
-      joint_states[i * 4 + 2] = joints_[i]->GetMotorSpeed();
-      joint_states[i * 4 + 3] = joints_[i]->GetMaxMotorTorque();
+      joint_states[i * 4 + 0] = walker_.joints[i]->GetJointAngle();
+      joint_states[i * 4 + 1] = walker_.joints[i]->GetJointSpeed();
+      joint_states[i * 4 + 2] = walker_.joints[i]->GetMotorSpeed();
+      joint_states[i * 4 + 3] = walker_.joints[i]->GetMaxMotorTorque();
     }
     state["info:joint_states"_].Assign(joint_states.data(),
                                        joint_states.size());
-    state["info:ground_contact"_].Assign(ground_contact_.data(),
-                                         ground_contact_.size());
+    state["info:ground_contact"_].Assign(walker_.ground_contact.data(),
+                                         walker_.ground_contact.size());
     state["info:prev_shaping"_] = prev_shaping_;
     state["info:game_over"_] = done_ ? 1.0f : 0.0f;
     state["info:initial_force"_] = initial_force_;
