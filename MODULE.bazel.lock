@@ -286,7 +286,7 @@
   "moduleExtensions": {
     "//envpool:workspace0.bzl%repositories": {
       "general": {
-        "bzlTransitiveDigest": "tl+QF9bfFKHV01Cwh0cb9HAw5ca8vcant+Ur8lSNHG8=",
+        "bzlTransitiveDigest": "zJk9C7+HHUVSPeLpnhIzkjS9NwY9e+eNMW0BUNrrHJY=",
         "usagesDigest": "SajRKIR8nOGpEzuKj8QlLVuws2HdnARUg1NP1i0Q7/M=",
         "recordedInputs": [
           "REPO_MAPPING:,bazel_tools bazel_tools"
@@ -371,11 +371,14 @@
             "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_archive",
             "attributes": {
               "sha256": "6f520dfe499b9e5e1e3a31cf77bf071abb02b98104789e7698021922a064e856",
-              "strip_prefix": "open_spiel-2.0.2/open_spiel/games/hanabi/hanabi-learning-environment/hanabi_learning_environment",
+              "strip_prefix": "open_spiel-2.0.2",
               "urls": [
                 "https://files.pythonhosted.org/packages/bb/3b/9d56d511eff27e26714aa232c945bb00335f792bc1959637ee0d2639a018/open_spiel-2.0.2.tar.gz"
               ],
-              "build_file": "@@//third_party/pettingzoo:hanabi.BUILD"
+              "build_file": "@@//third_party/pettingzoo:hanabi.BUILD",
+              "patch_cmds": [
+                "sed -i.bak -e 's|open_spiel/abseil-cpp/absl/|absl/|g' -e 's|pybind11/include/pybind11/|pybind11/|g' open_spiel/*.cc open_spiel/*.h open_spiel/utils/*.h open_spiel/python/pybind11/pybind11.h"
+              ]
             }
           },
           "munk2d": {
@@ -618,6 +621,12 @@
           "com_google_absl": {
             "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_archive",
             "attributes": {
+              "patch_args": [
+                "-p1"
+              ],
+              "patches": [
+                "@@//third_party/pettingzoo:absl_cord.patch"
+              ],
               "sha256": "f7e05179df39c45434cad433f5783840bb3788ef322976f9138bc6b72b3a107d",
               "strip_prefix": "abseil-cpp-20260817.0",
               "urls": [
@@ -4776,10 +4785,6 @@
             "https://files.pythonhosted.org/packages/1d/e4/eef89b279fb1811b5f120a99ac9284c32ff2ca4fad5e6f5c93035f72ba9a/mjviser-0.0.14.tar.gz": "sha256:ebde2203dab89959a13ae549b4d3e5e5cf9eb69de11a1a2fd759cbe8f8c641f3",
             "https://files.pythonhosted.org/packages/9c/c2/4534d678ad1b3f7dee6fd83110112800287be21ba007d988abb9ddc8e0ac/mjviser-0.0.14-py3-none-any.whl": "sha256:4b09f8e90506fc4a71d76fc628872147157947e9292428213ab78cfe137c9a26"
           },
-          "ml-collections": {
-            "https://files.pythonhosted.org/packages/ab/8a/18d4ff2c7bd83f30d6924bd4ad97abf418488c3f908dea228d6f0961ad68/ml_collections-1.1.0-py3-none-any.whl": "sha256:23b6fa4772aac1ae745a96044b925a5746145a70734f087eaca6626e92c05cbc",
-            "https://files.pythonhosted.org/packages/b8/f8/1a9ae6696dbb6bc9c44ddf5c5e84710d77fe9a35a57e8a06722e1836a4a6/ml_collections-1.1.0.tar.gz": "sha256:0ac1ac6511b9f1566863e0bb0afad0c64e906ea278ad3f4d2144a55322671f6f"
-          },
           "ml-dtypes": {
             "https://files.pythonhosted.org/packages/04/f9/067b84365c7e83bda15bba2b06c6ca250ce27b20630b1128c435fb7a09aa/ml_dtypes-0.5.4-cp314-cp314-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl": "sha256:805cef3a38f4eafae3a5bf9ebdcdb741d0bcfd9e1bd90eb54abd24f928cd2465",
             "https://files.pythonhosted.org/packages/07/23/8870bb62d6e499d6bcbc1242b9f11689bae00a3d39d3684a9aefad8b6ee6/ml_dtypes-0.6.0-cp311-cp311-win_amd64.whl": "sha256:3035518e3e19add1a4cac9236ab22888b208a4074912514313ccb2d6d242cde8",
@@ -5423,25 +5428,6 @@
           "onnxscript": {
             "https://files.pythonhosted.org/packages/9d/b2/bd42c04bd731769667df20de57f80b9753dbffb72bb24fddf4bb87a65433/onnxscript-0.5.4-py3-none-any.whl": "sha256:640d2aa55364b9b0d66c280cc4b22cd2c918fde9a1a72c2460d2fbe24b9181dc",
             "https://files.pythonhosted.org/packages/b2/88/c3fad7bcb0f57c6f7795e28c479545cd47ca9109b174765f7cca0121148e/onnxscript-0.5.4.tar.gz": "sha256:311e08ce513484a1fadfc19f3ad28f83ed41a8ce73eca4d038cd3623f6f52104"
-          },
-          "open-spiel": {
-            "https://files.pythonhosted.org/packages/07/80/718da6c15af37f04794612c03d934aaf6177b924fdab7798f5c239f039e2/open_spiel-2.0.2-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl": "sha256:21f2d582e423ee2f5c8eb2119f84f8a236c04e243dce5a31be56e2a36634c92a",
-            "https://files.pythonhosted.org/packages/08/bf/f803566a00124a3d82eb056cd83442d2f8ef4ff61163f56d548481da87be/open_spiel-2.0.2-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl": "sha256:661cc7615d3a09294fbc37cb9d15b123d03b970dbfc0b110ccbbc91c2835d4d2",
-            "https://files.pythonhosted.org/packages/0a/6b/d1d254b77fda4f164af35639867c1caf51dcf002f114c72515d179ab8a57/open_spiel-2.0.2-cp312-cp312-macosx_11_0_arm64.whl": "sha256:648e0a998ee99ae74f2b6f176cb492e9966da0e9df6655f06c8ec003b39996af",
-            "https://files.pythonhosted.org/packages/1b/e7/9ca0ef8ccfd9344976e869275a243c31d9f08daeba2758c4c8019c304286/open_spiel-2.0.2-cp311-cp311-macosx_11_0_arm64.whl": "sha256:765689e3b838b202349cb8db044b31fe05c0e7a23f0004fab3c3e399d8c276f4",
-            "https://files.pythonhosted.org/packages/43/11/2235fb7b26ac3d0dfe14437af97531c134a3b3e7e2947b88862fc181ba9d/open_spiel-2.0.2-cp314-cp314-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl": "sha256:b66f2ecfec2eda81c17659b544ec2a6a729a34d54474edd09af386bad37e019b",
-            "https://files.pythonhosted.org/packages/58/48/bc792b2fbe2ca5603a442938a80ec127cfe42b00527276f06caba937b2a4/open_spiel-2.0.2-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl": "sha256:73532021e2990595157e58bc7b744b1997ba705ecf21bf1d5474b51d10196318",
-            "https://files.pythonhosted.org/packages/63/ca/c10349d4fc3644c35c43f43a68a0ef538510bbab4a3eaf1055abaa8f9fa2/open_spiel-2.0.2-cp314-cp314-win_amd64.whl": "sha256:38ee96134315e2bd93bcf3bec7ea7f16079d4a5635523b9500e9fb853eff8eaa",
-            "https://files.pythonhosted.org/packages/74/93/9cb7a613a71fed7f50ab13c625e29ba297e9d48500477ec8e5c0e50536a7/open_spiel-2.0.2-cp312-cp312-win_amd64.whl": "sha256:4f8829868ba06563d53ce6bdc8fe6ff629fffa0a036cf7685a563c3a7e8f28ba",
-            "https://files.pythonhosted.org/packages/98/75/675e4a71b92474689f3c3e54d17d61fb61040477f838112cf115324d2008/open_spiel-2.0.2-cp313-cp313-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl": "sha256:edce4e7090c0a4162ee23eb922f4160dfab71286ac2f9a4608d80bab02804d61",
-            "https://files.pythonhosted.org/packages/a4/f4/c5b892d14e106203cadfe9927ac3c2d4d72a1394f1e45f1ac1c856346e38/open_spiel-2.0.2-cp314-cp314-macosx_11_0_arm64.whl": "sha256:8c3fc8a28e0e2421f34f00cda54c9f00edfa4627c5107c88c9b750b95525902f",
-            "https://files.pythonhosted.org/packages/bb/3b/9d56d511eff27e26714aa232c945bb00335f792bc1959637ee0d2639a018/open_spiel-2.0.2.tar.gz": "sha256:6f520dfe499b9e5e1e3a31cf77bf071abb02b98104789e7698021922a064e856",
-            "https://files.pythonhosted.org/packages/bb/94/b41975a99f02bb3d0c1d358d9253bd07e42d5bed226eb2c3d34bef582a5f/open_spiel-2.0.2-cp311-cp311-win_amd64.whl": "sha256:d9ad97d7590f1e4504cf23b8fefbcc4cd00065cd2bb627550b2fdfa72fbd1783",
-            "https://files.pythonhosted.org/packages/bf/53/89c6f4f6db6c41680794760528e3dac0b5e73cc1e3d03915eb8e803365c2/open_spiel-2.0.2-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl": "sha256:5495b58e0bb82d196b2f457b0620ad2d9e6fa9620cb881d44d31640bd9677a57",
-            "https://files.pythonhosted.org/packages/c0/fa/aa757314d76ac3c4fbf8fcddc07807046a98de6dbbb197150844fec1ba79/open_spiel-2.0.2-cp311-cp311-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl": "sha256:69ff1b3fe3d16bb45c24aa2c017a1a5e734b7f65c6611d4e3eac9b250f69cfa0",
-            "https://files.pythonhosted.org/packages/d0/cb/5404d9773cc08394e01f0fb33c0842aa6f30c986490d38446ae277411bb4/open_spiel-2.0.2-cp313-cp313-win_amd64.whl": "sha256:bfa52822f309379bbdc8820bafa5bceee7a3e882efecba58ff65e3b8a807672b",
-            "https://files.pythonhosted.org/packages/e3/d2/949be4b9551916c06d9936eec3f1ac6d220f1b760cff535277934b8f8e45/open_spiel-2.0.2-cp313-cp313-macosx_11_0_arm64.whl": "sha256:57bd99505d28c1582c8acca5560222f157fdbed1fdf36b4a02423a4974bf035a",
-            "https://files.pythonhosted.org/packages/eb/94/00f0305a51aad7a29a0cf438f30d902fc7f2a3139c662cf912c502531b58/open_spiel-2.0.2-cp312-cp312-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl": "sha256:608681f6bd72ba38d312aec2c52dd108f10ecc0e18bd09e4dec7528eb1e89e91"
           },
           "opencv-python-headless": {
             "https://files.pythonhosted.org/packages/1d/99/76b7c80252aa83c1af16393454aafd125a0287101afe8deb0a6821af0e30/opencv_python_headless-5.0.0.93.tar.gz": "sha256:b82f9831daab90b725c7c1ee1b36cb5732c367096ac76d119e64e14eb70d5f3c",

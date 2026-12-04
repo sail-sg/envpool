@@ -39,5 +39,4 @@ pettingzoo==1.27.0
 chess==1.11.2
 rlcard==1.2.0
 shimmy==2.0.1
-open-spiel==2.0.2
 pymunk==7.4.0

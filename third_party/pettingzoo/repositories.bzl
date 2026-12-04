@@ -35,9 +35,13 @@ def pettingzoo_repositories():
     http_archive(
         name = "hanabi",
         sha256 = "6f520dfe499b9e5e1e3a31cf77bf071abb02b98104789e7698021922a064e856",
-        strip_prefix = "open_spiel-2.0.2/open_spiel/games/hanabi/hanabi-learning-environment/hanabi_learning_environment",
+        strip_prefix = "open_spiel-2.0.2",
         urls = ["https://files.pythonhosted.org/packages/bb/3b/9d56d511eff27e26714aa232c945bb00335f792bc1959637ee0d2639a018/open_spiel-2.0.2.tar.gz"],
         build_file = "//third_party/pettingzoo:hanabi.BUILD",
+        # Use the existing Abseil and pybind11 targets for OpenSpiel's headers.
+        patch_cmds = [
+            "sed -i.bak -e 's|open_spiel/abseil-cpp/absl/|absl/|g' -e 's|pybind11/include/pybind11/|pybind11/|g' open_spiel/*.cc open_spiel/*.h open_spiel/utils/*.h open_spiel/python/pybind11/pybind11.h",
+        ],
     )
     http_archive(
         name = "munk2d",

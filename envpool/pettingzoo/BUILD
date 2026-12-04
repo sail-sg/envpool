@@ -152,43 +152,35 @@ py_library(
     ],
 )
 
-py_library(
-    name = "oracle",
-    testonly = True,
-    srcs = ["oracle.py"],
-    deps = [
-        ":registration",
-        "//envpool/box2d:oracle",
-        requirement("box2d"),
-        "@multi_agent_ale//:oracle",
-        requirement("chess"),
-        requirement("open-spiel"),
-        requirement("rlcard"),
-        requirement("shimmy"),
-        requirement("numpy"),
-        requirement("pettingzoo"),
-        requirement("pygame-ce"),
-        requirement("pymunk"),
-    ],
-)
-
 [py_test(
     name = test,
     size = "large",
-    srcs = [test + ".py"],
+    srcs = [
+        test + ".py",
+        "oracle.py",
+    ],
     env = {"SDL_VIDEODRIVER": "dummy"},
     imports = ["../.."],
     deps = [
-        ":oracle",
-        ":pettingzoo",
-        "//envpool/python:seed_test_utils",
+        ":registration",
         requirement("absl-py"),
         requirement("numpy"),
+        requirement("pettingzoo"),
+        requirement("pygame-ce"),
+    ] + deps,
+) for test, deps in {
+    "atari_test": ["@multi_agent_ale//:oracle"],
+    "butterfly_test": [requirement("pymunk")],
+    "classic_test": [
+        "@hanabi//:oracle",
+        requirement("chess"),
+        requirement("rlcard"),
+        requirement("shimmy"),
     ],
-) for test in [
-    "atari_test",
-    "butterfly_test",
-    "classic_test",
-    "pettingzoo_test",
-    "sisl_test",
-]]
+    "pettingzoo_test": ["//envpool/python:seed_test_utils"],
+    "sisl_test": [
+        "//envpool/box2d:oracle",
+        requirement("box2d"),
+        requirement("scipy"),
+    ],
+}.items()]

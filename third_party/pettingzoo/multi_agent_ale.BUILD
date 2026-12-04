@@ -78,6 +78,7 @@ cc_binary(
     name = "multi_agent_ale_py/ale_c",
     testonly = True,
     srcs = glob(["multi_agent_ale_py/ale_c_wrapper.*"]),
+    features = ["windows_export_all_symbols"],
     linkshared = True,
     deps = [":multi_agent_ale"],
 )
