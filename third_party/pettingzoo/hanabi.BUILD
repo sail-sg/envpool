@@ -8,12 +8,14 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+load("@envpool//third_party:common.bzl", "force_include")
 load("@rules_cc//cc:defs.bzl", "cc_library")
 
 cc_library(
     name = "hanabi",
     srcs = glob(["hanabi_lib/*.cc"]),
     hdrs = glob(["hanabi_lib/*.h"]),
+    copts = force_include("numeric"),
     includes = ["."],
     visibility = ["//visibility:public"],
 )

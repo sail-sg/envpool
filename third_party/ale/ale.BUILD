@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-load("@envpool//third_party:common.bzl", "template_rule")
+load("@envpool//third_party:common.bzl", "force_include", "template_rule")
 load("@rules_cc//cc:defs.bzl", "cc_library")
 
 package(default_visibility = ["//visibility:public"])
@@ -59,15 +59,7 @@ cc_library(
         "src/ale/ale_interface.hpp",
         ":ale_version",
     ],
-    copts = select({
-        "@envpool//:windows": [
-            "/FIcstdint",
-        ],
-        "//conditions:default": [
-            "-include",
-            "cstdint",
-        ],
-    }),
+    copts = force_include("cstdint"),
     defines = select({
         "@envpool//:windows": [
             "WIN32",

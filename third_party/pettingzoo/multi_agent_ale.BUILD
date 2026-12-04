@@ -8,7 +8,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-load("@envpool//third_party:common.bzl", "template_rule")
+load("@envpool//third_party:common.bzl", "force_include", "template_rule")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 load("@rules_python//python:defs.bzl", "py_library")
 
@@ -51,13 +51,7 @@ cc_library(
         "src/**/*.def",
         "src/**/*.ins",
     ]) + [":ale_version"],
-    copts = select({
-        "@envpool//:windows": ["/FIcstdint"],
-        "//conditions:default": [
-            "-include",
-            "cstdint",
-        ],
-    }),
+    copts = force_include("cstdint"),
     defines = select({
         "@envpool//:windows": [
             "WIN32",
