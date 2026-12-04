@@ -12,9 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#include "envpool/craftax/craftax.h"
+#include "envpool/crafter/craftax.h"
 
+#include "envpool/core/async_envpool.h"
 #include "envpool/core/py_envpool.h"
+#include "envpool/crafter/crafter.h"
 
 using CraftaxSymbolicEnvSpec =
     PyEnvSpec<craftax::CraftaxEnv<false, false>::Spec>;
@@ -32,7 +34,11 @@ using CraftaxClassicPixelsEnvSpec =
 using CraftaxClassicPixelsEnvPool =
     PyEnvPool<AsyncEnvPool<craftax::CraftaxEnv<true, true>>>;
 
+using CrafterEnvSpec = PyEnvSpec<craftax::CrafterSpec>;
+using CrafterEnvPool = PyEnvPool<AsyncEnvPool<craftax::CrafterEnv>>;
+
 PYBIND11_MODULE(craftax_envpool, m) {
+  REGISTER(m, CrafterEnvSpec, CrafterEnvPool)
   REGISTER(m, CraftaxSymbolicEnvSpec, CraftaxSymbolicEnvPool)
   REGISTER(m, CraftaxPixelsEnvSpec, CraftaxPixelsEnvPool)
   REGISTER(m, CraftaxClassicSymbolicEnvSpec, CraftaxClassicSymbolicEnvPool)

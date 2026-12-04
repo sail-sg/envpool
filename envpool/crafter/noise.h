@@ -15,8 +15,8 @@
 // Adapted from Craftax's MIT-licensed Perlin noise, originally by Pierre
 // Vigier.
 
-#ifndef ENVPOOL_CRAFTAX_NOISE_H_
-#define ENVPOOL_CRAFTAX_NOISE_H_
+#ifndef ENVPOOL_CRAFTER_NOISE_H_
+#define ENVPOOL_CRAFTER_NOISE_H_
 
 #include <algorithm>
 #include <array>
@@ -70,4 +70,4 @@ inline std::vector<float> Noise(envpool::Random& rng, int height, int width,
 
 }  // namespace craftax
 
-#endif  // ENVPOOL_CRAFTAX_NOISE_H_
+#endif  // ENVPOOL_CRAFTER_NOISE_H_

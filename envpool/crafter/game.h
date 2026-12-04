@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#ifndef ENVPOOL_CRAFTAX_GAME_H_
-#define ENVPOOL_CRAFTAX_GAME_H_
+#ifndef ENVPOOL_CRAFTER_GAME_H_
+#define ENVPOOL_CRAFTER_GAME_H_
 
 #include <algorithm>
 #include <array>
@@ -31,6 +31,7 @@ struct Pos {
   int y{0};
   int x{0};
   Pos operator+(Pos b) const { return {y + b.y, x + b.x}; }
+  Pos operator-() const { return {-y, -x}; }
   Pos operator-(Pos b) const { return {y - b.y, x - b.x}; }
   bool operator==(Pos b) const { return y == b.y && x == b.x; }
   bool operator!=(Pos b) const { return !(*this == b); }
@@ -47,7 +48,15 @@ inline int Distance(Pos a, Pos b) {
 
 inline float EuclideanDistance(Pos a, Pos b) {
   const Pos delta = a - b;
-  return std::sqrt(static_cast<float>(delta.y * delta.y + delta.x * delta.x));
+  return std::sqrt(static_cast<float>(delta.y) * delta.y +
+                   static_cast<float>(delta.x) * delta.x);
+}
+
+inline float Daylight(int timestep, int day_length) {
+  const float progress =
+      std::fmod(static_cast<float>(timestep) / day_length, 1.0f) + 0.3f;
+  const float cosine = std::abs(std::cos(3.141592653589793f * progress));
+  return 1.0f - cosine * cosine * cosine;
 }
 
 inline float TorchLight(Pos offset) {
@@ -107,24 +116,42 @@ struct Params {
   }
 };
 
-struct State {
+// Crafter and Craftax Classic share the 17 actions and player state.
+// World updates and the representation of achievements differ.
+enum class Rules : std::uint8_t { kCrafter, kClassic };
+
+struct Player {
+  Pos player_position;
+  int player_direction{2};
+  float player_health{9};
+  int player_food{9}, player_drink{9}, player_energy{9};
+  bool is_sleeping{false};
+  float player_recover{0}, player_hunger{0}, player_thirst{0},
+      player_fatigue{0};
+  Inventory inventory;
+
+  Pos Target() const { return player_position + Direction(player_direction); }
+  void Move(int action, bool allowed);
+  int Craft(int action, bool furnace, Rules rules);
+  int Collect(int* block, envpool::Random& rng);
+  int Place(int action, int* block, Rules rules);
+  int Damage(Rules rules) const;
+  void EatCow();
+  void UpdateLife();
+};
+
+struct State : Player {
   std::vector<int> map, item_map;
   std::vector<std::uint8_t> mob_map;
   std::vector<float> light_map;
   std::vector<Pos> down_ladders, up_ladders;
   std::vector<std::uint8_t> chests_opened;
   std::vector<int> monsters_killed;
-  Pos player_position;
-  int player_level{0}, player_direction{2};
-  float player_health{9};
-  int player_food{9}, player_drink{9}, player_energy{9}, player_mana{9};
-  bool is_sleeping{false}, is_resting{false};
-  float player_recover{0}, player_hunger{0}, player_thirst{0},
-      player_fatigue{0};
+  int player_level{0}, player_mana{9};
+  bool is_resting{false};
   float player_recover_mana{0};
   int player_xp{0}, player_dexterity{1}, player_strength{1},
       player_intelligence{1};
-  Inventory inventory;
   std::vector<Mob> melee_mobs, passive_mobs, ranged_mobs;
   std::vector<Mob> mob_projectiles, player_projectiles;
   std::vector<Pos> mob_projectile_directions, player_projectile_directions;
@@ -217,19 +244,16 @@ class Game {
     return (state.mob_map[Index(p)] != 0u) || p == state.player_position;
   }
   bool Near(int block) const;
-  bool ClassicSolid(Pos p) const;
   bool ClassicValid(Pos p) const;
   float Light(int timestep) const;
   void MoveMob(Mob* mob, Pos proposed, int cooldown);
 
   void ClassicWorld();
-  void ClassicCraft(int action);
   void ClassicDo(int action);
   void ClassicPlace(int action);
-  void ClassicMove(int action);
   void ClassicMobs();
   void ClassicSpawn();
-  void ClassicIntrinsics(int action);
+  void Unlock(int achievement);
   void Plants();
   float ClassicStep(int action);
 
@@ -263,4 +287,4 @@ class Game {
 
 }  // namespace craftax
 
-#endif  // ENVPOOL_CRAFTAX_GAME_H_
+#endif  // ENVPOOL_CRAFTER_GAME_H_

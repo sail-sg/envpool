@@ -33,6 +33,7 @@
 - [x] [MJLab](https://envpool.readthedocs.io/en/latest/env/mjlab.html)
 - [x] [Safety-Gymnasium](https://envpool.readthedocs.io/en/latest/env/safety_gymnasium.html)
 - [x] [MO-Gymnasium](https://envpool.readthedocs.io/en/latest/env/mo_gymnasium.html)
+- [x] [Crafter](https://envpool.readthedocs.io/en/latest/env/crafter.html)
 
 Here are EnvPool's several highlights:
 

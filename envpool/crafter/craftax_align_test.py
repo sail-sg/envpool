@@ -18,8 +18,8 @@ from typing import Any
 import numpy as np
 from absl.testing import absltest, parameterized
 
-import envpool.craftax.registration  # noqa: F401
-from envpool.craftax.oracle import (
+import envpool.crafter.registration  # noqa: F401
+from envpool.crafter.oracle import (
     assert_floats,
     assert_render,
     assert_state,

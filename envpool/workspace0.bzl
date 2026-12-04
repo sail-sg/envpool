@@ -54,6 +54,26 @@ def workspace():
         downloaded_file_path = "pocketfft_hdronly.h",
     )
     craftax_archive()
+
+    # Crafter 1.8.3, plus the C implementation of its 3D terrain noise.
+    maybe(
+        http_archive,
+        name = "crafter_upstream",
+        type = "tar.gz",
+        sha256 = "cd9f7d358ade4e1efa79e16d29f66fa8eba580350eb8036b5da62eadbc718038",
+        strip_prefix = "crafter-e04542a2159f1aad3d4c5ad52e8185717380ee3a",
+        urls = ["https://codeload.github.com/danijar/crafter/tar.gz/e04542a2159f1aad3d4c5ad52e8185717380ee3a"],
+        build_file = "//third_party/crafter:crafter.BUILD",
+    )
+    maybe(
+        http_archive,
+        name = "opensimplex",
+        type = "tar.gz",
+        sha256 = "db9f25f8a0d69ed1c1a48c9bd79ff096a91670983aa98b83b1c9ae745be84050",
+        strip_prefix = "open-simplex-noise-in-c-53cf5bfd4a5289f263568bedd778e2d86eb8a1ef",
+        urls = ["https://codeload.github.com/smcameron/open-simplex-noise-in-c/tar.gz/53cf5bfd4a5289f263568bedd778e2d86eb8a1ef"],
+        build_file = "//third_party/crafter:opensimplex.BUILD",
+    )
     dmc_locomotion_repositories()
     gymnax_repositories()
 

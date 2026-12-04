@@ -286,7 +286,7 @@
   "moduleExtensions": {
     "//envpool:workspace0.bzl%repositories": {
       "general": {
-        "bzlTransitiveDigest": "bXe3xs1GQ2rWLUUwTlBmIz5coY7pgne7i8keX1+LIsI=",
+        "bzlTransitiveDigest": "GspEatOFtLggsILqic1mBOBGZn/uEzWbQ8/PC0sJU7Q=",
         "usagesDigest": "SajRKIR8nOGpEzuKj8QlLVuws2HdnARUg1NP1i0Q7/M=",
         "recordedInputs": [
           "REPO_MAPPING:,bazel_tools bazel_tools"
@@ -336,6 +336,30 @@
               "urls": [
                 "https://codeload.github.com/MichaelTMatthews/Craftax/tar.gz/c3c2e0d038c4e641f9481320c158f457f30c28f3"
               ]
+            }
+          },
+          "crafter_upstream": {
+            "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_archive",
+            "attributes": {
+              "type": "tar.gz",
+              "sha256": "cd9f7d358ade4e1efa79e16d29f66fa8eba580350eb8036b5da62eadbc718038",
+              "strip_prefix": "crafter-e04542a2159f1aad3d4c5ad52e8185717380ee3a",
+              "urls": [
+                "https://codeload.github.com/danijar/crafter/tar.gz/e04542a2159f1aad3d4c5ad52e8185717380ee3a"
+              ],
+              "build_file": "@@//third_party/crafter:crafter.BUILD"
+            }
+          },
+          "opensimplex": {
+            "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_archive",
+            "attributes": {
+              "type": "tar.gz",
+              "sha256": "db9f25f8a0d69ed1c1a48c9bd79ff096a91670983aa98b83b1c9ae745be84050",
+              "strip_prefix": "open-simplex-noise-in-c-53cf5bfd4a5289f263568bedd778e2d86eb8a1ef",
+              "urls": [
+                "https://codeload.github.com/smcameron/open-simplex-noise-in-c/tar.gz/53cf5bfd4a5289f263568bedd778e2d86eb8a1ef"
+              ],
+              "build_file": "@@//third_party/crafter:opensimplex.BUILD"
             }
           },
           "labmaze_source": {

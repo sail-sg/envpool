@@ -61,6 +61,7 @@ nvidia-nvjitlink==13.3.33 ; (platform_machine == 'aarch64' and sys_platform == '
 nvidia-nvshmem-cu13==3.4.5 ; sys_platform == 'linux'
 nvidia-nvtx==13.0.85 ; (platform_machine == 'aarch64' and sys_platform == 'linux') or (platform_machine == 'x86_64' and sys_platform == 'linux')
 opencv-python-headless==5.0.0.93
+opensimplex==0.4.5.1
 opt-einsum==3.4.0
 optree==0.19.1
 packaging==26.3
@@ -75,6 +76,7 @@ pyparsing==3.3.2
 python-dateutil==2.9.0.post0
 pyyaml==6.0.3
 requests==2.34.2
+ruamel-yaml==0.19.1
 scipy==1.18.0
 seaborn==0.13.2
 setuptools==84.0.0

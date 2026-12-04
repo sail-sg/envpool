@@ -123,6 +123,8 @@ GoalCycle
 gridworld
 Ndousse
 Craftax
+Crafter
+OpenSimplex
 renderers
 autoreset
 AutoReset
@@ -136,4 +138,5 @@ gameplay
 CGL
 multisampling
 quaternion
+quaternions
 SHA

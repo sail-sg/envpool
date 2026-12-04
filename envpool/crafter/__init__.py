@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Native Craftax environments, pinned to the v1.6.1 oracle."""
+"""Native Craftax 1.6.1 and Crafter 1.8.3 environments."""
 
 from typing import Any, cast
 
@@ -34,6 +34,12 @@ from .craftax_envpool import (
     _CraftaxPixelsEnvSpec,
     _CraftaxSymbolicEnvPool,
     _CraftaxSymbolicEnvSpec,
+    _CrafterEnvPool,
+    _CrafterEnvSpec,
+)
+
+CrafterEnvSpec, CrafterDMEnvPool, CrafterGymnasiumEnvPool = py_env(
+    _CrafterEnvSpec, _CrafterEnvPool
 )
 
 (

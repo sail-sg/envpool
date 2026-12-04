@@ -20,7 +20,7 @@ from typing import Any
 import numpy as np
 from absl.testing import absltest, parameterized
 
-from envpool.craftax.oracle import (
+from envpool.crafter.oracle import (
     assert_floats,
     assert_render,
     assert_state,
@@ -35,10 +35,10 @@ from envpool.craftax.oracle import (
     state_layout,
     symbolic_observer,
 )
-from envpool.craftax.oracle import (
+from envpool.crafter.oracle import (
     classic_constants as cc,
 )
-from envpool.craftax.oracle import (
+from envpool.crafter.oracle import (
     full_constants as fc,
 )
 

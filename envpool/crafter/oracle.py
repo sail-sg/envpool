@@ -31,7 +31,7 @@ os.environ.setdefault(
     ),
 )
 
-import envpool.craftax.craftax_debug as native
+import envpool.crafter.craftax_debug as native
 import jax
 import numpy as np
 from craftax.craftax import constants as full_constants

@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#ifndef ENVPOOL_CRAFTAX_STATE_IO_H_
-#define ENVPOOL_CRAFTAX_STATE_IO_H_
+#ifndef ENVPOOL_CRAFTER_STATE_IO_H_
+#define ENVPOOL_CRAFTER_STATE_IO_H_
 
 #include <limits>
 #include <stdexcept>
@@ -21,7 +21,7 @@
 #include <type_traits>
 #include <vector>
 
-#include "envpool/craftax/game.h"
+#include "envpool/crafter/game.h"
 #include "third_party/craftax/constants.h"
 
 namespace craftax {
@@ -228,4 +228,4 @@ inline void DecodeState(Game* game, const std::vector<double>& input) {
 
 }  // namespace craftax
 
-#endif  // ENVPOOL_CRAFTAX_STATE_IO_H_
+#endif  // ENVPOOL_CRAFTER_STATE_IO_H_

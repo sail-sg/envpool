@@ -12,14 +12,15 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 //
-// Adapted from Craftax v1.6.1, copyright (c) 2024 Michael Matthews.
-// The upstream MIT notice is distributed in third_party/craftax/LICENSE.
+// Adapted from Crafter 1.8.3 (Danijar Hafner) and Craftax v1.6.1
+// (Michael Matthews). Both MIT notices ship with the extension.
 
 #include <algorithm>
+#include <iterator>
 #include <numeric>
 #include <vector>
 
-#include "envpool/craftax/game.h"
+#include "envpool/crafter/game.h"
 #include "third_party/craftax/constants.h"
 
 namespace craftax {
@@ -27,24 +28,23 @@ namespace b = classic::block;
 namespace a = classic::action;
 namespace c = classic::achievement;
 
-bool Game::ClassicSolid(Pos p) const {
-  const int block = Block(p);
-  return block == b::WATER || block == b::STONE || block == b::TREE ||
-         block == b::COAL || block == b::IRON || block == b::DIAMOND ||
-         block == b::CRAFTING_TABLE || block == b::FURNACE ||
-         block == b::PLANT || block == b::RIPE_PLANT;
+static bool Solid(int block) {
+  const auto& blocks = classic::SOLID_BLOCKS;
+  return std::find(std::begin(blocks), std::end(blocks), block) !=
+         std::end(blocks);
 }
 
 bool Game::ClassicValid(Pos p) const {
-  return InBounds(p) && !ClassicSolid(p) && !InMob(p) && Block(p) != b::LAVA;
+  if (!InBounds(p) || InMob(p)) {
+    return false;
+  }
+  const int block = Block(p);
+  return !Solid(block) && block != b::LAVA;
 }
 
-void Game::ClassicCraft(int action) {
-  if (!Near(b::CRAFTING_TABLE)) {
-    return;
-  }
-  auto& inv = state.inventory;
-  const bool furnace = Near(b::FURNACE);
+// Player actions return an achievement index or COUNT for no event.
+int Player::Craft(int action, bool furnace, Rules rules) {
+  auto& inv = inventory;
   const std::array<int, 6> actions{a::MAKE_WOOD_PICKAXE, a::MAKE_STONE_PICKAXE,
                                    a::MAKE_IRON_PICKAXE, a::MAKE_WOOD_SWORD,
                                    a::MAKE_STONE_SWORD,  a::MAKE_IRON_SWORD};
@@ -56,27 +56,47 @@ void Game::ClassicCraft(int action) {
                                   &inv.stone_sword,  &inv.iron_sword};
   for (int i = 0; i < 6; ++i) {
     const int tier = i % 3;
-    if (action != actions[i] || inv.wood < 1 || (tier > 0 && inv.stone < 1) ||
+    const bool stone = tier == 1 || (tier == 2 && rules == Rules::kClassic);
+    if (action != actions[i] || inv.wood < 1 || (stone && inv.stone < 1) ||
         (tier == 2 && (!furnace || inv.coal < 1 || inv.iron < 1))) {
       continue;
     }
     --inv.wood;
-    inv.stone -= static_cast<int>(tier > 0);
+    inv.stone -= static_cast<int>(stone);
     inv.coal -= static_cast<int>(tier == 2);
     inv.iron -= static_cast<int>(tier == 2);
     ++*tools[i];
-    state.achievements[achievements[i]] = 1u;
+    return achievements[i];
   }
+  return c::COUNT;
+}
+
+void Game::Unlock(int achievement) {
+  if (achievement != c::COUNT) {
+    state.achievements[achievement] = 1u;
+  }
+}
+
+int Player::Damage(Rules rules) const {
+  const auto strength = [rules](int amount) {
+    return rules == Rules::kClassic ? amount : static_cast<int>(amount > 0);
+  };
+  return std::max({1, 2 * strength(inventory.wood_sword),
+                   3 * strength(inventory.stone_sword),
+                   5 * strength(inventory.iron_sword)});
+}
+
+void Player::EatCow() {
+  player_food = std::min(9, player_food + 6);
+  player_hunger = 0;
 }
 
 void Game::ClassicDo(int action) {
   if (action != a::DO) {
     return;
   }
-  const Pos pos = state.player_position + Direction(state.player_direction);
-  auto& inv = state.inventory;
-  const float damage = static_cast<float>(std::max(
-      {1, 2 * inv.wood_sword, 3 * inv.stone_sword, 5 * inv.iron_sword}));
+  const Pos pos = state.Target();
+  const auto damage = static_cast<float>(state.Damage(Rules::kClassic));
   bool attacked = false;
   bool killed = false;
   const std::array<std::vector<Mob>*, 3> groups{
@@ -106,41 +126,15 @@ void Game::ClassicDo(int action) {
     killed |= kill;
     state.achievements[achievements[group]] |= static_cast<int>(kill);
     if (group == 1 && kill) {
-      state.player_food = std::min(9, state.player_food + 6);
-      state.player_hunger = 0;
+      state.EatCow();
     }
   }
   SetMob(pos, (state.mob_map[Index(pos)] != 0u) && !killed);
   if (!InBounds(pos) || attacked) {
     return;
   }
-  const int block = Block(pos);
-  const std::array<int, 5> blocks{b::TREE, b::STONE, b::COAL, b::IRON,
-                                  b::DIAMOND};
-  const std::array<bool, 5> allowed{
-      true, inv.wood_pickaxe != 0, inv.wood_pickaxe != 0,
-      inv.stone_pickaxe != 0, inv.iron_pickaxe != 0};
-  const std::array<int*, 5> resources{&inv.wood, &inv.stone, &inv.coal,
-                                      &inv.iron, &inv.diamond};
-  const std::array<int, 5> mining_achievements{
-      c::COLLECT_WOOD, c::COLLECT_STONE, c::COLLECT_COAL, c::COLLECT_IRON,
-      c::COLLECT_DIAMOND};
-  for (int i = 0; i < 5; ++i) {
-    if (block == blocks[i] && allowed[i]) {
-      SetBlock(pos, i == 0 ? b::GRASS : b::PATH);
-      ++*resources[i];
-      state.achievements[mining_achievements[i]] = 1u;
-    }
-  }
-  if (block == b::GRASS && rng_.Uniform() < 0.1f) {
-    ++inv.sapling;
-    state.achievements[c::COLLECT_SAPLING] = 1u;
-  }
-  if (block == b::WATER) {
-    state.player_drink = std::min(9, state.player_drink + 1);
-    state.player_thirst = 0;
-    state.achievements[c::COLLECT_DRINK] = 1u;
-  }
+  int& block = state.map[Index(pos)];
+  Unlock(state.Collect(&block, rng_));
   if (block == b::RIPE_PLANT) {
     SetBlock(pos, b::PLANT);
     state.player_food = std::min(9, state.player_food + 4);
@@ -157,31 +151,75 @@ void Game::ClassicDo(int action) {
   }
 }
 
+int Player::Collect(int* block, envpool::Random& rng) {
+  auto& inv = inventory;
+  const std::array<int, 5> blocks{b::TREE, b::STONE, b::COAL, b::IRON,
+                                  b::DIAMOND};
+  const std::array<bool, 5> allowed{
+      true, inv.wood_pickaxe != 0, inv.wood_pickaxe != 0,
+      inv.stone_pickaxe != 0, inv.iron_pickaxe != 0};
+  const std::array<int*, 5> resources{&inv.wood, &inv.stone, &inv.coal,
+                                      &inv.iron, &inv.diamond};
+  const std::array<int, 5> mining_achievements{
+      c::COLLECT_WOOD, c::COLLECT_STONE, c::COLLECT_COAL, c::COLLECT_IRON,
+      c::COLLECT_DIAMOND};
+  for (int i = 0; i < 5; ++i) {
+    if (*block == blocks[i] && allowed[i]) {
+      *block = i == 0 ? b::GRASS : b::PATH;
+      ++*resources[i];
+      return mining_achievements[i];
+    }
+  }
+  if (*block == b::GRASS && rng.Uniform() < 0.1) {
+    ++inv.sapling;
+    return c::COLLECT_SAPLING;
+  }
+  if (*block == b::WATER) {
+    player_drink = std::min(9, player_drink + 1);
+    player_thirst = 0;
+    return c::COLLECT_DRINK;
+  }
+  return c::COUNT;
+}
+
+int Player::Place(int action, int* block, Rules rules) {
+  auto& inv = inventory;
+  const bool ground =
+      !Solid(*block) && (*block != b::LAVA || rules == Rules::kClassic);
+  const int cost = rules == Rules::kClassic ? 1 : 4;
+  if (action == a::PLACE_TABLE && ground && inv.wood >= 2) {
+    *block = b::CRAFTING_TABLE;
+    inv.wood -= 2;
+    return c::PLACE_TABLE;
+  }
+  if (action == a::PLACE_FURNACE && ground && inv.stone >= cost) {
+    *block = b::FURNACE;
+    inv.stone -= cost;
+    return c::PLACE_FURNACE;
+  }
+  if (action == a::PLACE_STONE && (*block == b::WATER || !Solid(*block)) &&
+      inv.stone > 0) {
+    *block = b::STONE;
+    --inv.stone;
+    return c::PLACE_STONE;
+  }
+  if (action == a::PLACE_PLANT && *block == b::GRASS && inv.sapling > 0) {
+    --inv.sapling;
+    return c::PLACE_PLANT;
+  }
+  return c::COUNT;
+}
+
 void Game::ClassicPlace(int action) {
-  const Pos pos = state.player_position + Direction(state.player_direction);
+  const Pos pos = state.Target();
   if (!InBounds(pos) || InMob(pos)) {
     return;
   }
-  auto& inv = state.inventory;
-  if (action == a::PLACE_TABLE && !ClassicSolid(pos) && inv.wood >= 2) {
-    SetBlock(pos, b::CRAFTING_TABLE);
-    inv.wood -= 2;
-    state.achievements[c::PLACE_TABLE] = 1u;
-  } else if (action == a::PLACE_FURNACE && !ClassicSolid(pos) &&
-             inv.stone > 0) {
-    SetBlock(pos, b::FURNACE);
-    --inv.stone;
-    state.achievements[c::PLACE_FURNACE] = 1u;
-  } else if (action == a::PLACE_STONE &&
-             (Block(pos) == b::WATER || !ClassicSolid(pos)) && inv.stone > 0) {
-    SetBlock(pos, b::STONE);
-    --inv.stone;
-    state.achievements[c::PLACE_STONE] = 1u;
-  } else if (action == a::PLACE_PLANT && Block(pos) == b::GRASS &&
-             inv.sapling > 0) {
+  const int event =
+      state.Place(action, &state.map[Index(pos)], Rules::kClassic);
+  Unlock(event);
+  if (event == c::PLACE_PLANT) {
     SetBlock(pos, b::PLANT);
-    --inv.sapling;
-    state.achievements[c::PLACE_PLANT] = 1u;
     for (int i = 0; i < params.max_growing_plants; ++i) {
       if (state.growing_plants_mask[i] == 0u) {
         state.growing_plants_positions[i] = pos;
@@ -193,14 +231,13 @@ void Game::ClassicPlace(int action) {
   }
 }
 
-void Game::ClassicMove(int action) {
+void Player::Move(int action, bool allowed) {
   const Pos delta = Direction(action);
-  const Pos proposed = state.player_position + delta;
-  if (ClassicValid(proposed) || Block(proposed) == b::LAVA) {
-    state.player_position = proposed;
+  if (allowed) {
+    player_position = player_position + delta;
   }
   if (delta != Pos{}) {
-    state.player_direction = action;
+    player_direction = action;
   }
 }
 
@@ -270,8 +307,7 @@ void Game::ClassicMobs() {
     const bool hit = proposed == state.player_position && mob.mask;
     const bool destroy =
         (block == b::FURNACE || block == b::CRAFTING_TABLE) && mob.mask;
-    mob.mask = InBounds(proposed) &&
-               (!ClassicSolid(proposed) || block == b::WATER) &&
+    mob.mask = InBounds(proposed) && (!Solid(block) || block == b::WATER) &&
                !InMob(proposed) && mob.mask;
     mob.position = proposed;
     if (hit) {
@@ -321,45 +357,47 @@ void Game::ClassicSpawn() {
         params.skeleton_health);
 }
 
-void Game::ClassicIntrinsics(int action) {
-  auto& s = state;
-  s.is_sleeping |= action == a::SLEEP && s.player_energy < 9;
-  const bool wake = s.player_energy >= 9 && s.is_sleeping;
-  s.is_sleeping &= !wake;
-  s.achievements[c::WAKE_UP] |= static_cast<int>(wake);
-  const float add = s.is_sleeping ? 0.5f : 1.0f;
-  s.player_hunger += add;
-  if (s.player_hunger > 25) {
-    s.player_food = std::max(0, s.player_food - 1);
-    s.player_hunger = 0;
+void Player::UpdateLife() {
+  const float add = is_sleeping ? 0.5f : 1.0f;
+  player_hunger += add;
+  if (player_hunger > 25) {
+    player_food = std::max(0, player_food - 1);
+    player_hunger = 0;
   }
-  s.player_thirst += add;
-  if (s.player_thirst > 20) {
-    s.player_drink = std::max(0, s.player_drink - 1);
-    s.player_thirst = 0;
+  player_thirst += add;
+  if (player_thirst > 20) {
+    player_drink = std::max(0, player_drink - 1);
+    player_thirst = 0;
   }
-  s.player_fatigue = s.is_sleeping ? std::min(s.player_fatigue - 1, 0.0f)
-                                   : s.player_fatigue + 1;
-  if (s.player_fatigue > 30) {
-    s.player_energy = std::max(0, s.player_energy - 1);
-    s.player_fatigue = 0;
+  player_fatigue =
+      is_sleeping ? std::min(player_fatigue - 1, 0.0f) : player_fatigue + 1;
+  if (player_fatigue > 30) {
+    player_energy = std::max(0, player_energy - 1);
+    player_fatigue = 0;
   }
-  if (s.player_fatigue < -10) {
-    s.player_energy = std::min(9, s.player_energy + 1);
-    s.player_fatigue = 0;
+  if (player_fatigue < -10) {
+    player_energy = std::min(9, player_energy + 1);
+    player_fatigue = 0;
   }
-  const bool necessities = s.player_food > 0 && s.player_drink > 0 &&
-                           (s.player_energy > 0 || s.is_sleeping);
-  const float recovering = s.is_sleeping ? 2.0f : 1.0f;
-  const float starving = s.is_sleeping ? -0.5f : -1.0f;
-  s.player_recover += necessities ? recovering : starving;
-  if (s.player_recover > 25) {
-    s.player_health = std::min(9.0f, s.player_health + 1);
-    s.player_recover = 0;
+  const bool necessities =
+      player_food > 0 && player_drink > 0 && (player_energy > 0 || is_sleeping);
+  const float recovering = is_sleeping ? 2.0f : 1.0f;
+  const float starving = is_sleeping ? -0.5f : -1.0f;
+  player_recover += necessities ? recovering : starving;
+  if (player_recover > 25) {
+    player_health = std::min(9.0f, player_health + 1);
+    player_recover = 0;
   }
-  if (s.player_recover < -15) {
-    --s.player_health;
-    s.player_recover = 0;
+  if (player_recover < -15) {
+    --player_health;
+    player_recover = 0;
+  }
+  auto& inv = inventory;
+  for (int* item :
+       {&inv.wood, &inv.stone, &inv.coal, &inv.iron, &inv.diamond, &inv.sapling,
+        &inv.wood_pickaxe, &inv.stone_pickaxe, &inv.iron_pickaxe,
+        &inv.wood_sword, &inv.stone_sword, &inv.iron_sword}) {
+    *item = std::min(9, *item);
   }
 }
 
@@ -379,21 +417,22 @@ float Game::ClassicStep(int action) {
   if (state.is_sleeping) {
     action = a::NOOP;
   }
-  ClassicCraft(action);
+  if (action >= a::MAKE_WOOD_PICKAXE && Near(b::CRAFTING_TABLE)) {
+    Unlock(state.Craft(action, Near(b::FURNACE), Rules::kClassic));
+  }
   ClassicDo(action);
   ClassicPlace(action);
-  ClassicMove(action);
+  const Pos proposed = state.player_position + Direction(action);
+  state.Move(action, ClassicValid(proposed) || Block(proposed) == b::LAVA);
   ClassicMobs();
   ClassicSpawn();
   Plants();
-  ClassicIntrinsics(action);
-  auto& inv = state.inventory;
-  for (int* item :
-       {&inv.wood, &inv.stone, &inv.coal, &inv.iron, &inv.diamond, &inv.sapling,
-        &inv.wood_pickaxe, &inv.stone_pickaxe, &inv.iron_pickaxe,
-        &inv.wood_sword, &inv.stone_sword, &inv.iron_sword}) {
-    *item = std::min(9, *item);
+  state.is_sleeping |= action == a::SLEEP && state.player_energy < 9;
+  if (state.is_sleeping && state.player_energy >= 9) {
+    state.is_sleeping = false;
+    Unlock(c::WAKE_UP);
   }
+  state.UpdateLife();
   if (Block(state.player_position) == b::LAVA) {
     state.player_health = 0;
   }

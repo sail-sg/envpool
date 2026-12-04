@@ -113,6 +113,7 @@ stable version through `envpool.readthedocs.io/en/stable/
    env/mjlab
    env/safety_gymnasium
    env/mo_gymnasium
+   env/crafter
 
 
 Indices and tables

@@ -18,8 +18,7 @@ from typing import Any
 import numpy as np
 from absl.testing import absltest, parameterized
 
-import envpool.craftax.registration  # noqa: F401
-from envpool.craftax._registry import CRAFTAX_IDS
+from envpool.crafter.registration import CRAFTAX_IDS, CRAFTER_TASKS
 from envpool.python.seed_test_utils import check_seeded_resets
 from envpool.registration import list_all_envs, make_dm, make_gymnasium
 
@@ -40,34 +39,39 @@ def assert_tree_equal(left: Any, right: Any) -> None:
 class CraftaxTest(parameterized.TestCase):
     """Exercise the public pool with multiple environments and worker counts."""
 
-    @parameterized.parameters(*CRAFTAX_IDS)
+    @parameterized.parameters(*CRAFTAX_IDS, *CRAFTER_TASKS)
     def test_replay_and_batched_render(self, task_id: str) -> None:
         """Replay actions across thread counts and check selected render order."""
-        check_seeded_resets(self, task_id)
-        classic = "-Classic-" in task_id
-        pixels = "-Pixels-" in task_id
-        kwargs = dict(
+        kwargs: dict[str, Any] = dict(
             num_envs=3,
             seed=123,
             max_episode_steps=97,
             render_mode="rgb_array",
-            debug_state=True,
         )
-        left = make_gymnasium(task_id, num_threads=1, **kwargs)
-        alias = "Craftax/" + task_id.removeprefix("Craftax-")
+        if task_id in CRAFTER_TASKS:
+            alias = "Crafter/" + task_id.removeprefix("Crafter")
+            shape = expected_shape = (64, 64, 3)
+            dtype, count = np.uint8, 17
+        else:
+            check_seeded_resets(self, task_id)
+            kwargs["debug_state"] = True
+            alias = "Craftax/" + task_id.removeprefix("Craftax-")
+            classic = "-Classic-" in task_id
+            shape = (63, 63, 3) if classic else (130, 110, 3)
+            if "-Pixels-" not in task_id:
+                shape = (1345 if classic else 8268,)
+            expected_shape = (144, 144, 3) if classic else (208, 176, 3)
+            dtype, count = np.float32, 17 if classic else 43
         self.assertIn(alias, list_all_envs())
+        left = make_gymnasium(task_id, num_threads=1, **kwargs)
         right = make_gymnasium(alias, num_threads=3, **kwargs)
         try:
             a, b = left.reset(), right.reset()
             assert_tree_equal(a, b)
-            shape = (63, 63, 3) if classic else (130, 110, 3)
-            if not pixels:
-                shape = (1345 if classic else 8268,)
             self.assertEqual(a[0].shape, (3, *shape))
-            self.assertEqual(a[0].dtype, np.float32)
-            self.assertEqual(left.action_space.n, 17 if classic else 43)
+            self.assertEqual(a[0].dtype, dtype)
+            self.assertEqual(left.action_space.n, count)
             self.assertTrue(left.observation_space.contains(a[0][0]))
-            expected_shape = (144, 144, 3) if classic else (208, 176, 3)
             terminated = 0
             rng = np.random.default_rng(23)
             for t in range(400):
@@ -92,12 +96,15 @@ class CraftaxTest(parameterized.TestCase):
             left.close()
             right.close()
 
-    @parameterized.parameters(*CRAFTAX_IDS)
+    @parameterized.parameters(*CRAFTAX_IDS, *CRAFTER_TASKS)
     def test_time_limit_and_reset_timing(self, task_id: str) -> None:
         """Check terminal discounts and same-step versus next-step resets."""
         auto = "-AutoReset-" in task_id
-        env = make_gymnasium(task_id, num_envs=1, seed=5, max_episode_steps=32)
-        dm = make_dm(task_id, num_envs=1, seed=5, max_episode_steps=32)
+        kwargs: dict[str, Any] = dict(num_envs=1, seed=5, max_episode_steps=32)
+        if task_id in CRAFTER_TASKS:
+            kwargs["area"] = (3, 3)  # Keep mobs away until the time limit.
+        env = make_gymnasium(task_id, **kwargs)
+        dm = make_dm(task_id, **kwargs)
         try:
             obs, _ = env.reset()
             first = dm.reset()
@@ -122,7 +129,7 @@ class CraftaxTest(parameterized.TestCase):
             dm.close()
 
     @parameterized.parameters(
-        "Craftax-Classic-Symbolic-v1", "Craftax-Symbolic-v1"
+        "Craftax-Classic-Symbolic-v1", "Craftax-Symbolic-v1", "CrafterReward-v1"
     )
     def test_resized_render(self, task_id: str) -> None:
         """Resize actual multi-step frames with the documented nearest sampling."""

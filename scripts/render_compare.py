@@ -77,6 +77,7 @@ class RenderFamily:
     left_title: str = "EnvPool"
     right_title: str | None = "Official"
     default_flip_vertical: bool = False
+    default_max_ignored_abs_diff: int = 0
     compare_frames: bool = True
 
 
@@ -86,10 +87,68 @@ _HEADER_HEIGHT = 28
 _MARGIN = 16
 
 
+def _make_crafter_family() -> RenderFamily:
+    """Render Crafter from a shared initial world and the same player actions."""
+    import crafter
+
+    import envpool.crafter.registration  # noqa: F401
+    from envpool.crafter.crafter_oracle import (
+        can_explore,
+        reset_exploration,
+        reset_oracle,
+        sync_creatures,
+    )
+    from envpool.registration import make_gymnasium
+
+    def render_pair(
+        key: str, cfg: RenderCompareConfig
+    ) -> tuple[np.ndarray, np.ndarray]:
+        size = (cfg.source_width, cfg.source_height)
+        env = make_gymnasium(
+            "CrafterReward-v1",
+            num_envs=1,
+            size=size,
+            seed=cfg.seed,
+            render_mode="rgb_array",
+        )
+        try:
+            ref = crafter.Env(seed=cfg.seed, size=size)
+            _, info = reset_exploration(env)
+            reset_oracle(ref, info)
+            for action in np.random.default_rng(40).integers(
+                1, 5, size=int(key)
+            ):
+                # Both worlds start the turn with the same creature positions.
+                # Stop before rebuilding one could erase an attack cooldown.
+                if not can_explore(info):
+                    break
+                _, _, term, trunc, info = env.step(np.array([action], np.int32))
+                _, _, done, _ = ref.step(int(action))
+                if done != (term[0] or trunc[0]):
+                    raise RuntimeError("Crafter episode boundaries differ")
+                sync_creatures(ref, info["semantic"][0])
+                if done:
+                    break
+            frame = ref.render()
+            return np.asarray(env.render())[0], frame
+        finally:
+            env.close()
+
+    return RenderFamily(
+        items=(RenderItem("0", "Reset"), RenderItem("32", "Exploration")),
+        default_output=Path(
+            "docs/_static/render_samples/crafter_official_compare.png"
+        ),
+        render_pair=render_pair,
+        right_title="Official Crafter 1.8.3",
+        default_max_ignored_abs_diff=1,
+    )
+
+
 def _make_craftax_family() -> RenderFamily:
     """Build the Craftax comparison adapter using actual gameplay frames."""
-    import envpool.craftax.registration  # noqa: F401
-    from envpool.craftax.oracle import (
+    import envpool.crafter.registration  # noqa: F401
+    from envpool.crafter.oracle import (
         assert_pixels,
         encode,
         jax,
@@ -455,6 +514,7 @@ def _make_mujoco_playground_family() -> RenderFamily:
 
 _FAMILY_BUILDERS: dict[str, Callable[[], RenderFamily]] = {
     "craftax": _make_craftax_family,
+    "crafter": _make_crafter_family,
     "jumanji": _make_jumanji_family,
     "metaworld": _make_metaworld_family,
     "mujoco_playground": _make_mujoco_playground_family,
@@ -658,7 +718,6 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--max-ignored-abs-diff",
         type=int,
-        default=0,
         help=(
             "RGB channel deltas up to this value are ignored when computing "
             "mismatch ratio. Mean absolute diff still uses raw deltas."
@@ -695,7 +754,11 @@ def main() -> None:
         camera_id=args.camera_id,
         max_mean_abs_diff=args.max_mean_abs_diff,
         max_mismatch_ratio=args.max_mismatch_ratio,
-        max_ignored_abs_diff=args.max_ignored_abs_diff,
+        max_ignored_abs_diff=(
+            family.default_max_ignored_abs_diff
+            if args.max_ignored_abs_diff is None
+            else args.max_ignored_abs_diff
+        ),
         require_bitwise=args.require_bitwise,
         flip_vertical=(
             family.default_flip_vertical

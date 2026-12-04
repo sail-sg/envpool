@@ -12,18 +12,17 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#ifndef ENVPOOL_CRAFTAX_CRAFTAX_H_
-#define ENVPOOL_CRAFTAX_CRAFTAX_H_
+#ifndef ENVPOOL_CRAFTER_CRAFTAX_H_
+#define ENVPOOL_CRAFTER_CRAFTAX_H_
 
 #include <algorithm>
 #include <numeric>
 #include <utility>
 #include <vector>
 
-#include "envpool/core/async_envpool.h"
 #include "envpool/core/env.h"
-#include "envpool/craftax/renderer.h"
-#include "envpool/craftax/state_io.h"
+#include "envpool/crafter/renderer.h"
+#include "envpool/crafter/state_io.h"
 #include "third_party/craftax/constants.h"
 #include "third_party/craftax/info.h"
 
@@ -199,23 +198,10 @@ class CraftaxEnv : public Env<EnvSpec<CraftaxEnvFns<Classic, Pixel>>>,
 
   void Render(int width, int height, int camera_id,
               unsigned char* rgb) override {
-    if (camera_id != -1 && camera_id != 0) {
-      throw std::invalid_argument("Craftax has one camera");
-    }
     const int source_width = (Classic ? 9 : 11) * tile_;
     const int source_height = (Classic ? 9 : 13) * tile_;
-    const auto pixels = Pixels(game_, tile_);
-    for (int y = 0; y < height; ++y) {
-      for (int x = 0; x < width; ++x) {
-        const int source = (y * source_height / height * source_width +
-                            x * source_width / width) *
-                           3;
-        for (int c = 0; c < 3; ++c) {
-          rgb[(y * width + x) * 3 + c] = static_cast<unsigned char>(
-              std::clamp(pixels[source + c], 0.0f, 255.0f));
-        }
-      }
-    }
+    RenderRgb(Pixels(game_, tile_), source_width, source_height, width, height,
+              camera_id, rgb);
   }
 
  private:
@@ -262,4 +248,4 @@ class CraftaxEnv : public Env<EnvSpec<CraftaxEnvFns<Classic, Pixel>>>,
 
 }  // namespace craftax
 
-#endif  // ENVPOOL_CRAFTAX_CRAFTAX_H_
+#endif  // ENVPOOL_CRAFTER_CRAFTAX_H_
