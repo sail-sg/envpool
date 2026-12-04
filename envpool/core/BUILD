@@ -249,7 +249,7 @@ pybind_library(
         "//conditions:default": [],
     }),
     linkopts = select({
-        "//:linux": ["-Wl,--version-script=$(location :hide_cpp.lds)"],
+        "//:linux": ["-Wl,--version-script=$(execpath :hide_cpp.lds)"],
         "//conditions:default": [],
     }),
     deps = [
