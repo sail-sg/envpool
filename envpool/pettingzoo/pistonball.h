@@ -29,8 +29,8 @@ class Pistons : public Game {
   static constexpr bool kSnapshot = true;
   template <class C>
   static int Configure(const C& c) {
-    if (c["n_pistons"_] < 2 || !(c["ball_mass"_] > 0) ||
-        !(c["ball_friction"_] >= 0) || !(c["ball_elasticity"_] >= 0)) {
+    if (c["n_pistons"_] < 2 || c["ball_mass"_] <= 0 ||
+        c["ball_friction"_] < 0 || c["ball_elasticity"_] < 0) {
       throw std::invalid_argument("Invalid Pistonball configuration");
     }
     return c["n_pistons"_];

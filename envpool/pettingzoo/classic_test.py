@@ -10,13 +10,19 @@
 # limitations under the License.
 """PettingZoo board games and simultaneous rock-paper-scissors."""
 
+from collections import deque
 from typing import Any
 from unittest.mock import Mock, patch
 
 import numpy as np
 from absl.testing import absltest, parameterized
 
-from envpool.pettingzoo.oracle import check_frame, check_step, pair
+from envpool.pettingzoo.oracle import (
+    check_frame,
+    check_parallel_step,
+    check_step,
+    pair,
+)
 
 
 def check_turn(obs: np.ndarray, info: dict[str, Any], oracle: Any) -> None:
@@ -101,10 +107,7 @@ class _ClassicTest(parameterized.TestCase):
                 np.testing.assert_array_equal(obs, list(expected.values()))
                 for actions in np.ndindex(n, n):
                     result = native.step(np.asarray(actions, np.int32))
-                    expected, rewards, term, trunc, _ = oracle.step(
-                        dict(zip(oracle.agents, actions, strict=True))
-                    )
-                    check_step(result, oracle, rewards, term, trunc)
+                    expected = check_parallel_step(result, oracle, actions)
                     np.testing.assert_array_equal(
                         result[0], list(expected.values())
                     )
@@ -114,12 +117,20 @@ class _ClassicTest(parameterized.TestCase):
     def test_poker(self) -> None:
         from rlcard.games.limitholdem import Dealer
 
+        awards: deque[int] = deque()
+
+        def odd_chip(eligible: list[int]) -> int:
+            winner = awards.popleft()
+            self.assertIn(winner, eligible)
+            return winner
+
         for name, count in (
             ("leduc_holdem-v4", 2),
             ("texas_holdem-v4", 2),
             ("texas_holdem_no_limit-v6", 2),
             ("texas_holdem-v4", 3),
             ("texas_holdem_no_limit-v6", 4),
+            ("texas_holdem_no_limit-v6", 5),
         ):
             task = "classic/" + name
             kwargs = {"num_players": count} if "texas" in name else {}
@@ -130,7 +141,8 @@ class _ClassicTest(parameterized.TestCase):
                 rng = np.random.default_rng(12)
                 game = oracle.unwrapped.env.game
                 no_limit = "no_limit" in task
-                for hand in range(16):
+                split: set[bool] = set()
+                for hand in range(1024 if count == 5 else 16):
                     obs, info = native.reset()
                     cards = info["snapshot"][0].astype(int)
                     self.assertLen(set(cards), len(cards))
@@ -151,6 +163,7 @@ class _ClassicTest(parameterized.TestCase):
                         game.dealer_id = (small - 1) % count
                     random = Mock(wraps=game.np_random)
                     random.randint.return_value = small
+                    random.choice.side_effect = odd_chip
                     with (
                         patch.object(Dealer, "shuffle", shuffle),
                         patch.object(game, "np_random", random),
@@ -166,22 +179,35 @@ class _ClassicTest(parameterized.TestCase):
                         if hand % 3 != 2:
                             mask[0 if no_limit else 2] = 0  # Reach showdown.
                         moves = np.flatnonzero(mask)
-                        move = int(moves[0] if hand == 0 else rng.choice(moves))
-                        result = native.step(np.array([move], np.int32))
-                        # An odd chip may go to any tied winner. RLCard still
-                        # computes eligibility, side pots and exact payoffs.
-                        random.choice.side_effect = (
-                            lambda eligible, r=result[1]: max(
-                                eligible, key=r.__getitem__
+                        if count == 5:
+                            # Contributions 3, 100, 100, 1, 2 give two odd
+                            # chips when the two all-in players tie.
+                            move = (3, 4, 1, 0, 0, 0)[i]
+                        else:
+                            move = int(
+                                moves[0] if hand == 0 else rng.choice(moves)
                             )
-                        )
-                        check_turn_step(result, oracle, move)
+                        result = native.step(np.array([move], np.int32))
                         _, _, term, trunc, info = result
+                        if term[0]:
+                            # Replay only the draw for each pot. RLCard
+                            # determines eligibility and computes all payoffs.
+                            awards.extend(
+                                int(x) for x in info["snapshot"][0] if x >= 0
+                            )
+                            if len(awards) == 2:
+                                split.add(awards[0] != awards[1])
+                        check_turn_step(result, oracle, move)
+                        self.assertEmpty(awards)
                         if hand == 0 and (i == 1 or term[0]):
                             check_frame(native, oracle)
                         if term[0] or trunc[0]:
                             break
                     self.assertTrue(term[0])
+                    if count == 5 and len(split) == 2:
+                        break
+                if count == 5:
+                    self.assertEqual(split, {False, True})
 
     @parameterized.parameters(
         {},
@@ -232,6 +258,17 @@ class _ClassicTest(parameterized.TestCase):
                     if term[0] or trunc[0]:
                         break
                 self.assertTrue(term[0])
+
+                # Player 1 cannot discard while all information tokens remain.
+                # The wrapper selects player 0 but reuses player 1's mask.
+                _, info = native.reset()
+                oracle.reset()
+                for move in (native.config["hand_size"], 0):
+                    result = native.step(np.array([move], np.int32))
+                    info = result[-1]
+                    check_turn_step(result, oracle, move)
+                self.assertTrue(result[2][0])
+                check_frame(native, oracle)
 
 
 if __name__ == "__main__":

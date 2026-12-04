@@ -18,7 +18,7 @@ import numpy as np
 from absl.testing import absltest
 
 from envpool.box2d.oracle import prepare_box2d_import, set_walker_terrain
-from envpool.pettingzoo.oracle import check_frame, check_step, pair
+from envpool.pettingzoo.oracle import check_frame, check_parallel_step, pair
 
 prepare_box2d_import()
 
@@ -114,10 +114,7 @@ class _SISLTest(absltest.TestCase):
                         world.evader_controller.rng = Mock(
                             integers=Mock(side_effect=moves[moves >= 0])
                         )
-                    expected, rewards, term, trunc, _ = oracle.step(
-                        dict(zip(oracle.agents, actions, strict=True))
-                    )
-                    check_step(result, oracle, rewards, term, trunc)
+                    expected = check_parallel_step(result, oracle, actions)
                     # Compare even the evaders outside all observation windows.
                     left = world.evader_layer.n_agents()
                     self.assertEqual(left, np.sum(moves >= 0))
@@ -171,10 +168,9 @@ class _SISLTest(absltest.TestCase):
                     result = native.step(actions)
                     obs, _, _, _, info = result
                     walker_noise(oracle.unwrapped.env, info)
-                    expected, rewards, term, trunc, _ = oracle.step({
-                        a: actions[agents.index(a)] for a in oracle.agents
-                    })
-                    check_step(result, oracle, rewards, term, trunc, atol=2e-4)
+                    expected = check_parallel_step(
+                        result, oracle, actions, atol=2e-4
+                    )
                 self.assertEmpty(oracle.agents)
 
 

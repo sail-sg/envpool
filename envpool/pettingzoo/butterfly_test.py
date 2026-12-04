@@ -17,7 +17,8 @@ from unittest.mock import Mock, patch
 import numpy as np
 from absl.testing import absltest, parameterized
 
-from envpool.pettingzoo.oracle import check_frame, check_step, pair
+from envpool.pettingzoo.oracle import check_frame, check_parallel_step, pair
+from envpool.registration import make_spec
 
 
 def sync_pistons(native: Any, oracle: Any) -> tuple:
@@ -63,10 +64,7 @@ class _ButterflyTest(parameterized.TestCase):
                     else:
                         actions = rng.integers(3, size=2, dtype=np.int32)
                     result = native.step(actions)
-                    expected, rewards, term, trunc, _ = oracle.step(
-                        dict(zip(oracle.agents, actions, strict=True))
-                    )
-                    check_step(result, oracle, rewards, term, trunc)
+                    expected = check_parallel_step(result, oracle, actions)
                     self.assertTrue(
                         np.array_equal(result[0], list(expected.values())), i
                     )
@@ -77,6 +75,9 @@ class _ButterflyTest(parameterized.TestCase):
                 self.assertEmpty(oracle.agents)
 
     def test_pistonball(self) -> None:
+        # An infinite mass would abort inside cpBodySetMass on reset.
+        with self.assertRaises(ValueError):
+            make_spec("butterfly/pistonball-v6", ball_mass=np.inf)
         rng = np.random.default_rng(17)
         for continuous, n in ((True, 20), (False, 7)):
             with (
@@ -117,10 +118,7 @@ class _ButterflyTest(parameterized.TestCase):
                     )
                     result = native.step(actions)
                     obs, _, _, _, info = result
-                    expected, rewards, term, trunc, _ = oracle.step(
-                        dict(zip(oracle.agents, actions, strict=True))
-                    )
-                    check_step(result, oracle, rewards, term, trunc)
+                    expected = check_parallel_step(result, oracle, actions)
                 self.assertEmpty(oracle.agents)
 
     @parameterized.parameters(
@@ -173,11 +171,27 @@ class _ButterflyTest(parameterized.TestCase):
                 result = native.step(actions)
                 obs, _, _, _, info = result
                 rolls.extend(int(x) for x in info["snapshot"][0] if x >= 0)
-                expected, rewards, term, trunc, _ = oracle.step({
-                    a: actions[agents.index(a)] for a in oracle.agents
-                })
+                expected = check_parallel_step(result, oracle, actions)
                 self.assertEmpty(rolls)
-                check_step(result, oracle, rewards, term, trunc)
+            self.assertEmpty(oracle.agents)
+
+    @parameterized.parameters(4, 5)
+    def test_line_death_at_timeout(self, cycles: int) -> None:
+        # Archer 0 crosses the line on cycle 4. Only agents still in play
+        # at the start of the final cycle can be truncated.
+        with pair(
+            "butterfly/knights_archers_zombies-v11",
+            num_knights=0,
+            line_death=True,
+            max_cycles=cycles,
+        ) as (native, oracle):
+            native.reset()
+            oracle.reset()
+            actions = np.array([1, 5], np.int32)
+            for _ in range(cycles):
+                result = native.step(actions)
+                check_parallel_step(result, oracle, actions)
+            self.assertTrue(result[-1]["players"]["terminated"][0])
             self.assertEmpty(oracle.agents)
 
 

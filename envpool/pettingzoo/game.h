@@ -56,10 +56,13 @@ struct TurnBased : Game {
   int current = 0;
   std::vector<bool> legal;
 
-  virtual void WriteMask(std::int8_t* out) const {
+  virtual void WriteMask(std::int8_t* out) const { WriteMaskFor(out, current); }
+
+ protected:
+  void WriteMaskFor(std::int8_t* out, int player) const {
     std::fill_n(out, players * legal.size(), 0);
-    if (current >= 0) {
-      std::copy(legal.begin(), legal.end(), out + current * legal.size());
+    if (player >= 0) {
+      std::copy(legal.begin(), legal.end(), out + player * legal.size());
     }
   }
 };

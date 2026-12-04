@@ -30,6 +30,19 @@ class Poker : public TurnBased {
   enum class Variant : std::uint8_t { kLeduc, kLimit, kNoLimit };
   static constexpr int kStack = 100;
 
+  static int Features(Variant table) {
+    if (table == Variant::kLeduc) {
+      return 36;
+    }
+    return table == Variant::kLimit ? 72 : 54;
+  }
+  static int ActionCount(Variant table) {
+    return table == Variant::kNoLimit ? 5 : 4;
+  }
+  static int DealSize(Variant table, int count) {
+    return table == Variant::kLeduc ? 3 : 2 * count + 5;
+  }
+
   template <class C>
   static Variant Table(const C& c) {
     const auto& task = c["task"_];
@@ -59,22 +72,24 @@ class Poker : public TurnBased {
   }
   template <class C>
   static auto Observation(const C& c) {
-    if (Table(c) == Variant::kNoLimit) {
-      std::vector<float> high(54, 1);
+    auto table = Table(c);
+    int size = Features(table);
+    if (table == Variant::kNoLimit) {
+      std::vector<float> high(size, 1);
       high[52] = high[53] = kStack;
-      return Spec<float>(
-          {-1, 54}, std::make_tuple(std::vector<float>(54), std::move(high)));
+      return Spec<float>({-1, size}, std::make_tuple(std::vector<float>(size),
+                                                     std::move(high)));
     }
-    return Spec<float>({-1, Table(c) == Variant::kLeduc ? 36 : 72}, {0, 1});
+    return Spec<float>({-1, size}, {0, 1});
   }
   template <class C>
   static int Actions(const C& c) {
-    return Table(c) == Variant::kNoLimit ? 5 : 4;
+    return ActionCount(Table(c));
   }
 
   template <class C>
   static int SnapshotSize(const C& c) {
-    return Table(c) == Variant::kLeduc ? 3 : 2 * c["num_players"_] + 5;
+    return DealSize(Table(c), c["num_players"_]);
   }
 
   template <class C>
@@ -101,7 +116,7 @@ class Poker : public TurnBased {
   }
   Poker(Variant variant, int count, int height, int seed)
       : TurnBased(count, TableSize(variant, count, height),
-                  variant == Variant::kNoLimit ? 5 : 4),
+                  ActionCount(variant)),
         variant_(variant),
         rng_(seed),
         deck_(Leduc() ? 6 : 52),
@@ -126,6 +141,9 @@ class Poker : public TurnBased {
   int round_ = 0;
   int matched_ = 0;
   int bypass_ = 0;
+#ifdef ENVPOOL_TEST
+  std::vector<int> odd_chips_;
+#endif
 };
 
 }  // namespace pettingzoo

@@ -17,42 +17,32 @@ import numpy as np
 from absl.testing import absltest
 from envpool.pettingzoo.catalog import TASKS
 
-from envpool.pettingzoo.oracle import check_frame, check_step, pair
+from envpool.pettingzoo.oracle import check_frame, check_parallel_step, pair
 from envpool.registration import make_spec
 
 
 class _AtariTest(absltest.TestCase):
     def _play(self, task: str, cycles: int, **kwargs: Any) -> None:
         with pair(task, max_cycles=cycles, **kwargs) as (native, oracle):
-            obs, info = native.reset()
+            obs, _ = native.reset()
             expected, _ = oracle.reset(seed=native.config["seed"])
             agents = oracle.possible_agents
             rng = np.random.default_rng(154)
             for step in range(cycles + 1):
-                if step in (0, 17, cycles):
+                if step in (0, 17) or not oracle.agents:
                     check_frame(native, oracle)
                 np.testing.assert_array_equal(
                     obs, np.stack(list(expected.values())), strict=True
                 )
-                if step == cycles:
+                if not oracle.agents:
                     break
                 actions = rng.integers(
                     native.action_space.n, size=len(agents), dtype=np.int32
                 )
                 result = native.step(actions)
-                expected, rewards, term, trunc, _ = oracle.step({
-                    a: actions[i]
-                    for i, a in enumerate(agents)
-                    if a in oracle.agents
-                })
-                check_step(result, oracle, rewards, term, trunc)
+                expected = check_parallel_step(result, oracle, actions)
                 obs = result[0][[agents.index(a) for a in expected]]
-                if all(term.values()):
-                    check_frame(native, oracle)
-                    np.testing.assert_array_equal(
-                        obs, np.stack(list(expected.values()))
-                    )
-                    break
+            self.assertEmpty(oracle.agents)
 
     def test_cartridges(self) -> None:
         for task in TASKS:
@@ -67,7 +57,7 @@ class _AtariTest(absltest.TestCase):
             make_spec("atari/pong-v3", auto_rom_install_path=str(folder))
 
     def test_modes(self) -> None:
-        self._play("atari/pong-v3", 3600, obs_type="ram")
+        self._play("atari/pong-v3", 10000, obs_type="ram")
         self._play(
             "atari/foozpong-v3", 250, num_players=2, obs_type="grayscale_image"
         )

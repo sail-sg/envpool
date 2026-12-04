@@ -65,7 +65,7 @@ class Castle : public Game {
         kill_archers_(c["killable_archers"_]),
         kill_knights_(c["killable_knights"_]),
         line_death_(c["line_death"_]),
-        masked_(c["obs_method"_] != "vector"),
+        layout_(c),
         sequence_(c["obs_method"_] == "vector-sequence") {}
 
   void Reset();
@@ -74,6 +74,18 @@ class Castle : public Game {
   void Observe(std::uint8_t* out) const;
   cv::Mat Draw() const;
   void Snapshot(double* out) const;
+
+ protected:
+  struct VectorLayout {
+    template <class C>
+    explicit VectorLayout(const C& c)
+        : arrows(1 + c["num_archers"_] + 2 * c["num_knights"_]),
+          zombies(arrows + c["max_arrows"_]),
+          rows(zombies + c["max_zombies"_]),
+          mask(c["obs_method"_] == "vector" ? 0 : 6) {}
+    int arrows, zombies, rows, mask;
+    int Width() const { return mask + 5; }
+  };
 
  private:
   struct Object {
@@ -96,7 +108,9 @@ class Castle : public Game {
 
   envpool::Random rng_;
   int archers_, capacity_, arrows_, delay_;
-  bool kill_archers_, kill_knights_, line_death_, masked_, sequence_;
+  bool kill_archers_, kill_knights_, line_death_;
+  VectorLayout layout_;
+  bool sequence_;
   std::vector<Player> agents_;
   std::vector<Object> zombies_;
   int spawn_clock_ = 0;
@@ -116,10 +130,8 @@ class KnightsArchersZombies : public Castle {
     if constexpr (Image) {
       return Spec<Obs>({-1, 512, 512, 3}, {0, 255});
     } else {
-      int rows = 1 + c["num_archers"_] + 2 * c["num_knights"_] +
-                 c["max_zombies"_] + c["max_arrows"_];
-      return Spec<Obs>({-1, rows, c["obs_method"_] == "vector" ? 5 : 11},
-                       {-1, 1});
+      VectorLayout layout(c);
+      return Spec<Obs>({-1, layout.rows, layout.Width()}, {-1, 1});
     }
   }
 };

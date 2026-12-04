@@ -33,7 +33,6 @@ class Multiwalker : public Game,
   static constexpr bool kSnapshot = true;
   // PettingZoo's Multiwalker AEC wrapper marks max_cycles as a termination.
   bool OnTimeLimit() override {
-    // Multiwalker reports the last cycle as a termination.
     Finish();
     return false;
   }

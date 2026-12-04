@@ -13,7 +13,6 @@
 #define ENVPOOL_PETTINGZOO_BOARDS_H_
 
 #include <array>
-#include <cmath>
 #include <stdexcept>
 
 #include "envpool/pettingzoo/game.h"
@@ -34,8 +33,7 @@ class Go : public TurnBased, private pgx::GoBoard {
   template <class C>
   static int Configure(const C& c) {
     int n = c["board_size"_];
-    if (n < 2 || n > 361 || c["screen_height"_] < n * 2 ||
-        !std::isfinite(c["komi"_])) {
+    if (n < 2 || n > 361 || c["screen_height"_] < n * 2) {
       throw std::invalid_argument("Invalid Go board, screen size or komi");
     }
     return 2;

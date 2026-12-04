@@ -13,7 +13,6 @@
 #define ENVPOOL_PETTINGZOO_PURSUIT_H_
 
 #include <algorithm>
-#include <cmath>
 #include <stdexcept>
 #include <vector>
 
@@ -49,7 +48,7 @@ class Pursuit : public Game {
     int h = c["y_size"_];
     double ratio = c["constraint_window"_];
     if (w < 2 || h < 2 || m <= 0 || n <= 0 || c["obs_range"_] < 1 ||
-        c["n_catch"_] < 1 || !std::isfinite(ratio) || ratio <= 0 || ratio > 1) {
+        c["n_catch"_] < 1 || ratio <= 0 || ratio > 1) {
       throw std::invalid_argument("Invalid Pursuit configuration");
     }
     auto building = Building(w, h);

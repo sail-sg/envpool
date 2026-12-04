@@ -22,6 +22,11 @@ reset. Actions for eliminated players are ignored. Check
 for individual players, and the two flags returned by ``step`` for
 whole matches.
 
+In synchronous mode, results follow the order of the submitted match
+IDs, including when you step a subset of matches. After ``send()`` or
+``async_reset()``, wait for ``recv()`` to return a match before rendering,
+resetting or stepping it again. You can still use other idle matches.
+
 **Parallel games** take one action per player per step. This applies to
 Atari, Butterfly, SISL and Rock Paper Scissors. For example, four matches
 of Pistonball have 80 piston controls and four global frames.

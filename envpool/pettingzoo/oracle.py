@@ -10,7 +10,7 @@
 # limitations under the License.
 """Live PettingZoo 1.27 oracles for alignment tests and documentation."""
 
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any
@@ -82,21 +82,33 @@ def check_step(
     *,
     atol: float = 1e-6,
 ) -> None:
-    """Check per-player results for everyone who entered the transition."""
+    """Check all slots, including players removed on a previous turn."""
     _, reward, term, trunc, info = native_step
     players = info["players"]
-    ids = [oracle.possible_agents.index(a) for a in rewards]
-    np.testing.assert_array_equal(
-        players["id"], np.arange(len(oracle.possible_agents))
-    )
+    agents = oracle.possible_agents
+    np.testing.assert_array_equal(players["id"], np.arange(len(agents)))
     np.testing.assert_array_equal(players["env_id"], 0)
     np.testing.assert_allclose(
-        reward[ids], list(rewards.values()), rtol=1e-6, atol=atol
+        reward, [rewards.get(a, 0) for a in agents], rtol=1e-6, atol=atol
     )
     for values, name, flag in (
         (terminated, "terminated", term),
         (truncated, "truncated", trunc),
     ):
-        expected = [values[a] for a in rewards]
-        np.testing.assert_array_equal(players[name][ids], expected)
-        np.testing.assert_array_equal(flag, [all(expected)])
+        expected = [values.get(a, name == "terminated") for a in agents]
+        np.testing.assert_array_equal(players[name], expected)
+        np.testing.assert_array_equal(flag, [all(values.values())])
+
+
+def check_parallel_step(
+    result: tuple, oracle: Any, actions: Iterable[Any], *, atol: float = 1e-6
+) -> dict:
+    """Bind actions to fixed slots before filtering out eliminated players."""
+    controls = {
+        a: move
+        for a, move in zip(oracle.possible_agents, actions, strict=True)
+        if a in oracle.agents
+    }
+    obs, rewards, term, trunc, _ = oracle.step(controls)
+    check_step(result, oracle, rewards, term, trunc, atol=atol)
+    return obs

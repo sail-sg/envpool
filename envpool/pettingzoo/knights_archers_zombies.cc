@@ -225,16 +225,16 @@ void Castle::Snapshot(double* out) const {
 #endif
 
 void Castle::Observe(double* out) const {
-  int rows = 1 + 2 * players - archers_ + capacity_ + arrows_;
-  int width = masked_ ? 11 : 5;
+  const int width = layout_.Width();
+  const int length = layout_.rows * width;
   for (const auto& self : agents_) {
-    std::fill_n(out, rows * width, 0);
+    std::fill_n(out, length, 0);
     int row = 0;
     auto append = [&](const Object& obj, int kind) {
       double* data = out + row++ * width;
-      if (masked_) {
+      if (layout_.mask != 0) {
         data[kind] = 1;
-        data += 6;
+        data += layout_.mask;
       }
       cv::Point delta = obj.rect.tl();
       if (kind != 5) {
@@ -262,7 +262,7 @@ void Castle::Observe(double* out) const {
       }
     }
     if (!sequence_) {
-      row = 1 + 2 * players - archers_;
+      row = layout_.arrows;
     }
     for (int i = 0; i < archers_; ++i) {
       for (const auto& weapon : agents_[i].weapons) {
@@ -270,12 +270,12 @@ void Castle::Observe(double* out) const {
       }
     }
     if (!sequence_) {
-      row = rows - capacity_;
+      row = layout_.zombies;
     }
     for (const auto& z : zombies_) {
       append(z, 0);
     }
-    out += rows * width;
+    out += length;
   }
 }
 

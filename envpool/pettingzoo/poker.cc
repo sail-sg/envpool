@@ -82,6 +82,9 @@ Hand BestHand(const std::array<int, 7>& cards) {
 }  // namespace
 
 void Poker::Reset() {
+#ifdef ENVPOOL_TEST
+  odd_chips_.clear();
+#endif
   std::iota(deck_.begin(), deck_.end(), 0);
   rng_.Shuffle(&deck_);
   // RLCard keeps the dealer for successive no-limit hands, but resamples
@@ -250,7 +253,11 @@ void Poker::Score() {
       rewards[winner] += share;
     }
     if (int remainder = count * level % n; remainder > 0) {
-      rewards[winners[rng_.Integer(n)]] += remainder;
+      int winner = winners[rng_.Integer(n)];
+      rewards[winner] += remainder;
+#ifdef ENVPOOL_TEST
+      odd_chips_.push_back(winner);
+#endif
     }
   }
   if (!NoLimit()) {
@@ -261,19 +268,17 @@ void Poker::Score() {
 }
 
 void Poker::Observe(Obs* out) const {
-  for (int p = 0; p < players; ++p) {
+  const int length = Features(variant_);
+  std::fill_n(out, players * length, 0);
+  for (int p = 0; p < players; ++p, out += length) {
     if (Leduc()) {
-      std::fill_n(out, 36, 0);
       out[deck_[p] / 2] = 1;
       if (round_ > 0) {
         out[3 + deck_[2] / 2] = 1;
       }
       out[6 + chips_[p]] = 1;
       out[21 + chips_[1 - p]] = 1;
-      out += 36;
     } else {
-      int length = NoLimit() ? 54 : 72;
-      std::fill_n(out, length, 0);
       for (int j : {p, players + p}) {
         out[deck_[j]] = 1;
       }
@@ -288,14 +293,22 @@ void Poker::Observe(Obs* out) const {
           out[52 + 5 * j + raises_[j]] = 1;
         }
       }
-      out += length;
     }
   }
 }
 
+#ifdef ENVPOOL_TEST
 void Poker::Snapshot(double* out) const {
-  std::copy_n(deck_.begin(), Leduc() ? 3 : 2 * players + 5, out);
+  int size = DealSize(variant_, players);
+  if (terminated[0]) {
+    // At showdown the only new chance events are the odd-chip draws.
+    std::fill_n(out, size, -1);
+    std::copy(odd_chips_.begin(), odd_chips_.end(), out);
+  } else {
+    std::copy_n(deck_.begin(), size, out);
+  }
 }
+#endif
 
 cv::Mat Poker::Draw() const {
   cv::Mat frame(size, CV_8UC3, cv::Scalar(7, 99, 36));

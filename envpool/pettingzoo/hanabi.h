@@ -83,6 +83,10 @@ class Hanabi : public TurnBased {
 
   void Reset();
   void Step(int action);
+  void WriteMask(std::int8_t* out) const override {
+    // An illegal move changes AEC selection but leaves the last hand intact.
+    WriteMaskFor(out, state_.CurPlayer());
+  }
   void Observe(Obs* out) const;
   void Snapshot(double* out) const;
   cv::Mat Draw() const;
