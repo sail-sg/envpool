@@ -17,9 +17,6 @@ from __future__ import annotations
 
 from envpool.registration import asset_base_path, register
 
-JUMANJI_ORACLE_VERSION = "1.1.2"
-JUMANJI_ORACLE_COMMIT = "0584fdc4ddb3f616e28546f7aaf65f1dd59aeb48"
-
 _COMMON = {
     "import_path": "envpool.jumanji",
     "base_path": asset_base_path("envpool_assets", "jumanji/assets"),
@@ -55,7 +52,6 @@ _TASKS: tuple[tuple[str, str, int], ...] = (
 )
 
 jumanji_env_ids = [task_id for task_id, _, _ in _TASKS]
-jumanji_envpool_task_ids = [f"Jumanji/{task_id}" for task_id in jumanji_env_ids]
 
 for task_id, class_prefix, max_episode_steps in _TASKS:
     kwargs = dict(_COMMON)

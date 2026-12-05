@@ -13,7 +13,7 @@
 # limitations under the License.
 """Api wrapper layer for EnvPool."""
 
-from typing import cast
+from typing import Any, cast
 
 from .dm_envpool import DMEnvPoolMeta
 from .env_spec import EnvSpecMeta
@@ -22,28 +22,39 @@ from .protocol import DMEnvPool, EnvPool, EnvSpec, GymnasiumEnvPool
 
 
 def py_env(
-    envspec: type[EnvSpec], envpool: type[EnvPool]
+    envspec: type[EnvSpec],
+    envpool: type[EnvPool],
+    *,
+    spec_attrs: dict[str, Any] | None = None,
+    pool_attrs: dict[str, Any] | None = None,
 ) -> tuple[
     type[EnvSpec],
     type[DMEnvPool],
     type[GymnasiumEnvPool],
 ]:
-    """Initialize EnvPool for users."""
+    """Build the spec and both pool classes with independent namespaces."""
     # remove the _ prefix added when registering cpp class via pybind
     spec_name = envspec.__name__[1:]
     pool_name = envpool.__name__[1:]
     return (
-        cast(type[EnvSpec], EnvSpecMeta(spec_name, (envspec,), {})),
+        cast(
+            type[EnvSpec],
+            EnvSpecMeta(spec_name, (envspec,), dict(spec_attrs or {})),
+        ),
         cast(
             type[DMEnvPool],
             DMEnvPoolMeta(
-                pool_name.replace("EnvPool", "DMEnvPool"), (envpool,), {}
+                pool_name.replace("EnvPool", "DMEnvPool"),
+                (envpool,),
+                dict(pool_attrs or {}),
             ),
         ),
         cast(
             type[GymnasiumEnvPool],
             GymnasiumEnvPoolMeta(
-                pool_name.replace("EnvPool", "GymnasiumEnvPool"), (envpool,), {}
+                pool_name.replace("EnvPool", "GymnasiumEnvPool"),
+                (envpool,),
+                dict(pool_attrs or {}),
             ),
         ),
     )

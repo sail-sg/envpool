@@ -81,6 +81,7 @@ py_library(
     imports = ["../.."],
     deps = [
         "//envpool/python:api",
+        "//envpool/python:envpool",
         requirement("numpy"),
     ],
 )

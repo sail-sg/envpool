@@ -13,8 +13,6 @@
 # limitations under the License.
 """EnvPool package for efficient RL environment simulation."""
 
-import sys
-
 from envpool.python.glfw_context import preload_windows_gl_dlls
 
 # Prepend the Mesa userspace stack before loading MuJoCo bindings so Windows
@@ -23,7 +21,6 @@ from envpool.python.glfw_context import preload_windows_gl_dlls
 preload_windows_gl_dlls()
 
 import envpool.entry  # noqa: F401
-from envpool import crafter as craftax
 from envpool.python.protocol import (
     DMEnvPool,
     EnvPool,
@@ -39,11 +36,6 @@ from envpool.registration import (
     make_spec,
     register,
 )
-
-# Keep the original Craftax imports on the same bindings and registrations.
-sys.modules["envpool.craftax"] = craftax
-sys.modules["envpool.craftax.registration"] = craftax.registration
-sys.modules["envpool.craftax.craftax_envpool"] = craftax.craftax_envpool
 
 __version__ = "1.2.9"
 __all__ = [

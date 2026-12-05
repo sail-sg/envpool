@@ -14,15 +14,6 @@
 
 """Native Craftax 1.6.1 and Crafter 1.8.3 environments."""
 
-from typing import Any, cast
-
-try:
-    from gymnasium.vector.vector_env import AutoresetMode
-except ImportError:
-    _autoreset_mode_type: Any = None
-else:
-    _autoreset_mode_type = AutoresetMode
-
 from envpool.python.api import py_env
 
 from .craftax_envpool import (
@@ -65,21 +56,3 @@ CrafterEnvSpec, CrafterDMEnvPool, CrafterGymnasiumEnvPool = py_env(
     CraftaxClassicPixelsDMEnvPool,
     CraftaxClassicPixelsGymnasiumEnvPool,
 ) = py_env(_CraftaxClassicPixelsEnvSpec, _CraftaxClassicPixelsEnvPool)
-
-
-def _metadata(pool: Any) -> dict[str, Any]:
-    return {
-        "render_modes": ["rgb_array", "human"],
-        "autoreset_mode": getattr(_autoreset_mode_type, "SAME_STEP", "SameStep")
-        if pool.config["auto_reset"]
-        else getattr(_autoreset_mode_type, "NEXT_STEP", "NextStep"),
-    }
-
-
-for _pool in (
-    CraftaxSymbolicGymnasiumEnvPool,
-    CraftaxPixelsGymnasiumEnvPool,
-    CraftaxClassicSymbolicGymnasiumEnvPool,
-    CraftaxClassicPixelsGymnasiumEnvPool,
-):
-    cast(Any, _pool).metadata = property(_metadata)
