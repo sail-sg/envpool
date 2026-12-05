@@ -67,6 +67,14 @@ class Font {
     FT_Done_FreeType(library);
   }
 
+  int Width(const std::string& text) const {
+    int width = 0;
+    for (unsigned char c : text) {
+      width += glyphs_.at(c).advance;
+    }
+    return width;
+  }
+
   void Draw(unsigned char* rgb, int width, int height, int x, int y,
             const std::string& text, std::array<int, 3> color = {}) const {
     int top = 0;

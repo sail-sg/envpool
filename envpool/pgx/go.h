@@ -65,27 +65,27 @@ class GoEnvFns {
 
 using GoEnvSpec = EnvSpec<GoEnvFns>;
 
-class GoEnv : public Env<GoEnvSpec>, public RenderableEnv {
- public:
-  GoEnv(const Spec& spec, int env_id)
-      : Env<GoEnvSpec>(spec, env_id),
-        size_(spec.config["board_size"_]),
-        komi_(spec.config["komi"_]),
-        history_length_(spec.config["history_length"_]),
-        max_terminal_steps_(spec.config["max_terminal_steps"_]),
-        rules_(ParseRules(std::string(spec.config["rules"_]))),
+// Board dynamics, liberties, ko and area scoring shared by both APIs.
+class GoBoard {
+ protected:
+  enum class Rules : uint8_t { kPgx, kChinese, kSimpleKo };
+
+  GoBoard(int size, double komi, int history, int max_steps, Rules rules)
+      : size_(size),
+        komi_(komi),
+        history_length_(history),
+        max_terminal_steps_(max_steps),
+        rules_(rules),
         board_area_(size_ * size_),
         board_(board_area_),
         board_history_(history_length_ * board_area_),
-        hash_history_(MaxTerminalSteps()) {
+        hash_history_(rules == Rules::kSimpleKo ? 0 : MaxTerminalSteps()) {
     CHECK_GT(size_, 1);
     CHECK_GT(history_length_, 0);
     CHECK_GE(max_terminal_steps_, 0);
   }
 
-  bool IsDone() override { return done_; }
-
-  void Reset() override {
+  void ResetBoard() {
     std::fill(board_.begin(), board_.end(), 0);
     std::fill(board_history_.begin(), board_history_.end(), 2);
     std::fill(num_captured_.begin(), num_captured_.end(), 0);
@@ -95,105 +95,10 @@ class GoEnv : public Env<GoEnvSpec>, public RenderableEnv {
     ko_ = -1;
     is_psk_ = false;
     step_count_ = 0;
-    done_ = false;
     legal_action_mask_.assign(board_area_ + 1, true);
-    const bool swap_players = (gen_() & 2U) != 0;
-    player_order_[0] = swap_players ? 1 : 0;
-    player_order_[1] = swap_players ? 0 : 1;
-    WriteState({0.0f, 0.0f});
   }
-
-  void Step(const Action& action) override {
-    CHECK_EQ(action["action"_].Shape(0), 1)
-        << "PGX Go expects one action per environment for the current player.";
-    const int act = action["action"_][0];
-    const int loser = CurrentPlayer();
-    const bool illegal = act < 0 || act > board_area_ ||
-                         (act <= board_area_ && !legal_action_mask_[act]);
-    if (act >= 0 && act <= board_area_) {
-      StepGame(act);
-    }
-    std::array<float, 2> player_rewards;
-    if (illegal) {
-      done_ = true;
-      std::fill(legal_action_mask_.begin(), legal_action_mask_.end(), true);
-      player_rewards = {1.0f, 1.0f};
-      player_rewards[loser] = -1.0f;
-    } else {
-      UpdateLegalActionMask();
-      player_rewards = PlayerRewards(ColorRewards());
-      done_ = IsTerminal();
-      if (done_) {
-        std::fill(legal_action_mask_.begin(), legal_action_mask_.end(), true);
-      }
-    }
-    WriteState(player_rewards);
-  }
-
-  std::pair<int, int> RenderSize(int width, int height) const override {
-    const int default_size = std::max(160, size_ * 32);
-    return {width > 0 ? width : default_size,
-            height > 0 ? height : default_size};
-  }
-
-  void Render(int width, int height, int camera_id,
-              unsigned char* rgb) override {
-    (void)camera_id;
-    const int width_stride = width * 3;
-    for (int y = 0; y < height; ++y) {
-      for (int x = 0; x < width; ++x) {
-        unsigned char* px = rgb + y * width_stride + x * 3;
-        px[0] = 219;
-        px[1] = 181;
-        px[2] = 111;
-      }
-    }
-    const int margin = std::max(12, std::min(width, height) / 14);
-    const double x_step = size_ == 1 ? 0.0
-                                     : static_cast<double>(width - 2 * margin) /
-                                           static_cast<double>(size_ - 1);
-    const double y_step = size_ == 1
-                              ? 0.0
-                              : static_cast<double>(height - 2 * margin) /
-                                    static_cast<double>(size_ - 1);
-    const auto xpos = [&](int col) {
-      return static_cast<int>(std::lround(margin + col * x_step));
-    };
-    const auto ypos = [&](int row) {
-      return static_cast<int>(std::lround(margin + row * y_step));
-    };
-    const int radius =
-        std::max(3, static_cast<int>(std::min(x_step, y_step) * 0.42));
-
-    for (int i = 0; i < size_; ++i) {
-      DrawLine(rgb, width, height, xpos(0), ypos(i), xpos(size_ - 1), ypos(i),
-               {70, 50, 30});
-      DrawLine(rgb, width, height, xpos(i), ypos(0), xpos(i), ypos(size_ - 1),
-               {70, 50, 30});
-    }
-    DrawStarPoints(rgb, width, height, radius / 4 + 1, xpos, ypos);
-    for (int idx = 0; idx < board_area_; ++idx) {
-      const int sign = Sign(board_[idx]);
-      if (sign == 0) {
-        continue;
-      }
-      const int row = idx / size_;
-      const int col = idx % size_;
-      if (sign > 0) {
-        DrawCircle(rgb, width, height, xpos(col), ypos(row), radius,
-                   {24, 24, 24}, {5, 5, 5});
-      } else {
-        DrawCircle(rgb, width, height, xpos(col), ypos(row), radius,
-                   {236, 232, 220}, {150, 145, 135});
-      }
-    }
-  }
-
- private:
-  enum class Rules : uint8_t { kPgx, kChinese };
 
   using Hash = std::pair<uint64_t, uint64_t>;
-  using Rgb = std::array<unsigned char, 3>;
 
   int size_;
   double komi_;
@@ -208,8 +113,6 @@ class GoEnv : public Env<GoEnvSpec>, public RenderableEnv {
   int ko_{-1};
   bool is_psk_{false};
   int step_count_{0};
-  bool done_{true};
-  std::array<int, 2> player_order_{0, 1};
   std::vector<Hash> hash_history_;
   std::vector<bool> legal_action_mask_;
 
@@ -234,12 +137,6 @@ class GoEnv : public Env<GoEnvSpec>, public RenderableEnv {
   }
 
   int Color() const { return step_count_ % 2; }
-
-  int CurrentPlayer() const { return player_order_[Color()]; }
-
-  int ColorForPlayer(int player) const {
-    return player_order_[0] == player ? 0 : 1;
-  }
 
   static int Sign(int value) {
     if (value > 0) {
@@ -369,6 +266,10 @@ class GoEnv : public Env<GoEnvSpec>, public RenderableEnv {
       ++consecutive_pass_count_;
     }
     UpdateBoardHistory();
+    if (rules_ == Rules::kSimpleKo) {
+      ++step_count_;
+      return;
+    }
     const Hash hash = ComputeHash();
     if (step_count_ < static_cast<int>(hash_history_.size())) {
       hash_history_[step_count_] = hash;
@@ -555,7 +456,7 @@ class GoEnv : public Env<GoEnvSpec>, public RenderableEnv {
 
   bool IsTerminal() const {
     return consecutive_pass_count_ >= 2 || is_psk_ ||
-           MaxTerminalSteps() <= step_count_;
+           (rules_ != Rules::kSimpleKo && MaxTerminalSteps() <= step_count_);
   }
 
   int CountTerritory(int color_sign) const {
@@ -589,6 +490,9 @@ class GoEnv : public Env<GoEnvSpec>, public RenderableEnv {
   }
 
   std::array<float, 2> ColorRewards() const {
+    if (!IsTerminal()) {
+      return {};
+    }
     const auto [black_score, white_score] = AreaScores();
     std::array<float, 2> rewards = black_score - komi_ > white_score
                                        ? std::array<float, 2>{1.0f, -1.0f}
@@ -597,14 +501,11 @@ class GoEnv : public Env<GoEnvSpec>, public RenderableEnv {
       rewards = {-1.0f, -1.0f};
       rewards[Color()] = 1.0f;
     }
-    if (!IsTerminal()) {
-      rewards = {0.0f, 0.0f};
-    }
     return rewards;
   }
 
   std::array<int, 2> AreaScores() const {
-    if (UsesChineseRules()) {
+    if (rules_ != Rules::kPgx) {
       return ChineseAreaScores();
     }
     return {
@@ -660,15 +561,121 @@ class GoEnv : public Env<GoEnvSpec>, public RenderableEnv {
     }
     return count;
   }
+};
 
-  std::array<float, 2> PlayerRewards(
-      const std::array<float, 2>& color_rewards) const {
-    std::array<float, 2> player_rewards{};
-    for (int color = 0; color < 2; ++color) {
-      player_rewards[player_order_[color]] = color_rewards[color];
-    }
-    return player_rewards;
+class GoEnv : public Env<GoEnvSpec>, public RenderableEnv, private GoBoard {
+ public:
+  GoEnv(const Spec& spec, int env_id)
+      : Env<GoEnvSpec>(spec, env_id),
+        GoBoard(spec.config["board_size"_], spec.config["komi"_],
+                spec.config["history_length"_],
+                spec.config["max_terminal_steps"_],
+                ParseRules(spec.config["rules"_])) {}
+
+  bool IsDone() override { return done_; }
+
+  void Reset() override {
+    ResetBoard();
+    first_ = static_cast<int>((gen_() >> 1) & 1U);
+    done_ = false;
+    WriteState({0.0f, 0.0f});
   }
+
+  void Step(const Action& action) override {
+    CHECK_EQ(action["action"_].Shape(0), 1)
+        << "PGX Go expects one action per environment for the current player.";
+    const int act = action["action"_][0];
+    const int loser = CurrentPlayer();
+    const bool illegal = act < 0 || act > board_area_ ||
+                         (act <= board_area_ && !legal_action_mask_[act]);
+    if (act >= 0 && act <= board_area_) {
+      StepGame(act);
+    }
+    std::array<float, 2> player_rewards;
+    if (illegal) {
+      done_ = true;
+      std::fill(legal_action_mask_.begin(), legal_action_mask_.end(), true);
+      player_rewards = {1.0f, 1.0f};
+      player_rewards[loser] = -1.0f;
+    } else {
+      UpdateLegalActionMask();
+      player_rewards = ColorRewards();
+      if (first_ != 0) {
+        std::swap(player_rewards[0], player_rewards[1]);
+      }
+      done_ = IsTerminal();
+      if (done_) {
+        std::fill(legal_action_mask_.begin(), legal_action_mask_.end(), true);
+      }
+    }
+    WriteState(player_rewards);
+  }
+
+  std::pair<int, int> RenderSize(int width, int height) const override {
+    const int default_size = std::max(160, size_ * 32);
+    return {width > 0 ? width : default_size,
+            height > 0 ? height : default_size};
+  }
+
+  void Render(int width, int height, int camera_id,
+              unsigned char* rgb) override {
+    (void)camera_id;
+    const int width_stride = width * 3;
+    for (int y = 0; y < height; ++y) {
+      for (int x = 0; x < width; ++x) {
+        unsigned char* px = rgb + y * width_stride + x * 3;
+        px[0] = 219;
+        px[1] = 181;
+        px[2] = 111;
+      }
+    }
+    const int margin = std::max(12, std::min(width, height) / 14);
+    const double x_step = size_ == 1 ? 0.0
+                                     : static_cast<double>(width - 2 * margin) /
+                                           static_cast<double>(size_ - 1);
+    const double y_step = size_ == 1
+                              ? 0.0
+                              : static_cast<double>(height - 2 * margin) /
+                                    static_cast<double>(size_ - 1);
+    const auto xpos = [&](int col) {
+      return static_cast<int>(std::lround(margin + col * x_step));
+    };
+    const auto ypos = [&](int row) {
+      return static_cast<int>(std::lround(margin + row * y_step));
+    };
+    const int radius =
+        std::max(3, static_cast<int>(std::min(x_step, y_step) * 0.42));
+
+    for (int i = 0; i < size_; ++i) {
+      DrawLine(rgb, width, height, xpos(0), ypos(i), xpos(size_ - 1), ypos(i),
+               {70, 50, 30});
+      DrawLine(rgb, width, height, xpos(i), ypos(0), xpos(i), ypos(size_ - 1),
+               {70, 50, 30});
+    }
+    DrawStarPoints(rgb, width, height, radius / 4 + 1, xpos, ypos);
+    for (int idx = 0; idx < board_area_; ++idx) {
+      const int sign = Sign(board_[idx]);
+      if (sign == 0) {
+        continue;
+      }
+      const int row = idx / size_;
+      const int col = idx % size_;
+      if (sign > 0) {
+        DrawCircle(rgb, width, height, xpos(col), ypos(row), radius,
+                   {24, 24, 24}, {5, 5, 5});
+      } else {
+        DrawCircle(rgb, width, height, xpos(col), ypos(row), radius,
+                   {236, 232, 220}, {150, 145, 135});
+      }
+    }
+  }
+
+ private:
+  using Rgb = std::array<unsigned char, 3>;
+  int first_{0};
+  bool done_{true};
+
+  int CurrentPlayer() const { return first_ ^ Color(); }
 
   void WriteState(const std::array<float, 2>& player_rewards) {
     State state = Allocate(2);
@@ -694,8 +701,7 @@ class GoEnv : public Env<GoEnvSpec>, public RenderableEnv {
 
   void WriteObservation(int player, State* state) const {
     auto obs = (*state)["obs"_];
-    const int curr_color = Color();
-    const int color = player == CurrentPlayer() ? curr_color : 1 - curr_color;
+    const int color = first_ ^ player;
     const auto [my_sign, unused_opp_sign] = Signs(color);
     (void)unused_opp_sign;
     for (int xy = 0; xy < board_area_; ++xy) {

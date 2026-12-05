@@ -114,6 +114,7 @@ stable version through `envpool.readthedocs.io/en/stable/
    env/safety_gymnasium
    env/mo_gymnasium
    env/crafter
+   env/pettingzoo
 
 
 Indices and tables

@@ -23,6 +23,7 @@ load("//third_party/freedoom:defs.bzl", "freedoom_archive")
 load("//third_party/gfootball:repo.bzl", "gfootball_archive")
 load("//third_party/gymnax:repo.bzl", "gymnax_repositories")
 load("//third_party/mjlab:repositories.bzl", "mjlab_repositories")
+load("//third_party/pettingzoo:repositories.bzl", "pettingzoo_repositories")
 load("//third_party/qt:qt_configure.bzl", "qt_configure")
 load("//third_party/vizdoom:repo.bzl", "vizdoom_archive")
 
@@ -54,6 +55,7 @@ def workspace():
         downloaded_file_path = "pocketfft_hdronly.h",
     )
     craftax_archive()
+    pettingzoo_repositories()
 
     # Crafter 1.8.3, plus the C implementation of its 3D terrain noise.
     maybe(
@@ -174,6 +176,10 @@ def workspace():
     maybe(
         http_archive,
         name = "com_google_absl",
+        # OpenSpiel uses Cord transitively. Its Bazel rule lists an unused
+        # Gloop target that isn't available in the standalone archive.
+        patch_args = ["-p1"],
+        patches = ["//third_party/pettingzoo:absl_cord.patch"],
         sha256 = "f7e05179df39c45434cad433f5783840bb3788ef322976f9138bc6b72b3a107d",
         strip_prefix = "abseil-cpp-20260817.0",
         urls = [

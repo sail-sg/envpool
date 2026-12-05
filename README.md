@@ -34,6 +34,7 @@
 - [x] [Safety-Gymnasium](https://envpool.readthedocs.io/en/latest/env/safety_gymnasium.html)
 - [x] [MO-Gymnasium](https://envpool.readthedocs.io/en/latest/env/mo_gymnasium.html)
 - [x] [Crafter](https://envpool.readthedocs.io/en/latest/env/crafter.html)
+- [x] [PettingZoo](https://envpool.readthedocs.io/en/latest/env/pettingzoo.html)
 
 Here are EnvPool's several highlights:
 

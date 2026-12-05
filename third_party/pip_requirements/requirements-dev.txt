@@ -35,3 +35,8 @@ pygame-ce>=2.4.0
 swig==4.*
 minigrid==3.1.0
 pgx==2.6.0
+pettingzoo==1.27.0
+chess==1.11.2
+rlcard==1.2.0
+shimmy==2.0.1
+pymunk==7.4.0

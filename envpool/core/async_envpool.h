@@ -20,6 +20,8 @@
 #include <algorithm>
 #include <atomic>
 #include <memory>
+#include <mutex>
+#include <stdexcept>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -31,6 +33,57 @@
 #include "envpool/core/envpool.h"
 #include "envpool/core/spec.h"
 #include "envpool/core/state_buffer_queue.h"
+
+// Group once before dispatch. Workers must use the same mapping that was
+// checked here, even if the caller reuses the input arrays after Send.
+inline std::vector<std::vector<int>> GroupPlayerActions(
+    const std::vector<Array>& action, const std::vector<ShapeSpec>& shapes,
+    int players, std::size_t num_envs) {
+  const auto& env_ids = action[0];
+  const auto& player_ids = action[1];
+  int rows = 1;
+  for (std::size_t i = 2; i < shapes.size(); ++i) {
+    const auto& spec = shapes[i];
+    const auto& a = action[i];
+    bool per_player = spec.IsPlayer();
+    if (per_player) {
+      rows = players;
+    }
+    // Dynamic pools may submit a prefix of a preallocated action buffer.
+    auto count = per_player ? player_ids.size : env_ids.size;
+    if (a.ndim == 0 || a.Shape(0) < count ||
+        (players > 0 && a.Shape(0) != count) ||
+        !std::equal(a.Shape().begin() + 1, a.Shape().end(),
+                    spec.shape.begin() + (per_player ? 1 : 0),
+                    spec.shape.end())) {
+      throw std::invalid_argument("Invalid action batch shape");
+    }
+  }
+  if (player_ids.ndim != 1 ||
+      (players > 0 && player_ids.size != env_ids.size * rows)) {
+    throw std::invalid_argument("Invalid number of player actions");
+  }
+  std::vector<int> index(num_envs, -1);
+  const auto* env = static_cast<const int*>(env_ids.Data());
+  const auto* player = static_cast<const int*>(player_ids.Data());
+  std::vector<std::vector<int>> groups(env_ids.size);
+  for (std::size_t i = 0; i < env_ids.size; ++i) {
+    index[env[i]] = i;
+  }
+  for (std::size_t i = 0; i < player_ids.size; ++i) {
+    int id = player[i];
+    if (static_cast<std::size_t>(id) >= num_envs || index[id] < 0) {
+      throw std::invalid_argument("Invalid players.env_id for action batch");
+    }
+    auto& group = groups[index[id]];
+    group.push_back(i);
+    if (players > 0 && group.size() > static_cast<std::size_t>(rows)) {
+      throw std::invalid_argument("Too many player actions for an environment");
+    }
+  }
+  return groups;
+}
+
 /**
  * Async EnvPool
  *
@@ -41,52 +94,109 @@
  */
 template <typename Env>
 class AsyncEnvPool : public EnvPool<typename Env::Spec> {
- protected:
-  std::size_t num_envs_;
-  std::size_t batch_;
-  std::size_t max_num_players_;
-  std::size_t num_threads_;
-  bool is_sync_;
-  std::atomic<int> stop_;
-  std::atomic<std::size_t> stepping_env_num_;
-  std::vector<std::thread> workers_;
-  std::unique_ptr<ActionBufferQueue> action_buffer_queue_;
-  std::unique_ptr<StateBufferQueue> state_buffer_queue_;
-  std::vector<std::unique_ptr<Env>> envs_;
-  std::vector<std::atomic<int>> stepping_env_;
-  std::chrono::duration<double> dur_send_, dur_recv_, dur_send_all_;
-
-  template <typename V>
-  void SendImpl(V&& action) {
-    int* env_id = static_cast<int*>(action[0].Data());
-    int shared_offset = action[0].Shape(0);
-    std::vector<ActionSlice> actions;
-    std::shared_ptr<std::vector<Array>> action_batch =
-        std::make_shared<std::vector<Array>>(std::forward<V>(action));
-    for (int i = 0; i < shared_offset; ++i) {
-      int eid = env_id[i];
-      envs_[eid]->SetAction(action_batch, i);
-      actions.emplace_back(ActionSlice{
-          .env_id = eid,
-          .order = is_sync_ ? i : -1,
-          .force_reset = false,
-      });
-    }
-    if (is_sync_) {
-      stepping_env_num_ += shared_offset;
-    }
-    // add to abq
-    auto start = std::chrono::system_clock::now();
-    action_buffer_queue_->EnqueueBulk(actions);
-    dur_send_ += std::chrono::system_clock::now() - start;
-  }
-
  public:
   using Spec = typename Env::Spec;
   using Action = typename Env::Action;
   using State = typename Env::State;
   using ActionSlice = typename ActionBufferQueue::ActionSlice;
 
+ protected:
+  std::size_t num_envs_;
+  std::size_t batch_;
+  std::size_t max_num_players_;
+  std::size_t num_threads_;
+  bool is_sync_;
+  std::atomic<std::size_t> stepping_env_num_;
+  std::vector<std::thread> workers_;
+  std::unique_ptr<ActionBufferQueue> action_buffer_queue_;
+  std::unique_ptr<StateBufferQueue> state_buffer_queue_;
+  std::vector<std::unique_ptr<Env>> envs_;
+  std::mutex pending_mu_;
+  std::vector<bool> pending_;
+
+  void CheckEnvIds(const Array& ids) const {
+    if (ids.ndim != 1 || ids.size == 0) {
+      throw std::invalid_argument("env_ids must be a non-empty vector");
+    }
+    const auto* data = static_cast<const int*>(ids.Data());
+    for (std::size_t i = 0; i < ids.size; ++i) {
+      if (static_cast<std::size_t>(data[i]) >= num_envs_) {
+        throw std::invalid_argument("env_id out of range");
+      }
+    }
+  }
+
+  std::vector<ActionSlice> StartBatch(
+      const Array& ids, const std::vector<Array>* batch = nullptr,
+      const std::vector<std::vector<int>>& groups = {}) {
+    const auto* data = static_cast<const int*>(ids.Data());
+    std::vector<ActionSlice> actions(ids.size);
+    if (!pending_.empty()) {
+      // Reserve and validate the entire batch before assigning any controls
+      // or output offsets. Only the worker owns a pending match until Recv.
+      std::scoped_lock lock(pending_mu_);
+      for (std::size_t i = 0; i < ids.size; ++i) {
+        int id = data[i];
+        bool busy = pending_[id];
+        if (busy || (batch != nullptr &&
+                     !envs_[id]->IsValidAction(*batch, i, groups[i]))) {
+          for (std::size_t j = 0; j < i; ++j) {
+            pending_[data[j]] = false;
+          }
+          throw std::invalid_argument(
+              busy ? "Duplicate or pending env_id"
+                   : "Action outside the environment's action space");
+        }
+        pending_[id] = true;
+      }
+    }
+    std::size_t first = is_sync_ ? stepping_env_num_.fetch_add(ids.size) : 0;
+    if (is_sync_ && first + ids.size > batch_) {
+      FinishBatch(ids);
+      throw std::invalid_argument("Too many pending environments");
+    }
+    for (std::size_t i = 0; i < ids.size; ++i) {
+      actions[i] = {data[i], is_sync_ ? static_cast<int>(first + i) : -1,
+                    batch == nullptr};
+    }
+    return actions;
+  }
+
+  void FinishBatch(const Array& env_ids) {
+    if (is_sync_) {
+      stepping_env_num_ -= env_ids.size;
+    }
+    if (!pending_.empty()) {
+      std::scoped_lock lock(pending_mu_);
+      const auto* ids = static_cast<const int*>(env_ids.Data());
+      for (std::size_t i = 0; i < env_ids.size; ++i) {
+        pending_[ids[i]] = false;
+      }
+    }
+  }
+
+  template <typename V>
+  void SendImpl(V&& action) {
+    if (action.size() != Action::kSize) {
+      throw std::invalid_argument("Wrong number of action arrays");
+    }
+    CheckEnvIds(action[0]);
+    std::vector<std::vector<int>> groups;
+    if (max_num_players_ > 1 || this->spec.fixed_num_players > 0) {
+      groups = GroupPlayerActions(action, this->spec.action_shapes,
+                                  this->spec.fixed_num_players, num_envs_);
+    }
+    auto batch = std::make_shared<std::vector<Array>>(std::forward<V>(action));
+    auto actions = StartBatch(batch->front(), batch.get(), groups);
+    for (std::size_t i = 0; i < actions.size(); ++i) {
+      auto& env = envs_[actions[i].env_id];
+      env->SetAction(
+          batch, i, groups.empty() ? std::vector<int>{} : std::move(groups[i]));
+    }
+    action_buffer_queue_->EnqueueBulk(actions);
+  }
+
+ public:
   explicit AsyncEnvPool(const Spec& spec)
       : EnvPool<Spec>(spec),
         num_envs_(spec.config["num_envs"_]),
@@ -94,14 +204,15 @@ class AsyncEnvPool : public EnvPool<typename Env::Spec> {
                                                : spec.config["batch_size"_]),
         max_num_players_(spec.config["max_num_players"_]),
         num_threads_(spec.config["num_threads"_]),
-        is_sync_(batch_ == num_envs_ && max_num_players_ == 1),
-        stop_(0),
+        is_sync_(batch_ == num_envs_ &&
+                 (max_num_players_ == 1 || spec.fixed_num_players > 0)),
         stepping_env_num_(0),
         action_buffer_queue_(new ActionBufferQueue(num_envs_)),
         state_buffer_queue_(new StateBufferQueue(
             batch_, num_envs_, max_num_players_,
             spec.state_spec.template AllValues<ShapeSpec>())),
-        envs_(num_envs_) {
+        envs_(num_envs_),
+        pending_(spec.fixed_num_players > 0 ? num_envs_ : 0) {
     std::size_t processor_count = std::thread::hardware_concurrency();
     ThreadPool init_pool(std::min(processor_count, num_envs_));
     std::vector<std::future<void>> result;
@@ -118,16 +229,11 @@ class AsyncEnvPool : public EnvPool<typename Env::Spec> {
     }
     for (std::size_t i = 0; i < num_threads_; ++i) {
       workers_.emplace_back([this] {
-        for (;;) {
-          ActionSlice raw_action = action_buffer_queue_->Dequeue();
-          if (stop_ == 1) {
-            break;
-          }
-          int env_id = raw_action.env_id;
-          int order = raw_action.order;
-          bool reset = raw_action.force_reset || envs_[env_id]->IsDone();
-          envs_[env_id]->EnvStep(state_buffer_queue_.get(), order, reset,
-                                 raw_action.force_reset);
+        while (auto action = action_buffer_queue_->Dequeue()) {
+          auto& env = envs_[action->env_id];
+          bool reset = action->force_reset || env->IsDone();
+          env->EnvStep(state_buffer_queue_.get(), action->order, reset,
+                       action->force_reset);
         }
       });
     }
@@ -150,12 +256,7 @@ class AsyncEnvPool : public EnvPool<typename Env::Spec> {
   }
 
   ~AsyncEnvPool() override {
-    stop_ = 1;
-    // LOG(INFO) << "envpool send: " << dur_send_.count();
-    // LOG(INFO) << "envpool recv: " << dur_recv_.count();
-    // send n actions to clear threadpool
-    std::vector<ActionSlice> empty_actions(workers_.size());
-    action_buffer_queue_->EnqueueBulk(empty_actions);
+    action_buffer_queue_->Stop(workers_.size());
     for (auto& worker : workers_) {
       worker.join();
     }
@@ -172,21 +273,23 @@ class AsyncEnvPool : public EnvPool<typename Env::Spec> {
     if (is_sync_ && stepping_env_num_ < batch_) {
       additional_wait = batch_ - stepping_env_num_;
     }
-    auto start = std::chrono::system_clock::now();
     auto ret = state_buffer_queue_->Wait(additional_wait);
-    dur_recv_ += std::chrono::system_clock::now() - start;
-    if (is_sync_) {
-      stepping_env_num_ -= ret[0].Shape(0);
-    }
+    FinishBatch(ret[0]);
     return ret;
   }
 
   Array Render(const Array& env_ids, int width, int height,
                int camera_id) override {
+    CheckEnvIds(env_ids);
     TArray<int> tenv_ids(env_ids);
     int batch = tenv_ids.Shape(0);
-    if (batch <= 0) {
-      throw std::invalid_argument("render env_ids must not be empty");
+    std::scoped_lock lock(pending_mu_);
+    if (!pending_.empty()) {
+      for (int i = 0; i < batch; ++i) {
+        if (pending_[tenv_ids[i]]) {
+          throw std::runtime_error("recv before rendering a pending env_id");
+        }
+      }
     }
     auto* first_renderable =
         dynamic_cast<RenderableEnv*>(envs_[tenv_ids[0]].get());
@@ -223,17 +326,8 @@ class AsyncEnvPool : public EnvPool<typename Env::Spec> {
   }
 
   void Reset(const Array& env_ids) override {
-    TArray<int> tenv_ids(env_ids);
-    int shared_offset = tenv_ids.Shape(0);
-    std::vector<ActionSlice> actions(shared_offset);
-    for (int i = 0; i < shared_offset; ++i) {
-      actions[i].force_reset = true;
-      actions[i].env_id = tenv_ids[i];
-      actions[i].order = is_sync_ ? i : -1;
-    }
-    if (is_sync_) {
-      stepping_env_num_ += shared_offset;
-    }
+    CheckEnvIds(env_ids);
+    auto actions = StartBatch(env_ids);
     action_buffer_queue_->EnqueueBulk(actions);
   }
 };

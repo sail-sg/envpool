@@ -25,6 +25,7 @@ exports_files([
 py_binary(
     name = "generate",
     srcs = ["generate.py"],
+    deps = ["//third_party:sprites"],
 )
 
 # Keep the oracle cartridge outside the runtime package.

@@ -44,25 +44,22 @@ BipedalWalkerContactDetector::BipedalWalkerContactDetector(
 void BipedalWalkerContactDetector::BeginContact(b2Contact* contact) {
   b2Body* body_a = contact->GetFixtureA()->GetBody();
   b2Body* body_b = contact->GetFixtureB()->GetBody();
-  if (env_->hull_ == body_a || env_->hull_ == body_b) {
+  if (env_->walker_.hull == body_a || env_->walker_.hull == body_b) {
     env_->done_ = true;
   }
-  if (env_->legs_[1] == body_a || env_->legs_[1] == body_b) {
-    env_->ground_contact_[1] = 1;
-  }
-  if (env_->legs_[3] == body_a || env_->legs_[3] == body_b) {
-    env_->ground_contact_[3] = 1;
-  }
+  env_->walker_.Contact(body_a, body_b, true);
 }
 
 void BipedalWalkerContactDetector::EndContact(b2Contact* contact) {
-  b2Body* body_a = contact->GetFixtureA()->GetBody();
-  b2Body* body_b = contact->GetFixtureB()->GetBody();
-  if (env_->legs_[1] == body_a || env_->legs_[1] == body_b) {
-    env_->ground_contact_[1] = 0;
-  }
-  if (env_->legs_[3] == body_a || env_->legs_[3] == body_b) {
-    env_->ground_contact_[3] = 0;
+  env_->walker_.Contact(contact->GetFixtureA()->GetBody(),
+                        contact->GetFixtureB()->GetBody(), false);
+}
+
+void WalkerWorld::Walker::Contact(b2Body* a, b2Body* b, bool touching) {
+  for (int i : {1, 3}) {
+    if (legs[i] == a || legs[i] == b) {
+      ground_contact[i] = touching ? 1.0F : 0.0F;
+    }
   }
 }
 
@@ -70,11 +67,8 @@ BipedalWalkerBox2dEnv::BipedalWalkerBox2dEnv(bool hardcore,
                                              int max_episode_steps)
     : max_episode_steps_(max_episode_steps),
       elapsed_step_(max_episode_steps + 1),
-      hardcore_(hardcore),
-      world_(new b2World(b2Vec2(0.0, -10.0))) {
-  for (const auto& p : kHullPoly) {
-    hull_poly_.emplace_back(Vec2(p[0] / kScaleDouble, p[1] / kScaleDouble));
-  }
+      hardcore_(hardcore) {
+  world_ = std::make_unique<b2World>(b2Vec2(0, -10));
 }
 
 std::pair<int, int> BipedalWalkerBox2dEnv::RenderSize(int width,
@@ -108,7 +102,7 @@ std::vector<float> BipedalWalkerBox2dEnv::CloudPolyState() const {
   return data;
 }
 
-void BipedalWalkerBox2dEnv::CreateTerrain(std::vector<b2Vec2> poly) {
+void WalkerWorld::CreateTerrain(std::vector<b2Vec2> poly) {
   b2BodyDef bd;
   bd.type = b2_staticBody;
 
@@ -125,22 +119,28 @@ void BipedalWalkerBox2dEnv::CreateTerrain(std::vector<b2Vec2> poly) {
 }
 
 void BipedalWalkerBox2dEnv::ResetBox2d(std::mt19937* gen) {
-  // clean all body in world
-  if (hull_ != nullptr) {
+  if (walker_.hull != nullptr) {
     world_->SetContactListener(nullptr);
-    for (auto& t : terrain_) {
-      world_->DestroyBody(t);
+    for (auto* body : terrain_) {
+      world_->DestroyBody(body);
     }
     terrain_.clear();
-    world_->DestroyBody(hull_);
-    for (auto& l : legs_) {
-      world_->DestroyBody(l);
-    }
+    walker_.Destroy(world_.get());
   }
   scroll_ = 0;
   listener_ = std::make_unique<BipedalWalkerContactDetector>(this);
   world_->SetContactListener(listener_.get());
+  GenerateTerrain(gen, kTerrainLength, hardcore_);
+  b2Filter filter;
+  filter.categoryBits = 0x0020;
+  filter.maskBits = 0x0001;
+  initial_force_ = RandUniform(-kInitialRandom, kInitialRandom)(*gen);
+  walker_.Create(world_.get(), kTerrainStep * kTerrainStartpad / 2,
+                 initial_force_, filter);
+}
 
+void WalkerWorld::GenerateTerrain(std::mt19937* gen, int length,
+                                  bool hardcore) {
   // terrain
   {
     int state = kGrass;
@@ -154,7 +154,7 @@ void BipedalWalkerBox2dEnv::ResetBox2d(std::mt19937* gen) {
     int stair_steps = 0;
     int stair_width = 0;
     int stair_height = 0;
-    for (int i = 0; i < kTerrainLength; ++i) {
+    for (int i = 0; i < length; ++i) {
       double x = i * kTerrainStep;
       terrain_x.emplace_back(x);
       if (state == kGrass && !oneshot) {
@@ -212,7 +212,7 @@ void BipedalWalkerBox2dEnv::ResetBox2d(std::mt19937* gen) {
       terrain_y.emplace_back(y);
       if (--counter == 0) {
         counter = RandInt(kTerrainGrass / 2, kTerrainGrass - 1)(*gen);
-        if (state == kGrass && hardcore_) {
+        if (state == kGrass && hardcore) {
           state = RandInt(1, kStates - 1)(*gen);
         } else {
           state = kGrass;
@@ -241,8 +241,8 @@ void BipedalWalkerBox2dEnv::ResetBox2d(std::mt19937* gen) {
   }
 
   cloud_poly_.clear();
-  for (int i = 0; i < kTerrainLength / 20; ++i) {
-    float x = RandUniform(0, kTerrainLength)(*gen) * kTerrainStep;
+  for (int i = 0; i < length / 20; ++i) {
+    float x = RandUniform(0, length)(*gen) * kTerrainStep;
     auto y = static_cast<float>(kViewportH / kScaleDouble * 3 / 4);
     BipedalWalkerCloudPoly cloud;
     cloud.x1 = x;
@@ -258,9 +258,18 @@ void BipedalWalkerBox2dEnv::ResetBox2d(std::mt19937* gen) {
     }
     cloud_poly_.emplace_back(cloud);
   }
+}
 
-  // hull
-  double init_x = kTerrainStep * kTerrainStartpad / 2;
+void WalkerWorld::Walker::Destroy(b2World* world) {
+  world->DestroyBody(hull);
+  hull = nullptr;
+  for (auto* leg : legs) {
+    world->DestroyBody(leg);
+  }
+}
+
+void WalkerWorld::Walker::Create(b2World* world, double init_x, float force,
+                                 const b2Filter& filter) {
   double init_y = kTerrainHeight + 2 * kLegH;
   {
     b2BodyDef bd;
@@ -268,21 +277,23 @@ void BipedalWalkerBox2dEnv::ResetBox2d(std::mt19937* gen) {
     bd.position = Vec2(init_x, init_y);
 
     b2PolygonShape shape;
-    shape.Set(hull_poly_.data(), hull_poly_.size());
+    std::array<b2Vec2, kHullPoly.size()> vertices{};
+    for (int i = 0; i < static_cast<int>(vertices.size()); ++i) {
+      vertices[i] =
+          Vec2(kHullPoly[i][0] / kScaleDouble, kHullPoly[i][1] / kScaleDouble);
+    }
+    shape.Set(vertices.data(), vertices.size());
 
     b2FixtureDef fd;
     fd.shape = &shape;
     fd.density = 5.0;
     fd.friction = 0.1;
-    fd.filter.categoryBits = 0x0020;
-    fd.filter.maskBits = 0x001;
+    fd.filter = filter;
     fd.restitution = 0.0;
 
-    hull_ = world_->CreateBody(&bd);
-    hull_->CreateFixture(&fd);
-    b2Vec2 force = Vec2(RandUniform(-kInitialRandom, kInitialRandom)(*gen), 0);
-    initial_force_ = force.x;
-    hull_->ApplyForceToCenter(force, true);
+    hull = world->CreateBody(&bd);
+    hull->CreateFixture(&fd);
+    hull->ApplyForceToCenter(Vec2(force, 0), true);
   }
 
   // leg
@@ -302,17 +313,16 @@ void BipedalWalkerBox2dEnv::ResetBox2d(std::mt19937* gen) {
     b2FixtureDef fd;
     fd.shape = &shape;
     fd.density = 1.0;
-    fd.filter.categoryBits = 0x0020;
-    fd.filter.maskBits = 0x001;
+    fd.filter = filter;
     fd.restitution = 0.0;
 
-    legs_[index * 2] = world_->CreateBody(&bd);
-    legs_[index * 2]->CreateFixture(&fd);
-    ground_contact_[index * 2] = 0;
+    legs[index * 2] = world->CreateBody(&bd);
+    legs[index * 2]->CreateFixture(&fd);
+    ground_contact[index * 2] = 0;
 
     b2RevoluteJointDef rjd;
-    rjd.bodyA = hull_;
-    rjd.bodyB = legs_[index * 2];
+    rjd.bodyA = hull;
+    rjd.bodyB = legs[index * 2];
     rjd.localAnchorA = Vec2(0, kLegDown);
     rjd.localAnchorB = Vec2(0, kLegH / 2);
     rjd.referenceAngle = rjd.bodyB->GetAngle() - rjd.bodyA->GetAngle();
@@ -323,75 +333,81 @@ void BipedalWalkerBox2dEnv::ResetBox2d(std::mt19937* gen) {
     rjd.lowerAngle = -0.8;
     rjd.upperAngle = 1.1;
     rjd.type = b2JointType::e_revoluteJoint;
-    joints_[index * 2] =
-        static_cast<b2RevoluteJoint*>(world_->CreateJoint(&rjd));
+    joints[index * 2] = static_cast<b2RevoluteJoint*>(world->CreateJoint(&rjd));
 
     // lower leg
     bd.position = Vec2(init_x, init_y - kLegH * 3 / 2 - kLegDown);
     shape.SetAsBox(static_cast<float>(0.8 * kLegW / 2),
                    static_cast<float>(kLegH / 2));
-    legs_[index * 2 + 1] = world_->CreateBody(&bd);
-    legs_[index * 2 + 1]->CreateFixture(&fd);
-    ground_contact_[index * 2 + 1] = 0;
+    legs[index * 2 + 1] = world->CreateBody(&bd);
+    legs[index * 2 + 1]->CreateFixture(&fd);
+    ground_contact[index * 2 + 1] = 0;
 
-    rjd.bodyA = legs_[index * 2];
-    rjd.bodyB = legs_[index * 2 + 1];
+    rjd.bodyA = legs[index * 2];
+    rjd.bodyB = legs[index * 2 + 1];
     rjd.localAnchorA = Vec2(0, -kLegH / 2);
     rjd.localAnchorB = Vec2(0, kLegH / 2);
     rjd.referenceAngle = rjd.bodyB->GetAngle() - rjd.bodyA->GetAngle();
     rjd.motorSpeed = 1;
     rjd.lowerAngle = -1.6;
     rjd.upperAngle = -0.1;
-    joints_[index * 2 + 1] =
-        static_cast<b2RevoluteJoint*>(world_->CreateJoint(&rjd));
+    joints[index * 2 + 1] =
+        static_cast<b2RevoluteJoint*>(world->CreateJoint(&rjd));
+  }
+}
+
+float WalkerWorld::Walker::Control(const float* action) {
+  float effort = 0;
+  for (int i = 0; i < 4; ++i) {
+    float clip = std::min(std::abs(action[i]), 1.0F);
+    joints[i]->SetMotorSpeed((i % 2 == 0 ? kSpeedHip : kSpeedKnee) *
+                             Sign(action[i]));
+    joints[i]->SetMaxMotorTorque(kMotorsTorque * clip);
+    effort += clip;
+  }
+  return effort;
+}
+
+b2Vec2 WalkerWorld::Walker::Ray(int i) const {
+  auto pos = hull->GetPosition();
+  return Vec2(pos.x + std::sin(1.5 * i / kLidarNum) * kLidarRange,
+              pos.y - std::cos(1.5 * i / kLidarNum) * kLidarRange);
+}
+
+void WalkerWorld::Walker::Observe(b2World* world, float* out) {
+  auto pos = hull->GetPosition();
+  auto vel = hull->GetLinearVelocity();
+  for (int i = 0; i < kLidarNum; ++i) {
+    lidar[i].fraction = 1.0;
+    world->RayCast(&lidar[i], pos, Ray(i));
+  }
+  out[0] = hull->GetAngle();
+  out[1] = 2.0 * hull->GetAngularVelocity() / kFPS;
+  out[2] = 0.3 * vel.x * kViewportW / kScaleDouble / kFPS;
+  out[3] = 0.3 * vel.y * kViewportH / kScaleDouble / kFPS;
+  out[4] = joints[0]->GetJointAngle();
+  out[5] = joints[0]->GetJointSpeed() / kSpeedHip;
+  out[6] = joints[1]->GetJointAngle() + 1.0;
+  out[7] = joints[1]->GetJointSpeed() / kSpeedKnee;
+  out[8] = ground_contact[1];
+  out[9] = joints[2]->GetJointAngle();
+  out[10] = joints[2]->GetJointSpeed() / kSpeedHip;
+  out[11] = joints[3]->GetJointAngle() + 1.0;
+  out[12] = joints[3]->GetJointSpeed() / kSpeedKnee;
+  out[13] = ground_contact[3];
+  for (int i = 0; i < kLidarNum; ++i) {
+    out[14 + i] = lidar[i].fraction;
   }
 }
 
 void BipedalWalkerBox2dEnv::StepBox2d(std::mt19937* gen, float action0,
                                       float action1, float action2,
                                       float action3) {
-  float clip0 = std::min(std::max(std::abs(action0), 0.0f), 1.0f);
-  float clip1 = std::min(std::max(std::abs(action1), 0.0f), 1.0f);
-  float clip2 = std::min(std::max(std::abs(action2), 0.0f), 1.0f);
-  float clip3 = std::min(std::max(std::abs(action3), 0.0f), 1.0f);
-  joints_[0]->SetMotorSpeed(kSpeedHip * Sign(action0));
-  joints_[1]->SetMotorSpeed(kSpeedKnee * Sign(action1));
-  joints_[2]->SetMotorSpeed(kSpeedHip * Sign(action2));
-  joints_[3]->SetMotorSpeed(kSpeedKnee * Sign(action3));
-  joints_[0]->SetMaxMotorTorque(kMotorsTorque * clip0);
-  joints_[1]->SetMaxMotorTorque(kMotorsTorque * clip1);
-  joints_[2]->SetMaxMotorTorque(kMotorsTorque * clip2);
-  joints_[3]->SetMaxMotorTorque(kMotorsTorque * clip3);
-
-  world_->Step(static_cast<float>(1.0 / kFPS), 6 * 30, 2 * 30);
-
-  auto pos = hull_->GetPosition();
-  auto vel = hull_->GetLinearVelocity();
-
-  for (int i = 0; i < kLidarNum; ++i) {
-    lidar_[i].fraction = 1.0;
-    world_->RayCast(&lidar_[i], pos,
-                    Vec2(pos.x + std::sin(1.5 * i / 10.0) * kLidarRange,
-                         pos.y - std::cos(1.5 * i / 10.0) * kLidarRange));
-  }
-
-  obs_[0] = hull_->GetAngle();
-  obs_[1] = 2.0 * hull_->GetAngularVelocity() / kFPS;
-  obs_[2] = 0.3 * vel.x * kViewportW / kScaleDouble / kFPS;
-  obs_[3] = 0.3 * vel.y * kViewportH / kScaleDouble / kFPS;
-  obs_[4] = joints_[0]->GetJointAngle();
-  obs_[5] = joints_[0]->GetJointSpeed() / kSpeedHip;
-  obs_[6] = joints_[1]->GetJointAngle() + 1.0;
-  obs_[7] = joints_[1]->GetJointSpeed() / kSpeedKnee;
-  obs_[8] = ground_contact_[1];
-  obs_[9] = joints_[2]->GetJointAngle();
-  obs_[10] = joints_[2]->GetJointSpeed() / kSpeedHip;
-  obs_[11] = joints_[3]->GetJointAngle() + 1.0;
-  obs_[12] = joints_[3]->GetJointSpeed() / kSpeedKnee;
-  obs_[13] = ground_contact_[3];
-  for (int i = 0; i < kLidarNum; ++i) {
-    obs_[14 + i] = lidar_[i].fraction;
-  }
+  const std::array<float, 4> action{action0, action1, action2, action3};
+  float effort = walker_.Control(action.data());
+  world_->Step(1.0F / kFPS, 6 * 30, 2 * 30);
+  walker_.Observe(world_.get(), obs_.data());
+  auto pos = walker_.hull->GetPosition();
 
   auto shaping = 130 * pos.x / kScaleFloat - 5 * std::abs(obs_[0]);
   reward_ = 0;
@@ -399,7 +415,7 @@ void BipedalWalkerBox2dEnv::StepBox2d(std::mt19937* gen, float action0,
     reward_ = shaping - prev_shaping_;
   }
   prev_shaping_ = shaping;
-  reward_ -= 0.00035f * kMotorsTorque * (clip0 + clip1 + clip2 + clip3);
+  reward_ -= 0.00035f * kMotorsTorque * effort;
 
   if (done_ || pos.x < 0) {
     done_ = true;
@@ -413,6 +429,7 @@ void BipedalWalkerBox2dEnv::StepBox2d(std::mt19937* gen, float action0,
   }
 
   scroll_ = pos.x - static_cast<float>(kViewportW / kScaleDouble / 5);
+#ifdef ENVPOOL_TEST
   // info
   terrain_edge_path2_.clear();
   terrain_poly_path4_.clear();
@@ -440,7 +457,7 @@ void BipedalWalkerBox2dEnv::StepBox2d(std::mt19937* gen, float action0,
     }
   }
   // legs
-  for (auto* b : legs_) {
+  for (auto* b : walker_.legs) {
     b2Fixture& f = b->GetFixtureList()[0];
     auto trans = f.GetBody()->GetTransform();
     auto* shape = static_cast<b2PolygonShape*>(f.GetShape());
@@ -451,7 +468,7 @@ void BipedalWalkerBox2dEnv::StepBox2d(std::mt19937* gen, float action0,
     }
   }
   // hull
-  b2Fixture& f = hull_->GetFixtureList()[0];
+  b2Fixture& f = walker_.hull->GetFixtureList()[0];
   auto trans = f.GetBody()->GetTransform();
   auto* shape = static_cast<b2PolygonShape*>(f.GetShape());
   for (int i = 0; i < shape->m_count; ++i) {
@@ -459,6 +476,7 @@ void BipedalWalkerBox2dEnv::StepBox2d(std::mt19937* gen, float action0,
     hull_path5_.emplace_back(v.x);
     hull_path5_.emplace_back(v.y);
   }
+#endif
 }
 
 void BipedalWalkerBox2dEnv::BipedalWalkerReset(std::mt19937* gen) {
@@ -475,137 +493,99 @@ void BipedalWalkerBox2dEnv::BipedalWalkerStep(std::mt19937* gen, float action0,
   StepBox2d(gen, action0, action1, action2, action3);
 }
 
+cv::Mat WalkerWorld::DrawWorld(double scroll, const Walker* walkers, int count,
+                               const b2Body* package, int ray) const {
+  double scale =
+      package == nullptr ? kScaleDouble : kScaleDouble * 1.75 / (0.75 * count);
+  int start = static_cast<int>(scroll * scale);
+  auto point = [&](double x, double y) {
+    return cv::Point(static_cast<int>(x * scale) - start,
+                     static_cast<int>(y * scale));
+  };
+  cv::Mat frame(static_cast<int>(kViewportH), static_cast<int>(kViewportW),
+                CV_8UC3, cv::Scalar(215, 215, 255));
+  std::vector<cv::Point> polygon;
+  auto fill = [&](const cv::Scalar& color, const cv::Scalar& outline) {
+    cv::fillConvexPoly(frame, polygon, color);
+    cv::polylines(frame, polygon, true, outline, 1, cv::LINE_AA);
+  };
+  for (const auto& cloud : cloud_poly_) {
+    if (cloud.x2 < scroll / 2 || cloud.x1 > scroll / 2 + kViewportW / scale) {
+      continue;
+    }
+    polygon.clear();
+    for (const auto& p : cloud.points) {
+      polygon.push_back(point(p.x + scroll / 2, p.y));
+    }
+    fill(cv::Scalar::all(255), cv::Scalar::all(255));
+  }
+  auto body = [&](const b2Body* b, const cv::Scalar& color,
+                  const cv::Scalar& outline) {
+    const auto* shape =
+        static_cast<const b2PolygonShape*>(b->GetFixtureList()->GetShape());
+    polygon.clear();
+    for (int j = 0; j < shape->m_count; ++j) {
+      auto p = b->GetWorldPoint(shape->m_vertices[j]);
+      polygon.push_back(point(p.x, p.y));
+    }
+    fill(color, outline);
+  };
+  int index = 0;
+  for (const auto* piece : terrain_) {
+    const auto* shape = piece->GetFixtureList()->GetShape();
+    if (shape->GetType() == b2Shape::e_edge) {
+      const auto* edge = static_cast<const b2EdgeShape*>(shape);
+      auto a = edge->m_vertex1;
+      auto b = edge->m_vertex2;
+      polygon = {point(a.x, a.y), point(b.x, b.y), point(b.x, 0),
+                 point(a.x, 0)};
+      cv::fillConvexPoly(frame, polygon, cv::Scalar(102, 153, 76));
+      cv::line(frame, polygon[0], polygon[1],
+               cv::Scalar(76, index++ % 2 == 0 ? 255 : 204, 76), 1,
+               cv::LINE_AA);
+    } else {
+      body(piece, cv::Scalar::all(255), cv::Scalar::all(153));
+    }
+  }
+  if (package != nullptr) {
+    body(package, {127, 102, 229}, {76, 76, 127});
+  }
+  for (int i = 0; i < count; ++i) {
+    const auto& walker = walkers[i];
+    if (walker.hull == nullptr) {
+      continue;
+    }
+    if (ray >= 0) {
+      auto a = walker.hull->GetPosition();
+      auto b = a + walker.lidar[ray].fraction * (walker.Ray(ray) - a);
+      cv::line(frame, point(a.x, a.y), point(b.x, b.y), cv::Scalar(255, 0, 0));
+    }
+    for (int j = 0; j < 4; ++j) {
+      int s = j < 2 ? -25 : 25;
+      body(walker.legs[j], cv::Scalar(153 - s, 76 - s, 127 - s),
+           cv::Scalar(102 - s, 51 - s, 76 - s));
+    }
+    body(walker.hull, {127, 51, 229}, {76, 76, 127});
+  }
+  double x = 3 * kTerrainStep;
+  double y = kTerrainHeight + 50 / kScaleDouble;
+  cv::line(frame, point(x, kTerrainHeight), point(x, y), cv::Scalar(), 1,
+           cv::LINE_AA);
+  polygon = {point(x, y), point(x, y - 10 / kScaleDouble),
+             point(x + 25 / kScaleDouble, y - 5 / kScaleDouble)};
+  fill(cv::Scalar(230, 51, 0), cv::Scalar());
+  cv::flip(frame, frame, 0);
+  return frame;
+}
+
 void BipedalWalkerBox2dEnv::Render(int width, int height, int /*camera_id*/,
                                    unsigned char* rgb) {
-  if (hull_ == nullptr) {
+  if (walker_.hull == nullptr) {
     throw std::runtime_error("render called before BipedalWalker reset");
   }
-
-  auto to_point = [](float x, float y) {
-    return cv::Point(static_cast<int>(std::lround(x)),
-                     static_cast<int>(std::lround(y)));
-  };
-
-  const auto scroll_px = static_cast<int>(std::lround(scroll_ * kScaleFloat));
-  const auto viewport_w = static_cast<int>(kViewportW);
-  const auto viewport_h = static_cast<int>(kViewportH);
-  int surf_width = std::max(viewport_w, viewport_w + std::max(scroll_px, 0));
-
-  cv::Mat surf(viewport_h, surf_width, CV_8UC3, cv::Scalar(255, 215, 215));
-
-  std::vector<cv::Point> background = {
-      to_point(static_cast<float>(scroll_px), 0.0f),
-      to_point(static_cast<float>(scroll_px + viewport_w), 0.0f),
-      to_point(static_cast<float>(scroll_px + viewport_w),
-               static_cast<float>(viewport_h)),
-      to_point(static_cast<float>(scroll_px), static_cast<float>(viewport_h)),
-  };
-  cv::fillConvexPoly(surf, background, cv::Scalar(255, 215, 215));
-
-  for (const auto& cloud : cloud_poly_) {
-    if (cloud.x2 < scroll_ / 2) {
-      continue;
-    }
-    if (cloud.x1 >
-        scroll_ / 2 + static_cast<float>(kViewportW / kScaleDouble)) {
-      continue;
-    }
-    std::vector<cv::Point> polygon;
-    polygon.reserve(cloud.points.size());
-    for (const auto& point : cloud.points) {
-      polygon.push_back(to_point(point.x * kScaleFloat + scroll_px / 2.0f,
-                                 point.y * kScaleFloat));
-    }
-    cv::fillConvexPoly(surf, polygon, cv::Scalar(255, 255, 255));
-    cv::polylines(surf, polygon, true, cv::Scalar(255, 255, 255), 1,
-                  cv::LINE_AA);
-  }
-
-  for (std::size_t i = 0; i + 3 < terrain_edge_path2_.size(); i += 4) {
-    std::vector<cv::Point> polygon = {
-        to_point(terrain_edge_path2_[i], terrain_edge_path2_[i + 1]),
-        to_point(terrain_edge_path2_[i + 2], terrain_edge_path2_[i + 3]),
-        to_point(terrain_edge_path2_[i + 2], 0.0f),
-        to_point(terrain_edge_path2_[i], 0.0f),
-    };
-    cv::fillConvexPoly(surf, polygon, cv::Scalar(76, 153, 102));
-    cv::line(surf, to_point(terrain_edge_path2_[i], terrain_edge_path2_[i + 1]),
-             to_point(terrain_edge_path2_[i + 2], terrain_edge_path2_[i + 3]),
-             cv::Scalar(0, 255, 0), 1, cv::LINE_AA);
-  }
-
-  for (std::size_t i = 0; i + 7 < terrain_poly_path4_.size(); i += 8) {
-    std::vector<cv::Point> polygon;
-    polygon.reserve(4);
-    for (std::size_t j = 0; j < 8; j += 2) {
-      polygon.push_back(
-          to_point(terrain_poly_path4_[i + j], terrain_poly_path4_[i + j + 1]));
-    }
-    cv::fillConvexPoly(surf, polygon, cv::Scalar(255, 255, 255));
-    cv::polylines(surf, polygon, true, cv::Scalar(153, 153, 153), 1,
-                  cv::LINE_AA);
-  }
-
-  auto leg_fill_color = [](int sign) {
-    return cv::Scalar(127 - sign * 25, 76 - sign * 25, 153 - sign * 25);
-  };
-  auto leg_outline_color = [](int sign) {
-    return cv::Scalar(76 - sign * 25, 51 - sign * 25, 102 - sign * 25);
-  };
-  for (std::size_t i = 0; i + 7 < leg_path4_.size(); i += 8) {
-    std::vector<cv::Point> polygon;
-    polygon.reserve(4);
-    for (std::size_t j = 0; j < 8; j += 2) {
-      polygon.push_back(to_point(leg_path4_[i + j], leg_path4_[i + j + 1]));
-    }
-    const auto leg_index = static_cast<int>(i / 8);
-    int sign = leg_index < 2 ? -1 : 1;
-    cv::fillConvexPoly(surf, polygon, leg_fill_color(sign));
-    cv::polylines(surf, polygon, true, leg_outline_color(sign), 1, cv::LINE_AA);
-  }
-
-  if (!hull_path5_.empty()) {
-    std::vector<cv::Point> hull;
-    hull.reserve(hull_path5_.size() / 2);
-    for (std::size_t i = 0; i + 1 < hull_path5_.size(); i += 2) {
-      hull.push_back(to_point(hull_path5_[i], hull_path5_[i + 1]));
-    }
-    cv::fillConvexPoly(surf, hull, cv::Scalar(229, 51, 127));
-    cv::polylines(surf, hull, true, cv::Scalar(127, 76, 76), 1, cv::LINE_AA);
-  }
-
-  auto flag_x = static_cast<float>(kTerrainStep * 3 * kScaleFloat);
-  auto flag_y1 = static_cast<float>(kTerrainHeight * kScaleFloat);
-  float flag_y2 = flag_y1 + 50.0f;
-  cv::line(surf, to_point(flag_x, flag_y1), to_point(flag_x, flag_y2),
-           cv::Scalar(0, 0, 0), 1, cv::LINE_AA);
-  std::vector<cv::Point> flag = {
-      to_point(flag_x, flag_y2),
-      to_point(flag_x, flag_y2 - 10.0f),
-      to_point(flag_x + 25.0f, flag_y2 - 5.0f),
-  };
-  cv::fillConvexPoly(surf, flag, cv::Scalar(0, 51, 230));
-  cv::polylines(surf, flag, true, cv::Scalar(0, 0, 0), 1, cv::LINE_AA);
-
-  cv::flip(surf, surf, 0);
-
-  cv::Mat view(viewport_h, viewport_w, CV_8UC3, cv::Scalar(255, 215, 215));
-  int src_x = std::max(scroll_px, 0);
-  int dst_x = std::max(-scroll_px, 0);
-  int copy_width = std::min(surf.cols - src_x, viewport_w - dst_x);
-  if (copy_width > 0) {
-    surf(cv::Rect(src_x, 0, copy_width, viewport_h))
-        .copyTo(view(cv::Rect(dst_x, 0, copy_width, viewport_h)));
-  }
-
+  auto frame = DrawWorld(scroll_, &walker_, 1);
   cv::Mat output(height, width, CV_8UC3, rgb);
-  if (width == viewport_w && height == viewport_h) {
-    cv::cvtColor(view, output, cv::COLOR_BGR2RGB);
-    return;
-  }
-  cv::Mat resized;
-  cv::resize(view, resized, cv::Size(width, height));
-  cv::cvtColor(resized, output, cv::COLOR_BGR2RGB);
+  cv::resize(frame, output, output.size());
 }
 
 }  // namespace box2d

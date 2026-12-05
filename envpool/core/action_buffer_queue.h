@@ -23,6 +23,7 @@
 
 #include <atomic>
 #include <cassert>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -45,6 +46,7 @@ class ActionBufferQueue {
   std::size_t queue_size_;
   std::vector<ActionSlice> queue_;
   moodycamel::LightweightSemaphore sem_, sem_enqueue_, sem_dequeue_;
+  std::atomic<bool> stopped_{false};
 
  public:
   explicit ActionBufferQueue(std::size_t num_envs)
@@ -68,8 +70,16 @@ class ActionBufferQueue {
     sem_enqueue_.signal(1);
   }
 
-  ActionSlice Dequeue() {
+  void Stop(std::size_t workers) {
+    stopped_ = true;
+    sem_.signal(workers);
+  }
+
+  std::optional<ActionSlice> Dequeue() {
     while (!sem_.wait()) {
+    }
+    if (stopped_) {
+      return std::nullopt;
     }
     while (!sem_dequeue_.wait()) {
     }

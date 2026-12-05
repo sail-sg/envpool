@@ -908,20 +908,11 @@ class ChessEnvFns {
 
 using ChessEnvSpec = EnvSpec<ChessEnvFns>;
 
-class ChessEnv : public Env<ChessEnvSpec>, public RenderableEnv {
- public:
-  using Spec = ChessEnvSpec;
-  using Action = typename Env<ChessEnvSpec>::Action;
-
-  ChessEnv(const Spec& spec, int env_id) : Env<ChessEnvSpec>(spec, env_id) {}
-
-  bool IsDone() override { return done_; }
-
-  void Reset() override {
-    const int first_player = static_cast<int>(gen_() & 1U);
-    player_order_ = {first_player, 1 - first_player};
+// Pieces and moves are always oriented toward the player to move.
+class ChessBoard {
+ protected:
+  void ResetBoard() {
     color_ = 0;
-    current_player_ = player_order_[color_];
     board_ = chess::kInitBoard;
     castling_rights_ = {{{true, true}, {true, true}}};
     en_passant_ = -1;
@@ -932,70 +923,18 @@ class ChessEnv : public Env<ChessEnvSpec>, public RenderableEnv {
         chess::BoardKey(board_, color_, castling_rights_, en_passant_);
     halfmove_count_ = 0;
     fullmove_count_ = 1;
-    step_count_ = 0;
-    rewards_ = {0.0f, 0.0f};
-    done_ = false;
     UpdateLegalActionMask();
-    WriteState(rewards_);
   }
 
-  void Step(const Action& action) override {
-    const int act = action["action"_][0];
-    const int loser = current_player_;
-    const bool illegal = act < 0 || act >= chess::kActions ||
-                         (act >= 0 && !legal_action_mask_[act]);
-    if (act >= 0 && act < chess::kActions) {
-      StepGame(act);
-    }
-    if (illegal) {
-      done_ = true;
-      rewards_ = board_games::IllegalRewards(loser);
-      std::fill(legal_action_mask_.begin(), legal_action_mask_.end(), true);
-    } else if (done_) {
-      std::fill(legal_action_mask_.begin(), legal_action_mask_.end(), true);
-    }
-    WriteState(rewards_);
-  }
-
-  std::pair<int, int> RenderSize(int width, int height) const override {
-    return {width > 0 ? width : 256, height > 0 ? height : 256};
-  }
-
-  void Render(int width, int height, int camera_id,
-              unsigned char* rgb) override {
-    (void)camera_id;
-    board_games::DrawGrid(rgb, width, height, 8, 8);
-    for (int pos = 0; pos < chess::kSquares; ++pos) {
-      const int piece = board_[pos];
-      if (piece == 0) {
-        continue;
-      }
-      const int row = 7 - chess::Row(pos);
-      const int col = chess::Col(pos);
-      const int cx = col * width / 8 + width / 16;
-      const int cy = row * height / 8 + height / 16;
-      board_games::DrawCircle(rgb, width, height, cx, cy,
-                              std::min(width, height) / 24,
-                              piece > 0 ? board_games::Rgb{35, 35, 35}
-                                        : board_games::Rgb{235, 235, 225});
-    }
-  }
-
- private:
   chess::Board board_{};
   chess::BoardHistory board_history_{};
   chess::CastlingRights castling_rights_{};
   std::array<uint64_t, chess::kMaxTerminationSteps + 1> seen_keys_{};
   std::array<bool, chess::kActions> legal_action_mask_{};
-  std::array<float, 2> rewards_{};
-  std::array<int, 2> player_order_{0, 1};
   int color_{0};
-  int current_player_{0};
   int en_passant_{-1};
   int halfmove_count_{0};
   int fullmove_count_{1};
-  int step_count_{0};
-  bool done_{true};
 
   static bool IsSlidingPiece(int piece) {
     piece = std::abs(piece);
@@ -1209,9 +1148,11 @@ class ChessEnv : public Env<ChessEnvSpec>, public RenderableEnv {
       for (int plane = 0; plane < 9; ++plane) {
         const int label = from * chess::kPlanes + plane;
         const chess::Action action = chess::FromLabel(label);
+        if (action.to < 0 || board_[action.from] != chess::kPawn) {
+          continue;
+        }
         const int normal_label = chess::ToLabel({action.from, action.to, -1});
-        if (board_[action.from] == chess::kPawn && action.to >= 0 &&
-            normal_label >= 0 && legal_action_mask_[normal_label]) {
+        if (normal_label >= 0 && legal_action_mask_[normal_label]) {
           legal_action_mask_[label] = true;
         }
       }
@@ -1273,34 +1214,96 @@ class ChessEnv : public Env<ChessEnvSpec>, public RenderableEnv {
         chess::BoardKey(board_, color_, castling_rights_, en_passant_);
   }
 
-  void StepGame(int label) {
+  void Play(int label) {
     const chess::Action action = chess::FromLabel(label);
     board_ = ApplyMove(board_, action, &castling_rights_, &en_passant_,
                        &halfmove_count_, &fullmove_count_);
     FlipState();
-    current_player_ = player_order_[color_];
-    ++step_count_;
     UpdateHistory();
     UpdateLegalActionMask();
+  }
 
-    const bool has_legal =
-        std::any_of(legal_action_mask_.begin(), legal_action_mask_.end(),
-                    [](bool value) { return value; });
-    done_ = !has_legal || halfmove_count_ >= 100 || HasInsufficientPieces() ||
-            RepetitionCount(seen_keys_[0]) >= 2 ||
-            step_count_ >= chess::kMaxTerminationSteps;
-    const bool is_checkmate = !has_legal && IsChecked(board_);
-    rewards_ = {0.0f, 0.0f};
-    if (is_checkmate) {
-      std::array<float, 2> color_rewards{1.0f, 1.0f};
-      color_rewards[color_] = -1.0f;
-      rewards_[player_order_[0]] = color_rewards[0];
-      rewards_[player_order_[1]] = color_rewards[1];
+  bool HasLegalMoves() const {
+    return std::any_of(legal_action_mask_.begin(), legal_action_mask_.end(),
+                       [](bool value) { return value; });
+  }
+};
+
+class ChessEnv : public Env<ChessEnvSpec>,
+                 public RenderableEnv,
+                 private ChessBoard {
+ public:
+  using Spec = ChessEnvSpec;
+  using Action = typename Env<ChessEnvSpec>::Action;
+
+  ChessEnv(const Spec& spec, int env_id) : Env<ChessEnvSpec>(spec, env_id) {}
+
+  bool IsDone() override { return done_; }
+
+  void Reset() override {
+    ResetBoard();
+    first_ = static_cast<int>(gen_() & 1U);
+    done_ = false;
+    WriteState({});
+  }
+
+  void Step(const Action& action) override {
+    const int act = action["action"_][0];
+    const int player = CurrentPlayer();
+    const bool in_range = act >= 0 && act < chess::kActions;
+    const bool illegal = !in_range || !legal_action_mask_[act];
+    if (in_range && chess::FromLabel(act).to >= 0) {
+      Play(act);
+    }
+    const bool has_legal = HasLegalMoves();
+    done_ = illegal || !has_legal || halfmove_count_ >= 100 ||
+            HasInsufficientPieces() || RepetitionCount(seen_keys_[0]) >= 2 ||
+            CurrentStep() >= chess::kMaxTerminationSteps;
+    std::array<float, 2> rewards{};
+    if (illegal) {
+      rewards = board_games::IllegalRewards(player);
+    } else if (!has_legal && IsChecked(board_)) {
+      rewards[player] = 1;
+      rewards[1 - player] = -1;
+    }
+    if (done_) {
+      legal_action_mask_.fill(true);
+    }
+    WriteState(rewards);
+  }
+
+  std::pair<int, int> RenderSize(int width, int height) const override {
+    return {width > 0 ? width : 256, height > 0 ? height : 256};
+  }
+
+  void Render(int width, int height, int camera_id,
+              unsigned char* rgb) override {
+    (void)camera_id;
+    board_games::DrawGrid(rgb, width, height, 8, 8);
+    for (int pos = 0; pos < chess::kSquares; ++pos) {
+      const int piece = board_[pos];
+      if (piece == 0) {
+        continue;
+      }
+      const int row = 7 - chess::Row(pos);
+      const int col = chess::Col(pos);
+      const int cx = col * width / 8 + width / 16;
+      const int cy = row * height / 8 + height / 16;
+      board_games::DrawCircle(rgb, width, height, cx, cy,
+                              std::min(width, height) / 24,
+                              piece > 0 ? board_games::Rgb{35, 35, 35}
+                                        : board_games::Rgb{235, 235, 225});
     }
   }
 
+ private:
+  int first_{0};
+  bool done_{true};
+
+  int CurrentPlayer() const { return first_ ^ color_; }
+
   void WriteObservationForPlayer(State* state, int player) const {
-    const bool current_view = current_player_ == player;
+    const bool current_view = CurrentPlayer() == player;
     chess::BoardHistory history =
         current_view ? board_history_ : chess::FlipHistory(board_history_);
     chess::CastlingRights rights = castling_rights_;
@@ -1340,7 +1343,7 @@ class ChessEnv : public Env<ChessEnvSpec>, public RenderableEnv {
       for (int col = 0; col < 8; ++col) {
         (*state)["obs"_](player, row, col, channel) = static_cast<float>(color);
         (*state)["obs"_](player, row, col, channel + 1) =
-            static_cast<float>(step_count_) /
+            static_cast<float>(CurrentStep()) /
             static_cast<float>(chess::kMaxTerminationSteps);
         for (int i = 0; i < 4; ++i) {
           (*state)["obs"_](player, row, col, channel + 2 + i) =
@@ -1371,7 +1374,7 @@ class ChessEnv : public Env<ChessEnvSpec>, public RenderableEnv {
     for (int i = 0; i < chess::kActions; ++i) {
       state["info:legal_action_mask"_][i] = legal_action_mask_[i];
     }
-    state["info:current_player"_] = current_player_;
+    state["info:current_player"_] = CurrentPlayer();
     state["info:en_passant"_] = en_passant_;
     state["info:fullmove_count"_] = fullmove_count_;
     state["info:halfmove_count"_] = halfmove_count_;

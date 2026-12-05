@@ -46,6 +46,7 @@ class ShapeSpec {
   ShapeSpec() = default;
   ShapeSpec(int element_size, std::vector<int> shape_vec)
       : element_size(element_size), shape(std::move(shape_vec)) {}
+  bool IsPlayer() const { return !shape.empty() && shape.front() == -1; }
   [[nodiscard]] ShapeSpec Batch(int batch_size) const {
     std::vector<int> new_shape = {batch_size};
     new_shape.insert(new_shape.end(), shape.begin(), shape.end());

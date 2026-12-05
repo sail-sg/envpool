@@ -81,14 +81,12 @@ class Env {
  private:
   StateBufferQueue* sbq_;
   int order_, current_step_{-1};
-  bool is_single_player_;
   StateBuffer::WritableSlice slice_;
   // for parsing single env action from input action batch
-  std::vector<ShapeSpec> action_specs_;
-  std::vector<bool> is_player_action_;
   std::shared_ptr<std::vector<Array>> action_batch_;
   std::vector<Array> raw_action_;
   int env_index_;
+  std::vector<int> player_rows_;
 
  public:
   using Spec = EnvSpec;
@@ -115,69 +113,53 @@ class Env {
         spec_(spec),
         env_id_(env_id),
         seed_(ResolveSeed(spec, env_id)),
-        gen_(seed_),
-        is_single_player_(max_num_players_ == 1),
-        action_specs_(spec.action_spec.template AllValues<ShapeSpec>()),
-        is_player_action_(Transform(action_specs_, [](const ShapeSpec& s) {
-          return (!s.shape.empty() && s.shape[0] == -1);
-        })) {
+        gen_(seed_) {
     slice_.done_write = [] { LOG(INFO) << "Use `Allocate` to write state."; };
   }
 
   virtual ~Env() = default;
 
+  // Fixed-slot environments can validate controls for live players before
+  // any action in the batch reaches a worker.
+  virtual bool IsValidAction(const std::vector<Array>&, int,
+                             const std::vector<int>&) const {
+    return true;
+  }
+
   void SetAction(std::shared_ptr<std::vector<Array>> action_batch,
-                 int env_index) {
+                 int env_index, std::vector<int> player_rows) {
     action_batch_ = std::move(action_batch);
     env_index_ = env_index;
+    player_rows_ = std::move(player_rows);
   }
 
   void ParseAction() {
     raw_action_.clear();
-    std::size_t action_size = action_batch_->size();
-    if (is_single_player_) {
-      for (std::size_t i = 0; i < action_size; ++i) {
-        if (is_player_action_[i]) {
-          raw_action_.emplace_back(
-              (*action_batch_)[i].Slice(env_index_, env_index_ + 1));
-        } else {
-          raw_action_.emplace_back((*action_batch_)[i][env_index_]);
+    // Single-player pools use the environment index directly. Otherwise
+    // the sender has already grouped the player rows in input order.
+    int start = env_index_;
+    int end = start + 1;
+    bool contiguous = true;
+    if (max_num_players_ > 1 || !player_rows_.empty()) {
+      start = player_rows_.empty() ? 0 : player_rows_.front();
+      end = player_rows_.empty() ? 0 : player_rows_.back() + 1;
+      contiguous = player_rows_.size() == static_cast<std::size_t>(end - start);
+    }
+    for (std::size_t i = 0; i < action_batch_->size(); ++i) {
+      const auto& array = (*action_batch_)[i];
+      const auto& spec = spec_.action_shapes[i];
+      if (!spec.IsPlayer()) {
+        raw_action_.emplace_back(array[env_index_]);
+      } else if (contiguous) {
+        raw_action_.emplace_back(array.Slice(start, end));
+      } else {
+        auto shape = spec;
+        shape.shape[0] = player_rows_.size();
+        Array gathered(shape);
+        for (std::size_t j = 0; j < player_rows_.size(); ++j) {
+          gathered[j].Assign(array[player_rows_[j]]);
         }
-      }
-    } else {
-      std::vector<int> env_player_index;
-      int* player_env_id = static_cast<int*>((*action_batch_)[1].Data());
-      int player_offset = (*action_batch_)[1].Shape(0);
-      for (int i = 0; i < player_offset; ++i) {
-        if (player_env_id[i] == env_id_) {
-          env_player_index.push_back(i);
-        }
-      }
-      int player_num = env_player_index.size();
-      bool continuous = false;
-      int start = 0;
-      int end = 0;
-      if (player_num > 0) {
-        start = env_player_index[0];
-        end = env_player_index[player_num - 1] + 1;
-        continuous = (player_num == end - start);
-      }
-      for (std::size_t i = 0; i < action_size; ++i) {
-        if (is_player_action_[i]) {
-          if (continuous) {
-            raw_action_.emplace_back((*action_batch_)[i].Slice(start, end));
-          } else {
-            action_specs_[i].shape[0] = player_num;
-            Array arr(action_specs_[i]);
-            for (int j = 0; j < player_num; ++j) {
-              int player_index = env_player_index[j];
-              arr[j].Assign((*action_batch_)[i][player_index]);
-            }
-            raw_action_.emplace_back(std::move(arr));
-          }
-        } else {
-          raw_action_.emplace_back((*action_batch_)[i][env_index_]);
-        }
+        raw_action_.emplace_back(std::move(gathered));
       }
     }
   }

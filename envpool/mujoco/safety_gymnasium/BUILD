@@ -20,7 +20,10 @@ load("//third_party/safety_gymnasium:defs.bzl", "safety_scenes")
 
 package(default_visibility = ["//visibility:public"])
 
-safety_scenes(name = "export")
+safety_scenes(
+    name = "export",
+    registry = "registry.json",
+)
 
 filegroup(
     name = "assets",
@@ -70,6 +73,7 @@ py_library(
     name = "safety_gymnasium",
     srcs = ["__init__.py"],
     data = [
+        "registry.json",
         ":assets",
         ":safety_gymnasium_envpool",
         "//envpool/mujoco:gen_mujoco_gym_xml",

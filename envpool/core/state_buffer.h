@@ -91,9 +91,10 @@ class StateBuffer {
       DCHECK_LE((std::size_t)shared_offset + 1, batch_);
       DCHECK_LE((std::size_t)(player_offset + num_players),
                 batch_ * max_num_players_);
-      if (order != -1 && max_num_players_ == 1) {
-        // single player with sync setting: return ordered data
-        player_offset = shared_offset = order;
+      if (order != -1) {
+        // Only synchronous pools with a fixed player count assign an order.
+        shared_offset = order;
+        player_offset = order * num_players;
       }
       std::vector<Array> state;
       state.reserve(arrays_.size());

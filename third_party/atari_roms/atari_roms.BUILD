@@ -12,16 +12,24 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+_MULTIPLAYER_ONLY = [
+    "ROM/combat/combat.bin",
+    "ROM/joust/joust.bin",
+    "ROM/maze_craze/maze_craze.bin",
+    "ROM/warlords/warlords.bin",
+]
+
 filegroup(
     name = "roms",
     srcs = glob(
         ["ROM/*/*.bin"],
-        exclude = [
-            "ROM/combat/combat.bin",
-            "ROM/joust/joust.bin",
-            "ROM/maze_craze/maze_craze.bin",
-            "ROM/warlords/warlords.bin",
-        ],
+        exclude = _MULTIPLAYER_ONLY,
     ),
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "multiplayer_only",
+    srcs = _MULTIPLAYER_ONLY,
     visibility = ["//visibility:public"],
 )

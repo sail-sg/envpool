@@ -244,6 +244,14 @@ cc_library(
 pybind_library(
     name = "py_envpool",
     hdrs = ["py_envpool.h"],
+    additional_linker_inputs = select({
+        "//:linux": ["hide_cpp.lds"],
+        "//conditions:default": [],
+    }),
+    linkopts = select({
+        "//:linux": ["-Wl,--version-script=$(execpath :hide_cpp.lds)"],
+        "//conditions:default": [],
+    }),
     deps = [
         ":envpool",
         ":xla",

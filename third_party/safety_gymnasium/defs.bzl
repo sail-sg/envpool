@@ -17,21 +17,23 @@
 def _scenes_impl(ctx):
     assets = ctx.actions.declare_directory("scenes")
     catalog = ctx.actions.declare_file("catalog.inc")
+    registry = ctx.outputs.registry
     ctx.actions.run(
         executable = ctx.executable._export,
-        outputs = [assets, catalog],
-        arguments = [assets.path, catalog.path],
+        outputs = [assets, catalog, registry],
+        arguments = [assets.path, catalog.path, registry.path],
         mnemonic = "ExportSafetyGymnasium",
         use_default_shell_env = True,
     )
     return [
-        DefaultInfo(files = depset([assets, catalog])),
+        DefaultInfo(files = depset([assets, catalog, registry])),
         OutputGroupInfo(assets = depset([assets]), catalog = depset([catalog])),
     ]
 
 safety_scenes = rule(
     implementation = _scenes_impl,
     attrs = {
+        "registry": attr.output(mandatory = True),
         "_export": attr.label(
             default = Label("//third_party/safety_gymnasium:export"),
             executable = True,

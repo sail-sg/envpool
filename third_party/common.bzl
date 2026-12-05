@@ -38,6 +38,13 @@ Args:
     substitutions: A dictionary mapping strings to their substitutions.
 """
 
+def force_include(header):
+    """Include a standard header missing from an upstream C++ target."""
+    return select({
+        "@envpool//:windows": ["/FI" + header],
+        "//conditions:default": ["-include", header],
+    })
+
 def template_rule_impl(ctx):
     """Helper function for template_rule."""
     ctx.actions.expand_template(

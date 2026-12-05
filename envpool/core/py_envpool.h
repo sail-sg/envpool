@@ -24,6 +24,7 @@
 
 #include <exception>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -242,6 +243,9 @@ class PyEnvPool : public EnvPool {
    * py api
    */
   void PySend(const std::vector<py::array>& action) {
+    if (action.size() != EnvPool::Action::kSize) {
+      throw std::invalid_argument("Wrong number of action arrays");
+    }
     std::vector<Array> arr;
     arr.reserve(action.size());
     ToArray(action, py_spec.action_spec, &arr);

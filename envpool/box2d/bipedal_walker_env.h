@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "envpool/core/env.h"
+#include "opencv2/core.hpp"
 
 namespace box2d {
 
@@ -40,46 +41,77 @@ struct BipedalWalkerCloudPoly {
 
 class BipedalWalkerLidarCallback : public b2RayCastCallback {
  public:
-  float fraction;
+  float fraction = 1.0F;
 
   float ReportFixture(b2Fixture* fixture, const b2Vec2& point,
                       const b2Vec2& normal, float fraction) override;
 };
 
-class BipedalWalkerBox2dEnv : public RenderableEnv {
-  const float kFPS = 50;
-  const float kScaleFloat = 30.0;
-  const double kScaleDouble = 30.0;
-  const float kMotorsTorque = 80;
-  const float kSpeedHip = 4;
-  const float kSpeedKnee = 6;
-  const double kLidarRange = 160 / kScaleDouble;
-  const double kInitialRandom = 5;
-  const std::array<std::array<double, 2>, 5> kHullPoly = {{
+// The single walker and PettingZoo Multiwalker use the same terrain, body
+// geometry, motor controller, contact sensors and 24-dimensional
+// proprioception.
+class WalkerWorld {
+ protected:
+  static constexpr float kFPS = 50;
+  static constexpr float kScaleFloat = 30.0;
+  static constexpr double kScaleDouble = 30.0;
+  static constexpr float kMotorsTorque = 80;
+  static constexpr float kSpeedHip = 4;
+  static constexpr float kSpeedKnee = 6;
+  static constexpr double kLidarRange = 160 / kScaleDouble;
+  static constexpr double kInitialRandom = 5;
+  static constexpr std::array<std::array<double, 2>, 5> kHullPoly = {{
       {-30, 9},
       {6, 9},
       {34, 1},
       {34, -8},
       {-30, -8},
   }};
-  const double kLegDown = -8 / kScaleDouble;
-  const double kLegW = 8 / kScaleDouble;
-  const double kLegH = 34 / kScaleDouble;
-  const double kViewportW = 600;
-  const double kViewportH = 400;
-  const double kTerrainStep = 14 / kScaleDouble;
-  const double kTerrainHeight = kViewportH / kScaleDouble / 4;
-  const float kFriction = 2.5;
-  static const int kTerrainLength = 200;
-  static const int kTerrainGrass = 10;
-  static const int kTerrainStartpad = 20;
-  static const int kLidarNum = 10;
-  static const int kGrass = 0;
-  static const int kStump = 1;
-  static const int kStairs = 2;
-  static const int kPit = 3;
-  static const int kStates = 4;
+  static constexpr double kLegDown = -8 / kScaleDouble;
+  static constexpr double kLegW = 8 / kScaleDouble;
+  static constexpr double kLegH = 34 / kScaleDouble;
+  static constexpr double kViewportW = 600;
+  static constexpr double kViewportH = 400;
+  static constexpr double kTerrainStep = 14 / kScaleDouble;
+  static constexpr double kTerrainHeight = kViewportH / kScaleDouble / 4;
+  static constexpr float kFriction = 2.5;
+  static constexpr int kTerrainLength = 200;
+  static constexpr int kTerrainGrass = 10;
+  static constexpr int kTerrainStartpad = 20;
+  static constexpr int kLidarNum = 10;
+  static constexpr int kGrass = 0;
+  static constexpr int kStump = 1;
+  static constexpr int kStairs = 2;
+  static constexpr int kPit = 3;
+  static constexpr int kStates = 4;
 
+  struct Walker {
+    b2Body* hull = nullptr;
+    std::array<b2Body*, 4> legs{};
+    std::array<float, 4> ground_contact{};
+    std::array<b2RevoluteJoint*, 4> joints{};
+    std::array<BipedalWalkerLidarCallback, kLidarNum> lidar{};
+
+    void Create(b2World* world, double x, float force, const b2Filter& filter);
+    void Destroy(b2World* world);
+    void Contact(b2Body* a, b2Body* b, bool touching);
+    float Control(const float* action);
+    void Observe(b2World* world, float* out);
+    b2Vec2 Ray(int i) const;
+  };
+
+  std::unique_ptr<b2World> world_;
+  std::vector<b2Body*> terrain_;
+  std::vector<BipedalWalkerCloudPoly> cloud_poly_;
+  void GenerateTerrain(std::mt19937* gen, int length, bool hardcore);
+  cv::Mat DrawWorld(double scroll, const Walker* walkers, int count,
+                    const b2Body* package = nullptr, int ray = -1) const;
+
+ private:
+  void CreateTerrain(std::vector<b2Vec2> poly);
+};
+
+class BipedalWalkerBox2dEnv : public RenderableEnv, protected WalkerWorld {
   friend class BipedalWalkerContactDetector;
 
  protected:
@@ -92,17 +124,7 @@ class BipedalWalkerBox2dEnv : public RenderableEnv {
   float initial_force_{0.0f};
   std::vector<float> terrain_edge_path2_, terrain_poly_path4_, leg_path4_,
       hull_path5_;
-  std::vector<BipedalWalkerCloudPoly> cloud_poly_;
-
-  // box2d related
-  std::unique_ptr<b2World> world_;
-  b2Body* hull_{nullptr};
-  std::vector<b2Vec2> hull_poly_;
-  std::vector<b2Body*> terrain_;
-  std::array<b2Body*, 4> legs_;
-  std::array<float, 4> ground_contact_;
-  std::array<b2RevoluteJoint*, 4> joints_;
-  std::array<BipedalWalkerLidarCallback, kLidarNum> lidar_;
+  Walker walker_;
   std::unique_ptr<BipedalWalkerContactDetector> listener_;
   [[nodiscard]] std::array<float, 7> BodyState(const b2Body* body) const;
   [[nodiscard]] std::vector<float> CloudPolyState() const;
@@ -120,7 +142,6 @@ class BipedalWalkerBox2dEnv : public RenderableEnv {
   void ResetBox2d(std::mt19937* gen);
   void StepBox2d(std::mt19937* gen, float action0, float action1, float action2,
                  float action3);
-  void CreateTerrain(std::vector<b2Vec2> poly);
 };
 
 class BipedalWalkerContactDetector : public b2ContactListener {

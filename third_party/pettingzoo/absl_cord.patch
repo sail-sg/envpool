@@ -1,0 +1,9 @@
+--- a/absl/strings/BUILD.bazel
++++ b/absl/strings/BUILD.bazel
+@@ -714,6 +714,5 @@
+         "//absl/types:compare",
+         "//absl/types:optional",
+         "//absl/types:span",
+-        "@do_not_use_for_gloop_visibility_only//gloop/base:fprint",
+     ],
+ )

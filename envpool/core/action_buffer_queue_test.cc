@@ -33,7 +33,7 @@ using ActionSlice = typename ActionBufferQueue::ActionSlice;
 TEST(ActionBufferQueueTest, Concurrent) {
   std::size_t num_envs = 1000;
   ActionBufferQueue queue(num_envs);
-  std::srand(std::time(nullptr));
+  std::mt19937 gen(0);
   std::size_t mul = 2000;
   std::vector<ActionSlice> actions;
   actions.reserve(num_envs);
@@ -47,7 +47,7 @@ TEST(ActionBufferQueueTest, Concurrent) {
   std::vector<std::size_t> env_num(mul);
   for (std::size_t m = 0; m < mul; ++m) {
     flag[m] = 1;
-    env_num[m] = std::rand() % (num_envs - 1) + 1;
+    env_num[m] = gen() % (num_envs - 1) + 1;
   }
 
   std::thread send([&] {
@@ -73,4 +73,6 @@ TEST(ActionBufferQueueTest, Concurrent) {
   recv.join();
   send.join();
   EXPECT_EQ(queue.SizeApprox(), num_envs);
+  queue.Stop(1);
+  EXPECT_FALSE(queue.Dequeue().has_value());
 }

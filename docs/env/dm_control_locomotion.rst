@@ -255,7 +255,7 @@ is unnecessary.
 
 Official XML, skins, textures, and LabMaze 1.0.6 sources are fetched at build
 time. The needed texture styles, model assets, motion clips, and license
-notices ship separately in ``envpool-assets>=0.4.1,<0.5.0``, keeping the main
+notices ship separately in ``envpool-assets``, keeping the main
 ``envpool`` wheel below the PyPI size limit. Source builds use the generated
 Bazel assets directly, and the main wheel retains the native code's license
 notices. The CMU 2019 clip used to initialize Soccer and all 36 CMU 2020

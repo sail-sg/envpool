@@ -8,7 +8,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Shared Gymnasium Box2D oracle setup and LunarLander inputs."""
+"""Shared Box2D oracle setup, walker terrain and LunarLander inputs."""
 
 import importlib.machinery
 import importlib.util
@@ -103,3 +103,37 @@ def lunar_draws(
         rng.uniform.side_effect = draws
         yield
         assert rng.uniform.call_count == len(draws)
+
+
+def set_walker_terrain(base: Any, edges: Any, clouds: Any) -> None:
+    """Install the native ground profile and clouds before creating walkers."""
+    from Box2D.b2 import edgeShape, fixtureDef
+
+    base.terrain_poly = []
+    for idx, edge in enumerate(edges):
+        p1 = tuple(float(v) for v in edge[0])
+        p2 = tuple(float(v) for v in edge[1])
+        body = base.world.CreateStaticBody(
+            fixtures=fixtureDef(
+                shape=edgeShape(vertices=[p1, p2]),
+                friction=2.5,
+                categoryBits=0x0001,
+            )
+        )
+        color = (76, 255 if idx % 2 == 0 else 204, 76)
+        body.color1 = color
+        body.color2 = color
+        base.terrain.append(body)
+        base.terrain_poly.append((
+            [p1, p2, (p2[0], 0.0), (p1[0], 0.0)],
+            (102, 153, 76),
+        ))
+    base.terrain.reverse()
+    base.cloud_poly = [
+        (
+            [tuple(float(v) for v in point) for point in poly],
+            float(poly[:, 0].min()),
+            float(poly[:, 0].max()),
+        )
+        for poly in clouds
+    ]
