@@ -10,7 +10,7 @@ When you install the EnvPool wheel, pip also installs four data packages.
 In the ``0.5.x`` series, ``envpool-assets`` includes the MNIST training split,
 Safety-Gymnasium scenes and multiplayer Atari cartridges.
 ``envpool-assets-mujoco-large`` now includes the DeepMind Control Suite models.
-The other two packages contain MJLab and MuJoCo Playground humanoid assets.
+The other two packages contain MuJoCo Playground humanoid assets and MJLab assets.
 Bazel builds use the same data directly from their build outputs.
 
 We use `bazel <https://bazel.build/>`_ to build EnvPool. Comparing with

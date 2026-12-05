@@ -6,14 +6,9 @@
 Welcome to EnvPool!
 ===================
 
-**EnvPool** is a C++-based batched environment pool with pybind11 and thread
-pool. It has high performance (~1M raw FPS on Atari games / ~3M FPS with Mujoco
-physics engine in DGX-A100) and compatible APIs (supports both gym and dm_env,
-both sync and async, both single and multi player environment).
+**EnvPool** runs reinforcement learning environments in batches using a C++
+thread pool. It supports Gymnasium and DeepMind's ``dm_env`` interfaces.
 
-Here are EnvPool's several highlights:
-
-- Compatible with OpenAI ``gym`` APIs and DeepMind ``dm_env`` APIs;
 - Manage a pool of envs, interact with the envs in batched APIs by default;
 - Support both synchronous execution and asynchronous execution;
 - Support both single player and multi-player environment;
@@ -88,29 +83,29 @@ stable version through `envpool.readthedocs.io/en/stable/
    :caption: Environment
 
    env/atari
-   env/box2d
-   env/classic_control
-   env/dm_control
-   env/dm_control_locomotion
-   env/gfootball
-   env/gymnax
-   env/highway
-   env/jumanji
-   env/craftax
-   env/marlgrid
-   env/mpe2
-   env/minigrid
-   env/xminigrid
-   env/gymnasium_robotics
-   env/metaworld
    env/mujoco_gym
-   env/myosuite
-   env/pgx
-   env/procgen
+   env/classic_control
    env/toy_text
    env/vizdoom
+   env/dm_control
+   env/dm_control_locomotion
+   env/box2d
+   env/procgen
+   env/minigrid
+   env/gymnasium_robotics
+   env/highway
+   env/gfootball
+   env/metaworld
+   env/myosuite
+   env/pgx
+   env/jumanji
    env/mujoco_playground
+   env/marlgrid
+   env/craftax
    env/mjlab
+   env/mpe2
+   env/xminigrid
+   env/gymnax
    env/safety_gymnasium
    env/mo_gymnasium
    env/crafter
