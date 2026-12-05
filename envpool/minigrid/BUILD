@@ -95,17 +95,32 @@ py_library(
     ],
 )
 
-py_test(
-    name = "babyai_align_test",
-    size = "enormous",
+py_library(
+    name = "test_utils",
+    testonly = True,
     srcs = [
-        "babyai_align_test.py",
         "babyai_test_utils.py",
+        "minigrid_test_utils.py",
     ],
     imports = ["../.."],
     deps = [
         ":minigrid",
+        "//envpool:registration",
+        requirement("gymnasium"),
+        requirement("minigrid"),
+        requirement("numpy"),
+    ],
+)
+
+py_test(
+    name = "babyai_align_test",
+    size = "enormous",
+    srcs = ["babyai_align_test.py"],
+    imports = ["../.."],
+    deps = [
+        ":minigrid",
         ":minigrid_registration",
+        ":test_utils",
         requirement("absl-py"),
         requirement("gymnasium"),
         requirement("numpy"),
@@ -116,33 +131,13 @@ py_test(
 py_test(
     name = "babyai_deterministic_test",
     size = "enormous",
-    srcs = [
-        "babyai_deterministic_test.py",
-        "babyai_test_utils.py",
-    ],
+    srcs = ["babyai_deterministic_test.py"],
     imports = ["../.."],
     deps = [
         ":minigrid",
         ":minigrid_registration",
+        ":test_utils",
         "//envpool/python:seed_test_utils",
-        requirement("absl-py"),
-        requirement("gymnasium"),
-        requirement("numpy"),
-        requirement("minigrid"),
-    ],
-)
-
-py_test(
-    name = "babyai_render_test",
-    size = "enormous",
-    srcs = [
-        "babyai_render_test.py",
-        "babyai_test_utils.py",
-    ],
-    imports = ["../.."],
-    deps = [
-        ":minigrid",
-        ":minigrid_registration",
         requirement("absl-py"),
         requirement("gymnasium"),
         requirement("numpy"),
@@ -158,6 +153,7 @@ py_test(
     deps = [
         ":minigrid",
         ":minigrid_registration",
+        ":test_utils",
         requirement("absl-py"),
         requirement("gymnasium"),
         requirement("numpy"),
@@ -200,6 +196,7 @@ py_test(
     deps = [
         ":minigrid",
         ":minigrid_registration",
+        ":test_utils",
         requirement("absl-py"),
         requirement("gymnasium"),
         requirement("numpy"),

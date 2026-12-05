@@ -15,7 +15,7 @@
 
 from __future__ import annotations
 
-from typing import Any, cast
+from typing import Any
 
 import numpy as np
 from absl.testing import absltest
@@ -26,9 +26,8 @@ from envpool.python.seed_test_utils import check_seeded_resets
 from envpool.registration import make_gym
 
 
-def _max_debug_steps(env: Any, num_envs: int) -> int:
-    states = cast(Any, env)._debug_states(np.arange(num_envs, dtype=np.int32))
-    return max(int(state.max_steps) for state in states)
+def _max_debug_steps(env: Any) -> int:
+    return max(int(state.max_steps) for state in env.debug_states())
 
 
 class BabyAIEnvPoolDeterministicTest(absltest.TestCase):
@@ -73,7 +72,7 @@ class BabyAIEnvPoolDeterministicTest(absltest.TestCase):
                 self._obs_from_reset(env1.reset()),
             )
             if total is None:
-                total = _max_debug_steps(env0, num_envs)
+                total = _max_debug_steps(env0)
             for _ in range(total):
                 action = np.array([act_space.sample() for _ in range(num_envs)])
                 obs0, rew0, term0, trunc0, info0 = env0.step(action)
@@ -111,7 +110,7 @@ class BabyAIEnvPoolDeterministicTest(absltest.TestCase):
             obs0 = self._obs_from_reset(env0.reset())
             obs1 = self._obs_from_reset(env1.reset())
             if total is None:
-                total = _max_debug_steps(env0, num_envs)
+                total = _max_debug_steps(env0)
             differs = any(
                 not np.array_equal(obs0[key], obs1[key]) for key in obs0
             )

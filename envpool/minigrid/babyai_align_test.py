@@ -24,10 +24,9 @@ from absl.testing import absltest
 import envpool.minigrid.registration  # noqa: F401
 from envpool.minigrid.babyai_test_utils import (
     babyai_task_ids,
-    debug_state,
-    mission_from_obs,
     patch_verifier_state,
 )
+from envpool.minigrid.minigrid_test_utils import debug_state, mission_from_obs
 from envpool.registration import make_gymnasium
 
 

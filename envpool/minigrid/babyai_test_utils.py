@@ -15,11 +15,9 @@
 
 from __future__ import annotations
 
-from typing import Any, cast
+from typing import Any
 
-import numpy as np
 from minigrid.core.constants import COLOR_NAMES
-from minigrid.core.grid import Grid
 from minigrid.core.world_object import WorldObj
 from minigrid.envs.babyai.core.verifier import (
     AfterInstr,
@@ -33,7 +31,7 @@ from minigrid.envs.babyai.core.verifier import (
     PutNextInstr,
 )
 
-from envpool.minigrid import decode_mission
+from envpool.minigrid.minigrid_test_utils import restore_scene
 from envpool.registration import list_all_envs
 
 _BABYAI_NUM_TASKS = 96
@@ -66,35 +64,6 @@ def babyai_task_ids() -> list[str]:
     return task_ids
 
 
-def mission_from_obs(obs: dict[str, np.ndarray]) -> str:
-    """Decode the first mission string from an EnvPool BabyAI observation."""
-    mission = obs["mission"]
-    arr = np.asarray(mission)
-    if arr.ndim == 1:
-        return cast(str, decode_mission(arr))
-    decoded = cast(np.ndarray, decode_mission(arr))
-    return cast(str, decoded[0])
-
-
-def debug_state(env: Any, env_id: int = 0) -> Any:
-    """Fetch one C++ debug-state snapshot from an EnvPool BabyAI env."""
-    debug_states = cast(Any, env)._debug_states(
-        np.asarray([env_id], dtype=np.int32)
-    )
-    return debug_states[0]
-
-
-def patch_render_state(env: Any, debug_state: Any, elapsed_step: int) -> None:
-    """Patch an upstream BabyAI env into the provided render state."""
-    env.grid = _rebuild_grid(debug_state)
-    env.agent_pos = tuple(debug_state.agent_pos)
-    env.agent_dir = int(debug_state.agent_dir)
-    env.mission = debug_state.mission
-    env.carrying = _rebuild_carrying(debug_state)
-    env.max_steps = int(debug_state.max_steps)
-    env.step_count = int(elapsed_step)
-
-
 def patch_verifier_state(
     env: Any,
     task_id: str,
@@ -102,62 +71,14 @@ def patch_verifier_state(
     elapsed_step: int,
 ) -> None:
     """Patch an upstream BabyAI env into the provided verifier state."""
-    patch_render_state(env, debug_state, elapsed_step)
+    restore_scene(env, debug_state, elapsed_step)
+    env.max_steps = int(debug_state.max_steps)
+    if env.carrying is not None:
+        env.carrying.init_pos = (-1, -1)
+        env.carrying.cur_pos = (-1, -1)
     env.instrs = _parse_instr(task_id, env.mission)
     env.instrs.reset_verifier(env)
     _attach_carrying_to_put_next(env.instrs, env.carrying)
-
-
-def _decode_obj(type_idx: int, color_idx: int, state: int) -> WorldObj | None:
-    return WorldObj.decode(int(type_idx), int(color_idx), int(state))
-
-
-def _rebuild_grid(debug_state: Any) -> Grid:
-    width = int(debug_state.width)
-    height = int(debug_state.height)
-    grid = Grid(width, height)
-    grid_data = np.asarray(debug_state.grid, dtype=np.uint8).reshape((
-        width,
-        height,
-        3,
-    ))
-    contains_data = np.asarray(
-        debug_state.grid_contains,
-        dtype=np.uint8,
-    ).reshape((width, height, 3))
-    for x in range(width):
-        for y in range(height):
-            obj = _decode_obj(*grid_data[x, y])
-            if obj is not None:
-                contains = _decode_obj(*contains_data[x, y])
-                if contains is not None:
-                    obj.contains = contains
-                obj.init_pos = (x, y)
-                obj.cur_pos = (x, y)
-            grid.set(x, y, obj)
-    return grid
-
-
-def _rebuild_carrying(debug_state: Any) -> WorldObj | None:
-    if not debug_state.has_carrying:
-        return None
-    carrying = _decode_obj(
-        int(debug_state.carrying_type),
-        int(debug_state.carrying_color),
-        int(debug_state.carrying_state),
-    )
-    assert carrying is not None
-    if debug_state.carrying_has_contains:
-        contains = _decode_obj(
-            int(debug_state.carrying_contains_type),
-            int(debug_state.carrying_contains_color),
-            int(debug_state.carrying_contains_state),
-        )
-        if contains is not None:
-            carrying.contains = contains
-    carrying.init_pos = (-1, -1)
-    carrying.cur_pos = (-1, -1)
-    return carrying
 
 
 def _parse_instr(task_id: str, mission: str) -> Instr:
