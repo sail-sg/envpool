@@ -45,7 +45,7 @@ sys.modules["envpool.craftax"] = craftax
 sys.modules["envpool.craftax.registration"] = craftax.registration
 sys.modules["envpool.craftax.craftax_envpool"] = craftax.craftax_envpool
 
-__version__ = "1.2.8"
+__version__ = "1.2.9"
 __all__ = [
     "register",
     "make",
