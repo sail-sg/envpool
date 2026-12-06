@@ -151,32 +151,11 @@ Example:
     viewer.reset()
     viewer.render()
 
-Representative first-frame compares for EnvPool families that support
-rendering. In each
-panel, EnvPool is on the left and the reference output is on the right. For
-Box2D, Classic Control, MiniGrid, MuJoCo, Gymnasium-Robotics, and MyoSuite,
-the reference is the upstream Python renderer. For Atari, Procgen, and
-VizDoom, the reference is the exact in-tree render oracle used by the test
-suite. Google Research Football is intentionally excluded here because its
-render API is unsupported.
+Each panel shows the first frame from EnvPool on the left and the reference
+frame on the right. Atari, ViZDoom, and Procgen use the reference frames from
+their render tests. The other examples use the upstream Python renderers.
 
 .. image:: ../_static/render_samples/atari_oracle_compare.png
-    :width: 900px
-    :align: center
-
-.. image:: ../_static/render_samples/box2d_official_compare.png
-    :width: 900px
-    :align: center
-
-.. image:: ../_static/render_samples/classic_control_official_compare.png
-    :width: 900px
-    :align: center
-
-.. image:: ../_static/render_samples/minigrid_official_compare.png
-    :width: 900px
-    :align: center
-
-.. image:: ../_static/render_samples/procgen_oracle_compare.png
     :width: 900px
     :align: center
 
@@ -184,11 +163,31 @@ render API is unsupported.
     :width: 900px
     :align: center
 
-.. image:: ../_static/render_samples/gymnasium_robotics_official_compare.png
+.. image:: ../_static/render_samples/classic_control_official_compare.png
+    :width: 900px
+    :align: center
+
+.. image:: ../_static/render_samples/vizdoom_oracle_compare.png
     :width: 900px
     :align: center
 
 .. image:: ../_static/render_samples/mujoco_dmc_official_compare.png
+    :width: 900px
+    :align: center
+
+.. image:: ../_static/render_samples/box2d_official_compare.png
+    :width: 900px
+    :align: center
+
+.. image:: ../_static/render_samples/procgen_oracle_compare.png
+    :width: 900px
+    :align: center
+
+.. image:: ../_static/render_samples/minigrid_official_compare.png
+    :width: 900px
+    :align: center
+
+.. image:: ../_static/render_samples/gymnasium_robotics_official_compare.png
     :width: 900px
     :align: center
 
@@ -201,10 +200,6 @@ render API is unsupported.
     :align: center
 
 .. image:: ../_static/render_samples/myosuite_myodm_official_compare.png
-    :width: 900px
-    :align: center
-
-.. image:: ../_static/render_samples/vizdoom_oracle_compare.png
     :width: 900px
     :align: center
 
@@ -275,9 +270,8 @@ Data Output Format
        ``info["env_id"]`` stores the finished env ids
      - TimeStep(StepType, obs|info|env_id, rew, discount or 1 - done)
 
-Note: ``gym.reset()`` doesn't support async step setting because it cannot get
-``env_id`` from ``reset()`` function, so it's better to use low-level APIs such
-as ``send`` and ``recv``.
+In asynchronous mode, start with ``env.async_reset()``. Use ``env.recv()`` to
+get the next batch and ``env.send()`` to submit actions for those environment IDs.
 
 
 Batch Size
@@ -298,9 +292,13 @@ The synchronous step is a special case by using the above API:
 Auto Reset
 ----------
 
-EnvPool enables auto-reset by default. Let's suppose an environment that has a
-``max_episode_steps = 3``. When we call ``env.step(action)`` five consecutive
-times, the following would happen:
+By default, EnvPool resets an environment on the step after an episode ends.
+The ``AutoReset`` variants of :doc:`Craftax <../env/craftax>` reset on the
+terminal step itself. With Gymnasium 1.1 or later, check
+``env.metadata["autoreset_mode"]`` to see which behavior a pool uses.
+
+With the default behavior and ``max_episode_steps = 3``, five consecutive
+calls to ``env.step(action)`` work as follows.
 
 1. the first call would trigger ``env.reset()`` and return with
    ``done = False`` and ``reward = 0``, i.e., the action will be discarded;

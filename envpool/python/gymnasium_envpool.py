@@ -25,27 +25,20 @@ from .data import gymnasium_structure
 from .envpool import EnvPoolMixin
 from .utils import check_key_duplication
 
-try:
-    from gymnasium.vector import VectorEnv as _GymnasiumVectorEnv
-except (AttributeError, ImportError):
-    _VECTOR_ENV_CLS: type | None = None
-else:
-    _VECTOR_ENV_CLS = _GymnasiumVectorEnv
-
-try:
-    from gymnasium.vector.vector_env import AutoresetMode as _AutoresetMode
-except (AttributeError, ImportError):
-    _AUTORESET_MODE = None
-else:
-    _AUTORESET_MODE = _AutoresetMode.NEXT_STEP
+_AUTORESET_MODE = getattr(gymnasium.vector, "AutoresetMode", None)
 
 
-def _gymnasium_base_classes() -> tuple[type, ...]:
-    if _VECTOR_ENV_CLS is None:
-        return (gymnasium.Env,)
-    if issubclass(_VECTOR_ENV_CLS, gymnasium.Env):
-        return (_VECTOR_ENV_CLS,)
-    return (_VECTOR_ENV_CLS, gymnasium.Env)
+def _metadata(auto_reset: bool | None = None) -> dict[str, Any]:
+    metadata: dict[str, Any] = {"render_modes": ["rgb_array", "human"]}
+    if _AUTORESET_MODE is not None:
+        metadata["autoreset_mode"] = (
+            _AUTORESET_MODE.SAME_STEP
+            if auto_reset
+            else _AUTORESET_MODE.NEXT_STEP
+        )
+    elif auto_reset is not None:
+        metadata["autoreset_mode"] = "SameStep" if auto_reset else "NextStep"
+    return metadata
 
 
 def _env_ids_from_reset_options(
@@ -74,16 +67,13 @@ def _env_ids_from_reset_options(
 
 
 class GymnasiumEnvPoolMixin:
-    """Special treatment for gymnasim API."""
+    """Gymnasium API for vectorized environments."""
 
-    metadata = (
-        {
-            "render_modes": ["rgb_array", "human"],
-            "autoreset_mode": _AUTORESET_MODE,
-        }
-        if _AUTORESET_MODE is not None
-        else {"render_modes": ["rgb_array", "human"]}
-    )
+    metadata = _metadata()
+    # Gymnasium 0.x reads both on close. The native constructor bypasses
+    # VectorEnv.__init__, which normally initializes them.
+    closed = False
+    viewer = None
 
     @property
     def num_envs(self: Any) -> int:
@@ -164,11 +154,6 @@ class GymnasiumEnvPoolMixin:
             env_id = option_env_id
         return cast(Any, super()).reset(env_id)
 
-    def close(self: Any, **kwargs: Any) -> None:
-        """Accept Gymnasium VectorEnv close kwargs without changing EnvPool."""
-        del kwargs
-        return cast(Any, super()).close()
-
 
 class GymnasiumEnvPoolMeta(
     ABCMeta,
@@ -177,18 +162,11 @@ class GymnasiumEnvPoolMeta(
     """Additional wrapper for EnvPool gymnasium.Env API."""
 
     def __new__(cls: Any, name: str, parents: tuple, attrs: dict) -> Any:
-        """Check internal config and initialize data format convertion."""
+        """Check internal config and initialize data format conversion."""
         base = parents[0]
+        parents = (base, GymnasiumEnvPoolMixin, EnvPoolMixin)
         try:
             from .lax import XlaMixin
-
-            parents = (
-                base,
-                GymnasiumEnvPoolMixin,
-                EnvPoolMixin,
-                XlaMixin,
-                *_gymnasium_base_classes(),
-            )
         except (ImportError, AttributeError):
 
             def _xla(self: Any) -> None:
@@ -197,12 +175,10 @@ class GymnasiumEnvPoolMeta(
                 )
 
             attrs["xla"] = _xla
-            parents = (
-                base,
-                GymnasiumEnvPoolMixin,
-                EnvPoolMixin,
-                *_gymnasium_base_classes(),
-            )
+        else:
+            parents += (XlaMixin,)
+        # VectorEnv stopped inheriting from Env in Gymnasium 1.0.
+        parents += (gymnasium.vector.VectorEnv, gymnasium.Env)
 
         state_keys = base._state_keys
         action_keys = base._action_keys
@@ -247,6 +223,8 @@ class GymnasiumEnvPoolMeta(
             """Set self.spec to EnvSpecMeta."""
             super(subcls, self).__init__(spec)
             self.spec = spec
+            if "auto_reset" in spec._config_keys:
+                self.metadata = _metadata(spec.config.auto_reset)
 
         setattr(subcls, "__init__", init)  # noqa: B010
         return subcls

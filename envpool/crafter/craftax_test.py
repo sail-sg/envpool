@@ -17,6 +17,7 @@ from typing import Any
 
 import numpy as np
 from absl.testing import absltest, parameterized
+from gymnasium.vector import AutoresetMode
 
 from envpool.crafter.registration import CRAFTAX_IDS, CRAFTER_TASKS
 from envpool.python.seed_test_utils import check_seeded_resets
@@ -107,8 +108,7 @@ class CraftaxTest(parameterized.TestCase):
         dm = make_dm(task_id, **kwargs)
         try:
             obs, _ = env.reset()
-            first = dm.reset()
-            self.assertTrue(first.first()[0])
+            self.assertTrue(dm.reset().first()[0])
             self.assertEqual(dm.action_spec().num_values, env.action_space.n)
             for t in range(33):
                 obs, reward, terminated, truncated, info = env.step(
@@ -122,7 +122,14 @@ class CraftaxTest(parameterized.TestCase):
                 self.assertEqual(bool(truncated[0]), t == 31)
                 self.assertEqual(bool(step.last()[0]), t == 31)
                 if t == 32:
-                    self.assertEqual(bool(step.first()[0]), not auto)
+                    next_step = bool(step.first()[0])
+                    self.assertEqual(next_step, not auto)
+                    self.assertIs(
+                        env.metadata["autoreset_mode"],
+                        AutoresetMode.NEXT_STEP
+                        if next_step
+                        else AutoresetMode.SAME_STEP,
+                    )
                     self.assertEqual(info["elapsed_step"][0], 1 if auto else 0)
         finally:
             env.close()

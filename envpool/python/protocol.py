@@ -350,6 +350,8 @@ class DMEnvPool(EnvPool, Protocol):
 class GymnasiumEnvPool(EnvPool, Protocol):
     """gymnasium-compatible EnvPool interface."""
 
+    metadata: dict[str, Any]
+
     @property
     def num_envs(self) -> int:
         """Number of sub-environments."""

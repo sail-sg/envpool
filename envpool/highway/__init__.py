@@ -13,13 +13,10 @@
 # limitations under the License.
 """Highway driving environments in EnvPool."""
 
-from __future__ import annotations
+from functools import partial
 
-from typing import Any, cast
-
-import numpy as np
-
-from envpool.python.api import py_env
+from envpool.python.api import py_env as _py_env
+from envpool.python.envpool import debug_states
 
 from .highway_envpool import (
     _HighwayDebugState,
@@ -47,6 +44,8 @@ from .highway_envpool import (
     _PyNativeTTC16EnvPool,
     _PyNativeTTC16EnvSpec,
 )
+
+py_env = partial(_py_env, pool_attrs={"debug_states": debug_states})
 
 (
     HighwayEnvSpec,
@@ -122,49 +121,6 @@ from .highway_envpool import (
     NativeMultiAgentDMEnvPool,
     NativeMultiAgentGymnasiumEnvPool,
 ) = py_env(_PyNativeMultiAgentEnvSpec, _PyNativeMultiAgentEnvPool)
-
-
-def _normalize_env_ids(
-    env_ids: np.ndarray | list[int] | None, num_envs: int
-) -> np.ndarray:
-    if env_ids is None:
-        return np.arange(num_envs, dtype=np.int32)
-    return np.asarray(env_ids, dtype=np.int32)
-
-
-def _debug_states(
-    self: Any, env_ids: np.ndarray | list[int] | None = None
-) -> list[Any]:
-    env_ids = _normalize_env_ids(env_ids, self.config["num_envs"])
-    return self._debug_states(env_ids)
-
-
-for _env_cls in (
-    HighwayDMEnvPool,
-    HighwayGymnasiumEnvPool,
-    NativeAttributesDMEnvPool,
-    NativeAttributesGymnasiumEnvPool,
-    NativeGoalDMEnvPool,
-    NativeGoalGymnasiumEnvPool,
-    NativeKinematics5DMEnvPool,
-    NativeKinematics5GymnasiumEnvPool,
-    NativeKinematics7Action3DMEnvPool,
-    NativeKinematics7Action3GymnasiumEnvPool,
-    NativeKinematics7Action5DMEnvPool,
-    NativeKinematics7Action5GymnasiumEnvPool,
-    NativeKinematics8ContinuousDMEnvPool,
-    NativeKinematics8ContinuousGymnasiumEnvPool,
-    NativeMultiAgentDMEnvPool,
-    NativeMultiAgentGymnasiumEnvPool,
-    NativeOccupancyDMEnvPool,
-    NativeOccupancyGymnasiumEnvPool,
-    NativeTTC5DMEnvPool,
-    NativeTTC5GymnasiumEnvPool,
-    NativeTTC16DMEnvPool,
-    NativeTTC16GymnasiumEnvPool,
-):
-    cast(Any, _env_cls).debug_states = _debug_states
-
 
 __all__ = [
     "HighwayEnvSpec",

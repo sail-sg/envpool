@@ -138,6 +138,7 @@ py_test(
         ":registration",
         "//envpool/python:seed_test_utils",
         requirement("absl-py"),
+        requirement("gymnasium"),
         requirement("numpy"),
     ],
 )

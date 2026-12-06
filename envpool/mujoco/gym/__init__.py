@@ -13,7 +13,7 @@
 # limitations under the License.
 """Mujoco gym env in EnvPool."""
 
-from typing import Any, cast
+from typing import Any
 
 import numpy as np
 from envpool.mujoco.mujoco_gym_envpool import (
@@ -85,10 +85,13 @@ def _locomotion_action_space(self: Any) -> Any:
 def py_env(
     spec: type[EnvSpec], pool: type[EnvPool]
 ) -> tuple[type[EnvSpec], type[DMEnvPool], type[GymnasiumEnvPool]]:
-    classes = _py_env(spec, pool)
     if "multi_objective" in spec._config_keys:
-        cast(Any, classes[0]).action_space = property(_locomotion_action_space)
-    return classes
+        return _py_env(
+            spec,
+            pool,
+            spec_attrs={"action_space": property(_locomotion_action_space)},
+        )
+    return _py_env(spec, pool)
 
 
 (

@@ -15,11 +15,10 @@
 
 from __future__ import annotations
 
-from typing import Any, cast
-
 import numpy as np
 
 from envpool.python.api import py_env
+from envpool.python.envpool import debug_states
 
 from .minigrid_envpool import (
     _MiniGridDebugState,
@@ -43,36 +42,17 @@ def decode_mission(mission: np.ndarray) -> str | np.ndarray:
     return np.asarray([_decode_mission_row(row) for row in arr], dtype=object)
 
 
-def _normalize_env_ids(
-    env_ids: np.ndarray | list[int] | None, num_envs: int
-) -> np.ndarray:
-    if env_ids is None:
-        return np.arange(num_envs, dtype=np.int32)
-    return np.asarray(env_ids, dtype=np.int32)
-
-
+_mission_api = {"decode_mission": staticmethod(decode_mission)}
 (
     MiniGridEnvSpec,
     MiniGridDMEnvPool,
     MiniGridGymnasiumEnvPool,
-) = py_env(_MiniGridEnvSpec, _MiniGridEnvPool)
-
-cast(Any, MiniGridEnvSpec).decode_mission = staticmethod(decode_mission)
-
-
-def _debug_states(
-    self: Any, env_ids: np.ndarray | list[int] | None = None
-) -> list[Any]:
-    env_ids = _normalize_env_ids(env_ids, self.config["num_envs"])
-    return self._debug_states(env_ids)
-
-
-for _env_cls in (
-    MiniGridDMEnvPool,
-    MiniGridGymnasiumEnvPool,
-):
-    cast(Any, _env_cls).decode_mission = staticmethod(decode_mission)
-    cast(Any, _env_cls).debug_states = _debug_states
+) = py_env(
+    _MiniGridEnvSpec,
+    _MiniGridEnvPool,
+    spec_attrs=_mission_api,
+    pool_attrs={**_mission_api, "debug_states": debug_states},
+)
 
 
 __all__ = [

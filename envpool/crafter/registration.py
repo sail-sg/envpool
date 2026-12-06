@@ -18,9 +18,6 @@ from envpool.registration import register
 from ._registry import CRAFTAX_IDS
 from .crafter_catalog import CRAFTER_TASKS
 
-CRAFTAX_ORACLE_VERSION = "1.6.1"
-CRAFTAX_ORACLE_COMMIT = "c3c2e0d038c4e641f9481320c158f457f30c28f3"
-
 for task_id in CRAFTAX_IDS:
     classic = "-Classic-" in task_id
     pixels = "-Pixels-" in task_id

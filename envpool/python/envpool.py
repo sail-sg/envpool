@@ -58,6 +58,14 @@ def _normalize_render_env_ids(env_ids: Any, default_env_id: int) -> np.ndarray:
     return np.asarray(env_ids, dtype=np.int32)
 
 
+def debug_states(
+    self: Any, env_ids: np.ndarray | list[int] | None = None
+) -> list[Any]:
+    """Read native debug snapshots in the requested environment order."""
+    ids = self.all_env_ids if env_ids is None else _normalize_env_id(env_ids)
+    return self._debug_states(ids)
+
+
 class EnvPoolMixin(ABC):
     """Mixin class for EnvPool, exposed to EnvPoolMeta."""
 
@@ -343,7 +351,7 @@ class EnvPoolMixin(ABC):
             reset=True, return_info=self.config["gym_reset_return_info"]
         )
 
-    def close(self: EnvPool) -> None:
+    def close(self: EnvPool, **kwargs: Any) -> None:
         """Close viewer resources and delegate to the parent implementation."""
         if getattr(self, "_render_window_open", False):
             try:
@@ -355,7 +363,7 @@ class EnvPoolMixin(ABC):
             self._render_window_open = False
         close = getattr(super(), "close", None)
         if close is not None:
-            close()
+            close(**kwargs)
 
     @property
     def config(self: EnvPool) -> dict[str, Any]:

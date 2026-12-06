@@ -16,21 +16,22 @@
 - [x] [DeepMind Control Suite](https://envpool.readthedocs.io/en/latest/env/dm_control.html)
 - [x] [DeepMind Control Locomotion and Soccer](https://envpool.readthedocs.io/en/latest/env/dm_control_locomotion.html)
 - [x] [Box2D](https://envpool.readthedocs.io/en/latest/env/box2d.html)
-- [x] [Google Research Football](https://envpool.readthedocs.io/en/latest/env/gfootball.html)
 - [x] [Procgen](https://envpool.readthedocs.io/en/latest/env/procgen.html)
 - [x] [Minigrid](https://envpool.readthedocs.io/en/latest/env/minigrid.html)
-- [x] [XLand-MiniGrid](https://envpool.readthedocs.io/en/latest/env/xminigrid.html)
-- [x] [MarlGrid](https://envpool.readthedocs.io/en/latest/env/marlgrid.html)
-- [x] [MPE2](https://envpool.readthedocs.io/en/latest/env/mpe2.html): all 12 particle-world scenarios
+- [x] [Gymnasium-Robotics](https://envpool.readthedocs.io/en/latest/env/gymnasium_robotics.html)
 - [x] [Highway](https://envpool.readthedocs.io/en/latest/env/highway.html)
+- [x] [Google Research Football](https://envpool.readthedocs.io/en/latest/env/gfootball.html)
 - [x] [MetaWorld](https://envpool.readthedocs.io/en/latest/env/metaworld.html)
 - [x] [MyoSuite](https://envpool.readthedocs.io/en/latest/env/myosuite.html)
 - [x] [PGX](https://envpool.readthedocs.io/en/latest/env/pgx.html)
 - [x] [Jumanji](https://envpool.readthedocs.io/en/latest/env/jumanji.html)
-- [x] [Craftax and Craftax Classic](https://envpool.readthedocs.io/en/latest/env/craftax.html)
-- [x] [Gymnax](https://envpool.readthedocs.io/en/latest/env/gymnax.html)
 - [x] [MuJoCo Playground](https://envpool.readthedocs.io/en/latest/env/mujoco_playground.html)
+- [x] [MarlGrid](https://envpool.readthedocs.io/en/latest/env/marlgrid.html)
+- [x] [Craftax and Craftax Classic](https://envpool.readthedocs.io/en/latest/env/craftax.html)
 - [x] [MJLab](https://envpool.readthedocs.io/en/latest/env/mjlab.html)
+- [x] [MPE2](https://envpool.readthedocs.io/en/latest/env/mpe2.html): all 12 particle-world scenarios
+- [x] [XLand-MiniGrid](https://envpool.readthedocs.io/en/latest/env/xminigrid.html)
+- [x] [Gymnax](https://envpool.readthedocs.io/en/latest/env/gymnax.html)
 - [x] [Safety-Gymnasium](https://envpool.readthedocs.io/en/latest/env/safety_gymnasium.html)
 - [x] [MO-Gymnasium](https://envpool.readthedocs.io/en/latest/env/mo_gymnasium.html)
 - [x] [Crafter](https://envpool.readthedocs.io/en/latest/env/crafter.html)
@@ -84,23 +85,16 @@ Platform notes:
 
 - Linux MuJoCo wheels use the system EGL/OpenGL runtime. For Mesa on Ubuntu,
   install `libegl1 libopengl0 libgl1-mesa-dri`.
-- Linux Procgen wheels intentionally do not vendor Qt. If making a Procgen
-  environment reports missing `libQt5Core.so.5` or `libQt5Gui.so.5`, install
-  the system Qt 5 runtime, for example with `apt install qtbase5-dev` or
-  `dnf install qt5-qtbase`.
-- Windows Procgen wheels bundle the required Qt runtime DLLs (`Qt5Core.dll`
-  and `Qt5Gui.dll`) next to the extension module.
 - Windows source/release CI validates MuJoCo rendering with Mesa software
   OpenGL. To reproduce that setup locally, point `ENVPOOL_DLL_DIR` at a Mesa
   DLL directory and set `GALLIUM_DRIVER=llvmpipe` plus
   `MESA_GL_VERSION_OVERRIDE=4.5COMPAT`.
-- Building from source still requires platform-local build dependencies,
-  including Qt 5. The full per-platform setup is documented in
-  [Build From Source](https://envpool.readthedocs.io/en/latest/content/build.html).
+- Linux and Windows wheels bundle the Qt 6 runtime for Procgen. On macOS,
+  run `brew install qtbase` before importing EnvPool.
 
 ### From Source
 
-Please refer to the [guideline](https://envpool.readthedocs.io/en/latest/content/build.html).
+See [Build From Source](https://envpool.readthedocs.io/en/latest/content/build.html) for platform-specific dependencies and build instructions.
 
 ## Documentation
 
