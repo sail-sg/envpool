@@ -25,14 +25,14 @@ filegroup(
     srcs = glob(
         [
             "dmlab2d/lib/game_scripts/**/*.lua",
-            "dmlab2d/lib/game_scripts/**/*.png",
+            "dmlab2d/lib/game_scripts/levels/clean_up/images/environment/*.png",
         ],
         exclude = [
             "**/*_test.lua",
             "**/testing/**",
             "**/examples/**",
         ],
-    ),
+    ) + ["dmlab2d/lib/game_scripts/levels/clean_up/images/entities/apple.png"],
 )
 
 cc_library(
