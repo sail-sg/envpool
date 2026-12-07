@@ -142,9 +142,9 @@ class _Lab2DTest(parameterized.TestCase):
 
     @parameterized.parameters(*_rollout_tasks())
     def test_seeded_rollouts(self, task: str) -> None:
-        # The 312 scenarios reuse the same simulation for identical roles.
-        # Different streams must vary the actual player observations, not
-        # just the bot assignments. World frames must also reproduce.
+        # Stress the game with identical controls across seeds once per
+        # role assignment. test_meltingpot and make_test check each scenario
+        # separately, including its seat-specific policy choices.
         check_seeded_resets(
             self,
             task,
@@ -182,7 +182,7 @@ class _Lab2DTest(parameterized.TestCase):
             reward += sum(env.step(action).observation.values())
         self.assertEqual(reward, 2)
 
-    def test_coins_and_bot_sampling(self) -> None:
+    def test_coins_layout_and_palette(self) -> None:
         task = "MeltingPot/coins_0"
         config = substrate.get_config("coins")
         palettes = list(itertools.permutations(coins.COIN_PALETTES, 2))
@@ -218,10 +218,6 @@ class _Lab2DTest(parameterized.TestCase):
             self.assertSetEqual(visible, set(palettes[colors[i]]))
         _, second = env.reset()
         _equal(first["variant"], second["variant"])
-        # The palette and size persist. The bot is resampled every episode.
-        a, b = (s["players"]["bot_id"][1::2] for s in (first, second))
-        self.assertSetEqual(set(a), {0, 1})
-        self.assertFalse(np.array_equal(a, b))
 
     def test_batched_scenario(self) -> None:
         env: Any = make_dm(
@@ -362,64 +358,66 @@ class _Lab2DTest(parameterized.TestCase):
                 permitted_observations=INDEX["permitted"],
             )
         self.addCleanup(ref.close)
-        ts = _reset(ref, actual.observation.seeds[0, 1])
-        players = actual.observation.players
-        np.testing.assert_array_equal(
-            players.id, np.tile(np.arange(len(roles)), copies)
-        )
-        np.testing.assert_array_equal(
-            players.bot_id < 0, np.tile(focal, copies)
-        )
-        if config:
-            _equal(players.bot_id[: len(roles)], players.bot_id[len(roles) :])
         fields = {
             k[4:] for k in env.spec.state_array_spec if k.startswith("obs:")
         }
-        self.assertSetEqual(fields, set(ts.observation[0]) - {"WORLD.RGB"})
         rng = np.random.default_rng(42)
-        # Run each substrate to its own terminal frame. Each scenario also
-        # exercises the upstream focal/background split with scripted policies.
-        for step in itertools.count():
-            self.assertTrue(np.all(actual.step_type == ts.step_type))
-            self.assertTrue(np.all(actual.discount == ts.discount))
-            _equal(
-                actual.reward,
-                np.tile(np.asarray(full[0].reward, np.float32), copies),
-            )
-            for key in full[0].observation[0]:
-                if key == "WORLD.RGB":
-                    if step in (0, 1, 32) or ts.last():
-                        for image in env.render(ids):
-                            _equal(image, full[0].observation[0][key])
-                    continue
-                expected = np.asarray([
-                    seat[key] for seat in full[0].observation
-                ])
-                if key in fields:
-                    value = getattr(actual.observation, key)
-                else:
-                    value = getattr(actual.observation.background, key)
-                    expected[focal] = 0
-                for match in range(copies):
-                    begin = match * len(roles)
-                    _equal(value[begin : begin + len(roles)], expected, key)
-            if ts.last() or (config and step >= 32):
-                break
-            action = rng.integers(
-                n, size=np.count_nonzero(focal), dtype=np.int32
-            )
-            actual = env.step(
-                bots.actions(actual, np.tile(action, copies))
-                if config
-                else action
-            )
-            ts = ref.step(action)
-        if not config:
-            # The upstream wrapper independently advances the init seed.
-            # Starting a new episode must also rebuild randomized map objects.
-            actual = env.reset()
+        # Play substrates to termination. Replay two episodes for every
+        # scenario, including each seat's bot and its recurrent state.
+        # The oracle advances the init seed independently on the next reset.
+        for episode, limit in enumerate((32 if config else None, 16)):
+            if episode:
+                actual = env.reset()
             ts = _reset(ref, actual.observation.seeds[0, 1])
-            _equal(env.render()[0], ts.observation[0]["WORLD.RGB"])
+            players = actual.observation.players
+            np.testing.assert_array_equal(
+                players.id, np.tile(np.arange(len(roles)), copies)
+            )
+            np.testing.assert_array_equal(
+                players.bot_id < 0, np.tile(focal, copies)
+            )
+            if config:
+                _equal(
+                    players.bot_id[: len(roles)], players.bot_id[len(roles) :]
+                )
+            self.assertSetEqual(fields, set(ts.observation[0]) - {"WORLD.RGB"})
+
+            for step in itertools.count():
+                _equal(actual.observation.players.bot_id, players.bot_id)
+                self.assertTrue(np.all(actual.step_type == ts.step_type))
+                self.assertTrue(np.all(actual.discount == ts.discount))
+                _equal(
+                    actual.reward,
+                    np.tile(np.asarray(full[0].reward, np.float32), copies),
+                )
+                for key in full[0].observation[0]:
+                    if key == "WORLD.RGB":
+                        if step in (0, 1, 32, limit) or ts.last():
+                            for image in env.render(ids):
+                                _equal(image, full[0].observation[0][key])
+                        continue
+                    expected = np.asarray([
+                        seat[key] for seat in full[0].observation
+                    ])
+                    if key in fields:
+                        value = getattr(actual.observation, key)
+                    else:
+                        value = getattr(actual.observation.background, key)
+                        expected[focal] = 0
+                    for match in range(copies):
+                        begin = match * len(roles)
+                        _equal(value[begin : begin + len(roles)], expected, key)
+                if ts.last() or step == limit:
+                    break
+                action = rng.integers(
+                    n, size=np.count_nonzero(focal), dtype=np.int32
+                )
+                actual = env.step(
+                    bots.actions(actual, np.tile(action, copies))
+                    if config
+                    else action
+                )
+                ts = ref.step(action)
 
 
 if __name__ == "__main__":

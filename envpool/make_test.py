@@ -273,29 +273,38 @@ class _MakeTest(absltest.TestCase):
                 ) as env,
             ):
                 players = env.config["num_players"]
-                # Small maps have few spawns. Compare matches, never two
-                # seats within a match, and allow coincident first frames.
-                for _ in range(8):
+                sizes = np.asarray(
+                    [len(roster) for roster in env.config["bots"]]
+                    or [0] * players
+                )
+                # Compare the same seat across matches and episodes. A
+                # two-policy roster can easily repeat a few times by chance.
+                across_seeds = sizes <= 1
+                across_resets = sizes <= 1
+                views_differ = False
+                for episode in range(32):
                     obs, info = env.reset()
-                    if not np.array_equal(
+                    views_differ |= not np.array_equal(
                         obs["RGB"][:players], obs["RGB"][players:]
-                    ):
-                        break
-                else:
-                    self.fail(
-                        "Parallel streams always produced the same player views"
                     )
+                    ids = info["players"]["bot_id"].reshape(2, players)
+                    self.assertTrue(np.all(ids >= np.where(sizes, 0, -1)))
+                    self.assertTrue(np.all(ids < sizes))
+                    if episode == 0:
+                        first = ids
+                    across_seeds |= ids[0] != ids[1]
+                    across_resets |= (ids != first).any(axis=0)
+                    if views_differ and (across_seeds & across_resets).all():
+                        break
+                self.assertTrue(views_differ, "Identical views across seeds")
+                self.assertTrue(across_seeds.all(), "Frozen bot across seeds")
+                self.assertTrue(across_resets.all(), "Frozen bot across resets")
                 self.assertLen(obs["RGB"], 2 * players)
                 self.assertTrue(
                     env.observation_space.contains({
                         k: np.asarray(v[0]) for k, v in obs.items()
                     })
                 )
-                if bots := env.config["bots"]:
-                    np.testing.assert_equal(
-                        info["players"]["bot_id"] < 0,
-                        [not roster for roster in bots] * 2,
-                    )
 
     def test_pettingzoo_public_resets(self) -> None:
         from envpool.pettingzoo.catalog import TASKS
