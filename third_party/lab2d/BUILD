@@ -11,6 +11,7 @@
 
 load("@rules_python//python:defs.bzl", "py_binary")
 load("//envpool:requirements.bzl", "requirement")
+load("//third_party:common.bzl", "template_rule")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -20,17 +21,32 @@ exports_files(glob([
 ]))
 
 # Leave the oracle's sprite registration intact for frame-by-frame comparison.
-genrule(
+template_rule(
     name = "sprite_factory",
-    srcs = [
-        "sprites.patch",
-        "@meltingpot//:meltingpot/lua/modules/api_factory.lua",
-    ],
-    outs = ["meltingpot/lua/modules/api_factory.lua"],
-    cmd = """
-cp "$(execpath @meltingpot//:meltingpot/lua/modules/api_factory.lua)" "$@"
-tr -d '\\r' < "$(execpath sprites.patch)" | git apply --directory="$(@D)"
-""",
+    src = "@meltingpot//:meltingpot/lua/modules/api_factory.lua",
+    out = "meltingpot/lua/modules/api_factory.lua",
+    substitutions = {
+        "    self.simulation:addSprites(tileSet)": """\
+    -- Each named write overwrites the same set of tiles. Keep the last
+    -- definition of each sprite in order, including per-direction overrides.
+    local order, last = {}, {}
+    local function collect(add)
+      return function(_, name, ...)
+        order[#order + 1] = name
+        last[name] = {index = #order, add = add, ...}
+      end
+    end
+    self.simulation:addSprites{
+        addColor = collect(tileSet.addColor),
+        addShape = collect(tileSet.addShape),
+    }
+    for i, name in ipairs(order) do
+      local sprite = last[name]
+      if sprite.index == i then
+        sprite.add(tileSet, name, unpack(sprite))
+      end
+    end""",
+    },
 )
 
 py_binary(
