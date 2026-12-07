@@ -104,6 +104,7 @@ py_test(
         "//third_party/mo_gymnasium:testdata",
     ],
     imports = [".."],
+    shard_count = 4,
     deps = [
         ":envpool",
         "//envpool/python:seed_test_utils",

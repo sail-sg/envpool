@@ -28,7 +28,7 @@ from unittest import mock
 import dm_env
 import gymnasium
 import numpy as np
-from absl.testing import absltest
+from absl.testing import absltest, parameterized
 
 import envpool
 from envpool.python.protocol import (
@@ -36,6 +36,10 @@ from envpool.python.protocol import (
     EnvPool,
     EnvSpec,
     GymnasiumEnvPool,
+)
+from envpool.python.seed_test_utils import (
+    check_seeded_resets,
+    registered_task_ids,
 )
 
 _SKIP_MUJOCO_RENDER_SMOKE = (
@@ -138,7 +142,7 @@ def _stable_render_kwargs(task_id: str, **kwargs: object) -> dict[str, object]:
     return render_kwargs
 
 
-class _MakeTest(absltest.TestCase):
+class _MakeTest(parameterized.TestCase):
     def _family_smoke_tasks(self) -> dict[str, tuple[str, ...]]:
         from envpool.registration import registry
 
@@ -261,55 +265,45 @@ class _MakeTest(absltest.TestCase):
             with self.subTest(import_path=import_path):
                 self.check_step(list(task_ids))
 
-    def test_lab2d_public_resets(self) -> None:
-        from envpool.python.seed_test_utils import registered_task_ids
-
+    @parameterized.parameters(*registered_task_ids("envpool.lab2d"))
+    def test_lab2d_public_resets(self, task: str) -> None:
         # Exercise the shipped scripts and presets without the Python oracles.
-        for task in registered_task_ids("envpool.lab2d"):
-            with (
-                self.subTest(task=task),
-                closing(
-                    envpool.make_gymnasium(task, num_envs=2, seed=11)
-                ) as env,
-            ):
-                players = env.config["num_players"]
-                sizes = np.asarray(
-                    [len(roster) for roster in env.config["bots"]]
-                    or [0] * players
+        with closing(envpool.make_gymnasium(task, num_envs=2, seed=11)) as env:
+            players = env.config["num_players"]
+            sizes = np.asarray(
+                [len(roster) for roster in env.config["bots"]] or [0] * players
+            )
+            # Compare the same seat across matches and episodes. A
+            # two-policy roster can easily repeat a few times by chance.
+            across_seeds = sizes <= 1
+            across_resets = sizes <= 1
+            views_differ = False
+            for episode in range(32):
+                obs, info = env.reset()
+                views_differ |= not np.array_equal(
+                    obs["RGB"][:players], obs["RGB"][players:]
                 )
-                # Compare the same seat across matches and episodes. A
-                # two-policy roster can easily repeat a few times by chance.
-                across_seeds = sizes <= 1
-                across_resets = sizes <= 1
-                views_differ = False
-                for episode in range(32):
-                    obs, info = env.reset()
-                    views_differ |= not np.array_equal(
-                        obs["RGB"][:players], obs["RGB"][players:]
-                    )
-                    ids = info["players"]["bot_id"].reshape(2, players)
-                    self.assertTrue(np.all(ids >= np.where(sizes, 0, -1)))
-                    self.assertTrue(np.all(ids < sizes))
-                    if episode == 0:
-                        first = ids
-                    across_seeds |= ids[0] != ids[1]
-                    across_resets |= (ids != first).any(axis=0)
-                    if views_differ and (across_seeds & across_resets).all():
-                        break
-                self.assertTrue(views_differ, "Identical views across seeds")
-                self.assertTrue(across_seeds.all(), "Frozen bot across seeds")
-                self.assertTrue(across_resets.all(), "Frozen bot across resets")
-                self.assertLen(obs["RGB"], 2 * players)
-                self.assertTrue(
-                    env.observation_space.contains({
-                        k: np.asarray(v[0]) for k, v in obs.items()
-                    })
-                )
+                ids = info["players"]["bot_id"].reshape(2, players)
+                self.assertTrue(np.all(ids >= np.where(sizes, 0, -1)))
+                self.assertTrue(np.all(ids < sizes))
+                if episode == 0:
+                    first = ids
+                across_seeds |= ids[0] != ids[1]
+                across_resets |= (ids != first).any(axis=0)
+                if views_differ and (across_seeds & across_resets).all():
+                    break
+            self.assertTrue(views_differ, "Identical views across seeds")
+            self.assertTrue(across_seeds.all(), "Frozen bot across seeds")
+            self.assertTrue(across_resets.all(), "Frozen bot across resets")
+            self.assertLen(obs["RGB"], 2 * players)
+            self.assertTrue(
+                env.observation_space.contains({
+                    k: np.asarray(v[0]) for k, v in obs.items()
+                })
+            )
 
     def test_pettingzoo_public_resets(self) -> None:
         from envpool.pettingzoo.catalog import TASKS
-
-        from envpool.python.seed_test_utils import check_seeded_resets
 
         # Some games have a random hidden state but a fixed first frame.
         # Their RAM, serves and spawn events are covered by the family tests.
@@ -326,11 +320,6 @@ class _MakeTest(absltest.TestCase):
                 check_seeded_resets(self, task, expected=(varies,) * 3)
 
     def test_mpe2_public_resets(self) -> None:
-        from envpool.python.seed_test_utils import (
-            check_seeded_resets,
-            registered_task_ids,
-        )
-
         tasks = registered_task_ids("envpool.mpe2")
         self.assertLen(tasks, 12)
         self.check_step(tasks)
@@ -522,8 +511,6 @@ class _MakeTest(absltest.TestCase):
         self.check_step(task_ids)
 
     def test_make_gymnax(self) -> None:
-        from envpool.python.seed_test_utils import check_seeded_resets
-
         tasks = [t for t in envpool.list_all_envs() if t.startswith("Gymnax/")]
         self.assertLen(tasks, 20)
         self.check_step(tasks)
@@ -562,7 +549,6 @@ class _MakeTest(absltest.TestCase):
 
     def test_crafter_public_resets(self) -> None:
         from envpool.crafter.registration import CRAFTER_TASKS
-        from envpool.python.seed_test_utils import check_seeded_resets
 
         for task_id in CRAFTER_TASKS:
             check_seeded_resets(
@@ -576,10 +562,6 @@ class _MakeTest(absltest.TestCase):
             )
 
     def test_make_xminigrid(self) -> None:
-        from envpool.python.seed_test_utils import (
-            check_seeded_resets,
-            registered_task_ids,
-        )
         from envpool.xminigrid import RuleSet
 
         tasks = registered_task_ids("envpool.xminigrid")
@@ -662,7 +644,6 @@ class _MakeTest(absltest.TestCase):
 
     def test_safety_gymnasium_public_resets(self) -> None:
         from envpool.mujoco.safety_gymnasium import TASKS
-        from envpool.python.seed_test_utils import check_seeded_resets
 
         for name, (prefix, config) in TASKS.items():
             if prefix != "Vision" and not config.get("debug"):
@@ -678,7 +659,6 @@ class _MakeTest(absltest.TestCase):
 
     def test_mo_gymnasium_public_resets(self) -> None:
         from envpool.mo_gymnasium import TASKS
-        from envpool.python.seed_test_utils import check_seeded_resets
 
         for name, (pool, config) in TASKS.items():
             stochastic = config.get("multi_objective", False) or pool in (
