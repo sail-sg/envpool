@@ -28,8 +28,8 @@ genrule(
     ],
     outs = ["meltingpot/lua/modules/api_factory.lua"],
     cmd = """
-cp "$(location @meltingpot//:meltingpot/lua/modules/api_factory.lua)" "$@"
-tr -d '\\r' < "$(location sprites.patch)" | git apply --directory="$(@D)"
+cp "$(execpath @meltingpot//:meltingpot/lua/modules/api_factory.lua)" "$@"
+tr -d '\\r' < "$(execpath sprites.patch)" | git apply --directory="$(@D)"
 """,
 )
 
