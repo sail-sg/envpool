@@ -489,7 +489,8 @@ PYBIND11_MODULE(lab2d_envpool, m) {
       .def_property_readonly("fields", [](const Level& level) {
         py::list fields;
         for (const auto& field : level.fields) {
-          fields.append(py::make_tuple(field.name, field.dtype, field.shape));
+          fields.append(py::make_tuple(field.name, field.dtype, field.shape,
+                                       field.permitted));
         }
         return fields;
       });

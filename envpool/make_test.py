@@ -296,11 +296,11 @@ class _MakeTest(parameterized.TestCase):
             self.assertTrue(across_seeds.all(), "Frozen bot across seeds")
             self.assertTrue(across_resets.all(), "Frozen bot across resets")
             self.assertLen(obs["RGB"], 2 * players)
-            self.assertTrue(
-                env.observation_space.contains({
-                    k: np.asarray(v[0]) for k, v in obs.items()
-                })
-            )
+            space = env.observation_space
+            for view in (space.sample(), {k: v[0] for k, v in obs.items()}):
+                self.assertTrue(
+                    space.contains({k: np.asarray(v) for k, v in view.items()})
+                )
 
     def test_pettingzoo_public_resets(self) -> None:
         from envpool.pettingzoo.catalog import TASKS

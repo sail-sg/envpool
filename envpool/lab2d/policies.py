@@ -24,6 +24,8 @@ class ScenarioBots(ExitStack):
     Pass a factory such as `meltingpot.bot.build`. Policies are loaded on
     first use and closed on context exit. Recurrent state belongs to a seat
     in a particular match, even when several seats use the same policy.
+    Policies must leave their input state unchanged. Returned states take
+    effect once the whole batch has valid actions.
     """
 
     def __init__(self, pool: Any, build: Callable[[str], Any]) -> None:
@@ -34,6 +36,7 @@ class ScenarioBots(ExitStack):
         self._names = pool.config["bots"]
         if not self._names:
             raise ValueError("Expected a Melting Pot scenario")
+        self._num_actions = pool.action_spec().num_values
         self._keys = [
             k[4:] for k in pool.spec.state_array_spec if k.startswith("obs:")
         ]
@@ -41,6 +44,11 @@ class ScenarioBots(ExitStack):
         self._states: dict[tuple[int, int], Any] = {}
         self.callback(self._policies.clear)
         self.callback(self._states.clear)
+
+    def _action(self, value: int) -> int:
+        if not 0 <= value < self._num_actions or int(value) != value:
+            raise ValueError(f"Invalid scenario action: {value}")
+        return value
 
     def actions(
         self, timestep: dm_env.TimeStep, focal: np.ndarray
@@ -52,26 +60,33 @@ class ScenarioBots(ExitStack):
         if np.shape(focal) != (np.count_nonzero(mask),):
             raise ValueError("Expected one action per focal player")
         joint = np.zeros(mask.size, np.int32)
-        joint[mask] = focal
+        # Matches with a LAST timestep reset on step and ignore all actions.
+        seats = len(self._names)
+        live = np.repeat(~timestep.last(), seats)
+        for i, value in zip(np.flatnonzero(mask), focal, strict=True):
+            if live[i]:
+                joint[i] = self._action(value)
+        opponents = np.flatnonzero(live & ~mask)
+        if not opponents.size:
+            return joint
         channels = {k: getattr(obs, k) for k in self._keys}
         if hasattr(obs, "background"):
             channels.update(obs.background._asdict())
 
         # Upstream bots see the unscaled world. Fetch it once per match.
         worlds = self._pool._render(obs.env_id, 0, 0, -1)
-        rows = {env_id: row for row, env_id in enumerate(obs.env_id)}
-        for i in np.flatnonzero(~mask):
+        next_states = {}
+        for i in opponents:
             key = (players.env_id[i], players.id[i])
-            row = rows[key[0]]
+            row = i // seats
             step = dm_env.StepType(timestep.step_type[row])
-            if step.last():
-                continue  # EnvPool resets this match on its next step.
             name = self._names[key[1]][players.bot_id[i]]
             if name not in self._policies:
                 self._policies[name] = self.enter_context(self._build(name))
             policy = self._policies[name]
-            if step.first():
-                self._states[key] = policy.initial_state()
+            state = (
+                policy.initial_state() if step.first() else self._states[key]
+            )
             # Lab2D represents even scalar channels as zero-dimensional
             # arrays. SavedModel policies use that to convert to float32.
             view = {k: np.asarray(v[i]) for k, v in channels.items()}
@@ -79,5 +94,7 @@ class ScenarioBots(ExitStack):
             ts = dm_env.TimeStep(
                 step, timestep.reward[i], timestep.discount[i], view
             )
-            joint[i], self._states[key] = policy.step(ts, self._states[key])
+            value, next_states[key] = policy.step(ts, state)
+            joint[i] = self._action(value)
+        self._states.update(next_states)
         return joint

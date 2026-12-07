@@ -148,7 +148,6 @@ class _Lab2DTest(parameterized.TestCase):
         check_seeded_resets(
             self,
             task,
-            reset_count=8 if task.startswith("Lab2D/") else 2,
             render_mode="rgb_array",
             extra_state=lambda pool: pool.render([0, 1]),
             field_expectations={"obs": (True,) * 3},
@@ -223,21 +222,50 @@ class _Lab2DTest(parameterized.TestCase):
         env: Any = make_dm(
             "MeltingPot/coins_0", num_envs=2, seed=[7, 7], max_episode_steps=3
         )
+        n = env.action_spec().num_values
+
+        class CountingBot(_Bot):
+            def __init__(self, name: str) -> None:
+                self.bot_id = env.config["bots"][1].index(name)
+
+            def step(self, timestep: Any, prev_state: int) -> tuple[int, int]:
+                return self.bot_id + prev_state, prev_state + 1
+
         ts = env.reset()
-        with ScenarioBots(env, lambda _: _Bot(7)) as bots:
+        restricted = "MISMATCHED_COIN_COLLECTED_BY_PARTNER"
+        self.assertFalse(hasattr(ts.observation, restricted))
+        with ScenarioBots(env, CountingBot) as bots:
             with self.assertRaises(ValueError):
                 bots.actions(ts, np.array([1]))
             for i in range(8):
-                _equal(ts.observation.RGB[:2], ts.observation.RGB[2:])
-                self.assertTrue(
-                    np.all(
-                        ts.observation.players.bot_id[:2]
-                        == ts.observation.players.bot_id[2:]
-                    )
+                obs = ts.observation
+                ids = obs.players.bot_id
+                _equal(obs.RGB[:2], obs.RGB[2:])
+                _equal(ids[:2], ids[2:])
+                self.assertFalse(
+                    getattr(obs.background, restricted)[ids < 0].any()
                 )
-                self.assertTrue(np.all(ts.discount == (0 if i % 4 == 0 else 1)))
-                self.assertTrue(np.all(ts.last() == (i % 4 == 3)))
-                action = bots.actions(ts, np.full(2, i % 7))
+                step = i % 4
+                self.assertTrue(np.all(ts.discount == (0 if step == 0 else 1)))
+                self.assertTrue(np.all(ts.last() == (step == 3)))
+                focal = np.full(2, -1 if step == 3 else i % n)
+                if i == 1:
+                    with self.assertRaises(ValueError):
+                        bots.actions(ts, np.array([1, -1]))
+                    # A failure in the second match must not advance the first.
+                    for failure in (ValueError, (n, 4)):
+                        with (
+                            patch.object(
+                                CountingBot,
+                                "step",
+                                side_effect=[(0, 4), failure],
+                            ),
+                            self.assertRaises(ValueError),
+                        ):
+                            bots.actions(ts, focal)
+                action = bots.actions(ts, focal)
+                if step != 3:
+                    _equal(action[ids >= 0], ids[ids >= 0] + step)
                 ts = env.step(action)
 
     def test_invalid_action_and_short_limit(self) -> None:

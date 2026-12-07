@@ -62,13 +62,12 @@ def _level(name: str, players: int, roles: tuple[str, ...]) -> Any:
 
 def _record(level: Any, substrate: bool, scenario: bool) -> np.dtype:
     fields = []
-    for name, dtype, shape in level.fields:
+    for name, dtype, shape, permitted in level.fields:
         prefix, key = name.split(".", 1)
-        if prefix == "1" or key in ("STEPS", "LAYER"):
-            if scenario and key not in INDEX["permitted"]:
-                key = f"info:background.{key}"
-            else:
-                key = f"obs:{key}"
+        if scenario and not permitted:
+            key = f"info:background.{key}"
+        elif prefix == "1" or key in ("STEPS", "LAYER"):
+            key = f"obs:{key}"
         else:
             key = f"info:{name}"
         fields.append((key, dtype, tuple(shape)))
@@ -88,14 +87,12 @@ def _api(record: np.dtype) -> tuple[Any, Any, Any]:
     for name in names:
         field = record[name]
         dtype = field.base
-        limits = np.finfo(dtype) if dtype.kind == "f" else np.iinfo(dtype)
-        fields.append((
-            dtype,
-            [-1, *field.shape],
-            (limits.min, limits.max),
-            ([], []),
-            False,
-        ))
+        if dtype.kind == "f":
+            bounds = (-np.inf, np.inf)
+        else:
+            limits = np.iinfo(dtype)
+            bounds = (limits.min, limits.max)
+        fields.append((dtype, [-1, *field.shape], bounds, ([], []), False))
 
     def state_spec(self: Any) -> tuple:
         return (*_Lab2DEnvSpec._state_spec.__get__(self)[:-1], *fields)
