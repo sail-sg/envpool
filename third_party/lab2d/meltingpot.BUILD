@@ -13,7 +13,10 @@ load("@rules_python//python:defs.bzl", "py_library")
 
 package(default_visibility = ["//visibility:public"])
 
+_FACTORY = "meltingpot/lua/modules/api_factory.lua"
+
 exports_files([
+    _FACTORY,
     "LICENSE",
     "meltingpot/scenario.py",
 ])
@@ -22,7 +25,10 @@ filegroup(
     name = "scripts",
     srcs = glob(
         ["meltingpot/lua/**/*.lua"],
-        exclude = ["**/*_test.lua"],
+        exclude = [
+            "**/*_test.lua",
+            _FACTORY,
+        ],
     ),
 )
 
@@ -51,6 +57,9 @@ py_library(
         "meltingpot/utils/scenarios/population.py",
         "meltingpot/utils/scenarios/scenario.py",
     ],
-    data = [":scripts"],
+    data = [
+        ":scripts",
+        _FACTORY,
+    ],
     deps = [":config"],
 )

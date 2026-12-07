@@ -1,0 +1,23 @@
+diff --git a/meltingpot/lua/modules/base_simulation.lua b/meltingpot/lua/modules/base_simulation.lua
+--- a/meltingpot/lua/modules/base_simulation.lua
++++ b/meltingpot/lua/modules/base_simulation.lua
+@@ -317,1 +317,3 @@ function BaseSimulation:worldConfig()
+-  log.v(1, 'World Config: ' .. helpers.tostring(config))
++  if log.getLogLevel() >= 1 then
++    log.v(1, 'World Config: ' .. helpers.tostring(config))
++  end
+@@ -382,3 +384,5 @@ function BaseSimulation:stateCallbacks(callbacks)
+   self._updaterRegistry:registerCallbacks(callbacks)
+-  log.v(1, 'Callbacks: ' .. helpers.tostring(callbacks))
++  if log.getLogLevel() >= 1 then
++    log.v(1, 'Callbacks: ' .. helpers.tostring(callbacks))
++  end
+ end
+diff --git a/meltingpot/lua/levels/hidden_agenda/components.lua b/meltingpot/lua/levels/hidden_agenda/components.lua
+--- a/meltingpot/lua/levels/hidden_agenda/components.lua
++++ b/meltingpot/lua/levels/hidden_agenda/components.lua
+@@ -1143,4 +1143,3 @@
+   })
+-  print("INIT ADD SPRITES")
+   AdditionalPlayerSprites.Base.__init__(self, kwargs)
+ end

@@ -291,7 +291,7 @@
   "moduleExtensions": {
     "//envpool:workspace0.bzl%repositories": {
       "general": {
-        "bzlTransitiveDigest": "+azmYU+5JlZxaA89OvNd3S25U+HIDi6zjQ7C8Nr/C/c=",
+        "bzlTransitiveDigest": "CtkehySqdWexc0aRLNr3LoDclF/aJHA5FEi/kR5vJzw=",
         "usagesDigest": "SajRKIR8nOGpEzuKj8QlLVuws2HdnARUg1NP1i0Q7/M=",
         "recordedInputs": [
           "REPO_MAPPING:,bazel_tools bazel_tools"
@@ -386,6 +386,7 @@
               ],
               "build_file": "@@//third_party/lab2d:meltingpot.BUILD",
               "patches": [
+                "@@//third_party/lab2d:log_level.patch",
                 "@@//third_party/lab2d:receiver.patch"
               ],
               "patch_args": [

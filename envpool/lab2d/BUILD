@@ -49,7 +49,10 @@ copy_to_directory(
 
 copy_to_directory(
     name = "meltingpot_scripts",
-    srcs = ["@meltingpot//:scripts"],
+    srcs = [
+        "//third_party/lab2d:sprite_factory",
+        "@meltingpot//:scripts",
+    ],
     out = "meltingpot/lua",
     strip_prefix = "meltingpot/lua/",
 )

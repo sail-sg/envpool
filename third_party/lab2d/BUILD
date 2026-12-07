@@ -19,6 +19,20 @@ exports_files(glob([
     "*.patch",
 ]))
 
+# Leave the oracle's sprite registration intact for frame-by-frame comparison.
+genrule(
+    name = "sprite_factory",
+    srcs = [
+        "sprites.patch",
+        "@meltingpot//:meltingpot/lua/modules/api_factory.lua",
+    ],
+    outs = ["meltingpot/lua/modules/api_factory.lua"],
+    cmd = """
+cp "$(location @meltingpot//:meltingpot/lua/modules/api_factory.lua)" "$@"
+tr -d '\\r' < "$(location sprites.patch)" | git apply --directory="$(@D)"
+""",
+)
+
 py_binary(
     name = "presets",
     srcs = ["presets.py"],
