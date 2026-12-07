@@ -25,6 +25,7 @@ from absl.testing import absltest, parameterized
 from meltingpot import substrate
 from meltingpot.configs import scenarios
 from meltingpot.configs.substrates import coins
+from meltingpot.scenario import PERMITTED_OBSERVATIONS
 from meltingpot.utils.policies.policy import Policy
 from meltingpot.utils.scenarios.scenario import build_scenario
 from meltingpot.utils.substrates import builder
@@ -114,7 +115,9 @@ class _Bot(Policy):
         if "READY_TO_SHOOT" in obs:
             assert isinstance(obs["READY_TO_SHOOT"], np.ndarray)
         value = int(obs["RGB"][0, 0, 0]) + int(obs["WORLD.RGB"][0, 0, 1])
-        return (value + prev_state) % self.n, prev_state + 1
+        # Seats using the same policy still have different view histories.
+        action = (value + prev_state) % self.n
+        return action, action + 1
 
     def close(self) -> None:
         pass
@@ -220,7 +223,7 @@ class _Lab2DTest(parameterized.TestCase):
 
     def test_batched_scenario(self) -> None:
         env: Any = make_dm(
-            "MeltingPot/coins_0", num_envs=2, seed=[7, 7], max_episode_steps=3
+            "MeltingPot/coins_0", num_envs=2, seed=7, max_episode_steps=3
         )
         n = env.action_spec().num_values
 
@@ -232,23 +235,20 @@ class _Lab2DTest(parameterized.TestCase):
                 return self.bot_id + prev_state, prev_state + 1
 
         ts = env.reset()
-        restricted = "MISMATCHED_COIN_COLLECTED_BY_PARTNER"
-        self.assertFalse(hasattr(ts.observation, restricted))
+        for invalid in (-1, n):
+            with self.assertRaises(ValueError):
+                env.step(np.full(4, invalid, np.int32))
         with ScenarioBots(env, CountingBot) as bots:
             with self.assertRaises(ValueError):
                 bots.actions(ts, np.array([1]))
-            for i in range(8):
-                obs = ts.observation
-                ids = obs.players.bot_id
-                _equal(obs.RGB[:2], obs.RGB[2:])
-                _equal(ids[:2], ids[2:])
-                self.assertFalse(
-                    getattr(obs.background, restricted)[ids < 0].any()
+            step = np.zeros(2, np.int32)
+            for i in range(10):
+                _equal(ts.first(), step == 0)
+                _equal(ts.last(), step == 3)
+                np.testing.assert_array_equal(
+                    ts.discount, np.repeat(step != 0, 2)
                 )
-                step = i % 4
-                self.assertTrue(np.all(ts.discount == (0 if step == 0 else 1)))
-                self.assertTrue(np.all(ts.last() == (step == 3)))
-                focal = np.full(2, -1 if step == 3 else i % n)
+                focal = np.where(ts.last(), -1, i % n)
                 if i == 1:
                     with self.assertRaises(ValueError):
                         bots.actions(ts, np.array([1, -1]))
@@ -264,9 +264,17 @@ class _Lab2DTest(parameterized.TestCase):
                         ):
                             bots.actions(ts, focal)
                 action = bots.actions(ts, focal)
-                if step != 3:
-                    _equal(action[ids >= 0], ids[ids >= 0] + step)
-                ts = env.step(action)
+                ids = ts.observation.players.bot_id[1::2]
+                _equal(action[1::2], np.where(ts.last(), 0, ids + step))
+                step = (step + 1) % 4
+                if i == 4:
+                    # After both auto-reset, advance match 0 and reset match 1
+                    # again. Their bots must keep separate recurrent states.
+                    env.send(action[:2], np.array([0], np.int32))
+                    ts = env.reset(np.array([1], np.int32))
+                    step[1] = 0
+                else:
+                    ts = env.step(action)
 
     def test_invalid_action_and_short_limit(self) -> None:
         with self.assertRaises(ValueError):
@@ -379,11 +387,14 @@ class _Lab2DTest(parameterized.TestCase):
             self.addCleanup(bots.close)
             ref = build_scenario(
                 substrate=ref,
-                bots={key: _Bot(n) for roster in rosters for key in roster},
+                bots={
+                    key: _Bot(n)
+                    for key in set().union(*config.bots_by_role.values())
+                },
                 bots_by_role=config.bots_by_role,
                 roles=roles,
                 is_focal=config.is_focal,
-                permitted_observations=INDEX["permitted"],
+                permitted_observations=PERMITTED_OBSERVATIONS,
             )
         self.addCleanup(ref.close)
         fields = {

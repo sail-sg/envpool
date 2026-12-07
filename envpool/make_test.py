@@ -270,31 +270,35 @@ class _MakeTest(parameterized.TestCase):
         # Exercise the shipped scripts and presets without the Python oracles.
         with closing(envpool.make_gymnasium(task, num_envs=2, seed=11)) as env:
             players = env.config["num_players"]
-            sizes = np.asarray(
-                [len(roster) for roster in env.config["bots"]] or [0] * players
-            )
-            # Compare the same seat across matches and episodes. A
-            # two-policy roster can easily repeat a few times by chance.
-            across_seeds = sizes <= 1
-            across_resets = sizes <= 1
+            rosters = (env.config["bots"] or [()] * players) * 2
+            sizes = np.asarray([len(r) for r in rosters])
+            # Compare seats with the same roster within and across matches,
+            # including the same seat under different seeds. Draws can repeat.
+            tied = [
+                (i, j)
+                for i, roster in enumerate(rosters)
+                for j in range(i)
+                if len(roster) > 1 and roster == rosters[j]
+            ]
+            varied = sizes <= 1
             views_differ = False
             for episode in range(32):
                 obs, info = env.reset()
                 views_differ |= not np.array_equal(
                     obs["RGB"][:players], obs["RGB"][players:]
                 )
-                ids = info["players"]["bot_id"].reshape(2, players)
+                ids = info["players"]["bot_id"]
                 self.assertTrue(np.all(ids >= np.where(sizes, 0, -1)))
                 self.assertTrue(np.all(ids < sizes))
                 if episode == 0:
                     first = ids
-                across_seeds |= ids[0] != ids[1]
-                across_resets |= (ids != first).any(axis=0)
-                if views_differ and (across_seeds & across_resets).all():
+                varied |= ids != first
+                tied = [(i, j) for i, j in tied if ids[i] == ids[j]]
+                if views_differ and varied.all() and not tied:
                     break
             self.assertTrue(views_differ, "Identical views across seeds")
-            self.assertTrue(across_seeds.all(), "Frozen bot across seeds")
-            self.assertTrue(across_resets.all(), "Frozen bot across resets")
+            self.assertTrue(varied.all(), "Frozen bot across resets")
+            self.assertEmpty(tied, "Player rows always drew the same bot")
             self.assertLen(obs["RGB"], 2 * players)
             space = env.observation_space
             for view in (space.sample(), {k: v[0] for k, v in obs.items()}):

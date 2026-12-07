@@ -1,0 +1,10 @@
+--- a/meltingpot/scenario.py
++++ b/meltingpot/scenario.py
+@@ -20,3 +20,2 @@
+ import immutabledict
+-from meltingpot import bot as mp_bot
+ from meltingpot import substrate as mp_substrate
+@@ -122,2 +121,3 @@
+   """Returns a factory from the provided config."""
++  from meltingpot import bot as mp_bot
+   substrate = mp_substrate.get_factory(config.substrate)

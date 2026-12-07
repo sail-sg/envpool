@@ -47,6 +47,8 @@ def lab2d_repositories():
         urls = ["https://files.pythonhosted.org/packages/46/63/60ebbd136ca858995a00f78d4c1adb84a78a4d97ae61ce55960f825d2857/dm_meltingpot-2.4.1.tar.gz"],
         build_file = "//third_party/lab2d:meltingpot.BUILD",
         patches = [
+            # Import the oracle's observation permissions without TensorFlow.
+            "//third_party/lab2d:lazy_bot.patch",
             # Avoid formatting disabled logs and printing per-player debug data.
             "//third_party/lab2d:log_level.patch",
             # The hopper declares a waitState, but its Receiver passes nil to

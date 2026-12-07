@@ -173,8 +173,10 @@ struct Level {
       std::string name = api.action_discrete_name(ctx, i);
       if (!numbered || name.rfind("1.", 0) == 0) {
         controls.push_back(numbered ? name.substr(2) : name);
-        api.action_discrete_bounds(ctx, i, &low.emplace_back(),
-                                   &high.emplace_back());
+        if (actions.empty()) {
+          api.action_discrete_bounds(ctx, i, &low.emplace_back(),
+                                     &high.emplace_back());
+        }
       }
     }
     if (controls.empty() || players * static_cast<int>(controls.size()) !=
@@ -201,6 +203,8 @@ struct Level {
         }
       }
     } else {
+      low = {0};
+      high = {static_cast<int>(table.size()) - 1};
       for (const auto& [name, permitted] : individual) {
         if (name != "RGB") {
           AddField("1." + name, engine.Describe("1." + name), permitted);
@@ -266,13 +270,10 @@ struct EnvFns {
   template <typename Config>
   static auto ActionSpec(const Config& c) {
     const auto& l = *c["level"_];
-    Spec<int> action({-1}, {l.low.front(), l.high.front()});
-    if (!l.table.empty()) {
-      action.bounds = {0, static_cast<int>(l.table.size()) - 1};
-    } else if (l.controls.size() > 1) {
-      action = Spec<int>({-1, static_cast<int>(l.controls.size())},
-                         std::make_tuple(l.low, l.high));
-    }
+    auto action = l.low.size() == 1
+                      ? Spec<int>({-1}, {l.low.front(), l.high.front()})
+                      : Spec<int>({-1, static_cast<int>(l.low.size())},
+                                  std::make_tuple(l.low, l.high));
     return MakeDict("players.action"_.Bind(action));
   }
 };
@@ -303,16 +304,13 @@ class LabEnv : public Env<LabSpec>, public RenderableEnv {
       return true;
     }
     const auto* action = static_cast<const int*>(batch.back().Data());
+    const auto width = level_.low.size();
     for (int row : rows) {
-      if (level_.table.empty()) {
-        for (std::size_t i = 0; i < level_.controls.size(); ++i) {
-          int value = action[row * level_.controls.size() + i];
-          if (value < level_.low[i] || value > level_.high[i]) {
-            return false;
-          }
+      for (std::size_t i = 0; i < width; ++i) {
+        int value = action[row * width + i];
+        if (value < level_.low[i] || value > level_.high[i]) {
+          return false;
         }
-      } else if (static_cast<std::size_t>(action[row]) >= level_.table.size()) {
-        return false;
       }
     }
     return true;

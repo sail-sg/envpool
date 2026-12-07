@@ -52,10 +52,13 @@ py_library(
     name = "oracle",
     testonly = True,
     srcs = [
+        "meltingpot/scenario.py",
         "meltingpot/substrate.py",
         "meltingpot/utils/policies/policy.py",
+        "meltingpot/utils/policies/policy_factory.py",
         "meltingpot/utils/scenarios/population.py",
         "meltingpot/utils/scenarios/scenario.py",
+        "meltingpot/utils/scenarios/scenario_factory.py",
     ],
     data = [
         ":scripts",

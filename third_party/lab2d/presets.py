@@ -121,7 +121,7 @@ def generate(archive: ZipFile, scenario_py: Path) -> None:
             ),
         )
 
-    # Importing scenario.py would initialize TensorFlow policy inference.
+    # Read the literal without the Python scenario wrappers at wheel build time.
     module = ast.parse(scenario_py.read_text(encoding="utf-8"))
     permitted = next(
         ast.literal_eval(node.value.args[0])
