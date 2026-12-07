@@ -291,7 +291,7 @@
   "moduleExtensions": {
     "//envpool:workspace0.bzl%repositories": {
       "general": {
-        "bzlTransitiveDigest": "JR2px9Z0T5SCILANbBE7YaL9MGCnYET6on1h8pxYovI=",
+        "bzlTransitiveDigest": "+azmYU+5JlZxaA89OvNd3S25U+HIDi6zjQ7C8Nr/C/c=",
         "usagesDigest": "SajRKIR8nOGpEzuKj8QlLVuws2HdnARUg1NP1i0Q7/M=",
         "recordedInputs": [
           "REPO_MAPPING:,bazel_tools bazel_tools"
@@ -353,6 +353,12 @@
                 "https://codeload.github.com/google-deepmind/lab2d/tar.gz/refs/tags/release_v1.0.2"
               ],
               "build_file": "@@//third_party/lab2d:lab2d.BUILD",
+              "patches": [
+                "@@//third_party/lab2d:bind.patch"
+              ],
+              "patch_args": [
+                "-p1"
+              ],
               "patch_cmds": [
                 "find dmlab2d third_party -name BUILD -delete"
               ]

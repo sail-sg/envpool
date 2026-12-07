@@ -22,6 +22,9 @@ def lab2d_repositories():
         strip_prefix = "lab2d-release_v1.0.2",
         urls = ["https://codeload.github.com/google-deepmind/lab2d/tar.gz/refs/tags/release_v1.0.2"],
         build_file = "//third_party/lab2d:lab2d.BUILD",
+        # MSVC needs a pointer template argument to bind static Lua callbacks.
+        patches = ["//third_party/lab2d:bind.patch"],
+        patch_args = ["-p1"],
         patch_cmds = ["find dmlab2d third_party -name BUILD -delete"],
     )
     http_archive(

@@ -1,0 +1,7 @@
+--- a/dmlab2d/lib/lua/bind.h
++++ b/dmlab2d/lib/lua/bind.h
+@@ -29,3 +29,3 @@
+-template <NResultsOr (&F)(lua_State*)>
++template <NResultsOr (*F)(lua_State*)>
+ int Bind(lua_State* L) {
+   {
