@@ -1,0 +1,8 @@
+--- a/meltingpot/lua/levels/factory_of_the_commons/components.lua
++++ b/meltingpot/lua/levels/factory_of_the_commons/components.lua
+@@ -154,4 +154,5 @@ function Receiver:__init__(kwargs)
+   })
+   Receiver.Base.__init__(self, kwargs)
+   self._kwargs = kwargs
++  self._config.waitState = 'waitState'
+ end

@@ -22,6 +22,7 @@ load("//third_party/dmc_locomotion:repositories.bzl", "dmc_locomotion_repositori
 load("//third_party/freedoom:defs.bzl", "freedoom_archive")
 load("//third_party/gfootball:repo.bzl", "gfootball_archive")
 load("//third_party/gymnax:repo.bzl", "gymnax_repositories")
+load("//third_party/lab2d:repositories.bzl", "lab2d_repositories")
 load("//third_party/mjlab:repositories.bzl", "mjlab_repositories")
 load("//third_party/pettingzoo:repositories.bzl", "pettingzoo_repositories")
 load("//third_party/qt:qt_configure.bzl", "qt_configure")
@@ -55,6 +56,7 @@ def workspace():
         downloaded_file_path = "pocketfft_hdronly.h",
     )
     craftax_archive()
+    lab2d_repositories()
     pettingzoo_repositories()
 
     # Crafter 1.8.3, plus the C implementation of its 3D terrain noise.

@@ -36,6 +36,8 @@
 - [x] [MO-Gymnasium](https://envpool.readthedocs.io/en/latest/env/mo_gymnasium.html)
 - [x] [Crafter](https://envpool.readthedocs.io/en/latest/env/crafter.html)
 - [x] [PettingZoo](https://envpool.readthedocs.io/en/latest/env/pettingzoo.html)
+- [x] [DeepMind Lab2D](https://envpool.readthedocs.io/en/latest/env/lab2d.html)
+- [x] [Melting Pot](https://envpool.readthedocs.io/en/latest/env/meltingpot.html)
 
 Here are EnvPool's several highlights:
 

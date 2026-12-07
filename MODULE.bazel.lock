@@ -80,6 +80,8 @@
     "https://bcr.bazel.build/modules/bzip2/1.0.8.bcr.3/MODULE.bazel": "29ecf4babfd3c762be00d7573c288c083672ab60e79c833ff7f49ee662e54471",
     "https://bcr.bazel.build/modules/bzip2/1.0.8.bcr.4/MODULE.bazel": "80a6a6a7493885b113dec2760403636d97009356b33df1720e79a65d126149cf",
     "https://bcr.bazel.build/modules/bzip2/1.0.8.bcr.4/source.json": "a769883197aebe54f78671f1a2c7e0fae5cd8f045bae1230f04f4902856e3bca",
+    "https://bcr.bazel.build/modules/eigen/5.0.1.bcr.2/MODULE.bazel": "393a9b0df436c276387471dca1712b52d3d03973f1f3f5fe806385a1b1f6f4b5",
+    "https://bcr.bazel.build/modules/eigen/5.0.1.bcr.2/source.json": "9b0db51137b0517e2c55fe21f87e0957abe6eb195cf39c59a8e7c3f2af5a91b9",
     "https://bcr.bazel.build/modules/gazelle/0.32.0/MODULE.bazel": "b499f58a5d0d3537f3cf5b76d8ada18242f64ec474d8391247438bf04f58c7b8",
     "https://bcr.bazel.build/modules/gazelle/0.33.0/MODULE.bazel": "a13a0f279b462b784fb8dd52a4074526c4a2afe70e114c7d09066097a46b3350",
     "https://bcr.bazel.build/modules/gazelle/0.34.0/MODULE.bazel": "abdd8ce4d70978933209db92e436deb3a8b737859e9354fb5fd11fb5c2004c8a",
@@ -98,6 +100,8 @@
     "https://bcr.bazel.build/modules/jsoncpp/1.9.6.bcr.2/source.json": "13199fa0a267ca46814e9e6ab313a71890c8f1822e57376fdc23a2d2cd384051",
     "https://bcr.bazel.build/modules/jsoncpp/1.9.6/MODULE.bazel": "2f8d20d3b7d54143213c4dfc3d98225c42de7d666011528dc8fe91591e2e17b0",
     "https://bcr.bazel.build/modules/libpfm/4.11.0/MODULE.bazel": "45061ff025b301940f1e30d2c16bea596c25b176c8b6b3087e92615adbd52902",
+    "https://bcr.bazel.build/modules/libpng/1.6.58/MODULE.bazel": "da0498b769019018e14669211a6720449d0d9b714a976838d1f3379ff35681ac",
+    "https://bcr.bazel.build/modules/libpng/1.6.58/source.json": "21be05cb6ba82b7cc04f1064d16bdb826084788f0dd15f15542f0aaf75013ffe",
     "https://bcr.bazel.build/modules/nlohmann_json/3.6.1/MODULE.bazel": "6f7b417dcc794d9add9e556673ad25cb3ba835224290f4f848f8e2db1e1fca74",
     "https://bcr.bazel.build/modules/package_metadata/0.0.3/MODULE.bazel": "77890552ecea9e284b5424c9de827a58099348763a4359e975c359a83d4faa83",
     "https://bcr.bazel.build/modules/package_metadata/0.0.5/MODULE.bazel": "ef4f9439e3270fdd6b9fd4dbc3d2f29d13888e44c529a1b243f7a31dfbc2e8e4",
@@ -163,6 +167,7 @@
     "https://bcr.bazel.build/modules/rules_cc/0.2.13/MODULE.bazel": "eecdd666eda6be16a8d9dc15e44b5c75133405e820f620a234acc4b1fdc5aa37",
     "https://bcr.bazel.build/modules/rules_cc/0.2.14/MODULE.bazel": "353c99ed148887ee89c54a17d4100ae7e7e436593d104b668476019023b58df8",
     "https://bcr.bazel.build/modules/rules_cc/0.2.15/MODULE.bazel": "6a0a4a75a57aa6dc888300d848053a58c6b12a29f89d4304e1c41448514ec6e8",
+    "https://bcr.bazel.build/modules/rules_cc/0.2.16/MODULE.bazel": "9242fa89f950c6ef7702801ab53922e99c69b02310c39fb6e62b2bd30df2a1d4",
     "https://bcr.bazel.build/modules/rules_cc/0.2.17/MODULE.bazel": "1849602c86cb60da8613d2de887f9566a6d354a6df6d7009f9d04a14402f9a84",
     "https://bcr.bazel.build/modules/rules_cc/0.2.18/MODULE.bazel": "4460ec36adc8f722a6a2a4ac9374cb91f2acebadaa93fc37966129afb3dece87",
     "https://bcr.bazel.build/modules/rules_cc/0.2.22/MODULE.bazel": "94df4328edef9e44d38de5e73b037cd348e75e7ae55f4e21bf07878c41a31ebb",
@@ -286,7 +291,7 @@
   "moduleExtensions": {
     "//envpool:workspace0.bzl%repositories": {
       "general": {
-        "bzlTransitiveDigest": "zJk9C7+HHUVSPeLpnhIzkjS9NwY9e+eNMW0BUNrrHJY=",
+        "bzlTransitiveDigest": "JR2px9Z0T5SCILANbBE7YaL9MGCnYET6on1h8pxYovI=",
         "usagesDigest": "SajRKIR8nOGpEzuKj8QlLVuws2HdnARUg1NP1i0Q7/M=",
         "recordedInputs": [
           "REPO_MAPPING:,bazel_tools bazel_tools"
@@ -335,6 +340,50 @@
               "type": "tar.gz",
               "urls": [
                 "https://codeload.github.com/MichaelTMatthews/Craftax/tar.gz/c3c2e0d038c4e641f9481320c158f457f30c28f3"
+              ]
+            }
+          },
+          "lab2d": {
+            "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_archive",
+            "attributes": {
+              "type": "tar.gz",
+              "sha256": "c4a2bd2a4a5a695d9e8b9bf591024df7c88d250a2e87ccb5f6c8df7c9c53ce0e",
+              "strip_prefix": "lab2d-release_v1.0.2",
+              "urls": [
+                "https://codeload.github.com/google-deepmind/lab2d/tar.gz/refs/tags/release_v1.0.2"
+              ],
+              "build_file": "@@//third_party/lab2d:lab2d.BUILD",
+              "patch_cmds": [
+                "find dmlab2d third_party -name BUILD -delete"
+              ]
+            }
+          },
+          "lua": {
+            "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_archive",
+            "attributes": {
+              "sha256": "2640fc56a795f29d28ef15e13c34a47e223960b0240e8cb0a82d9b0738695333",
+              "strip_prefix": "lua-5.1.5",
+              "urls": [
+                "https://mirror.bazel.build/www.lua.org/ftp/lua-5.1.5.tar.gz",
+                "https://www.lua.org/ftp/lua-5.1.5.tar.gz"
+              ],
+              "build_file": "@@//third_party/lab2d:lua.BUILD"
+            }
+          },
+          "meltingpot": {
+            "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_archive",
+            "attributes": {
+              "sha256": "572e3512b089ced24e3e4fe17857d54029d5937d3d8c0c0b5e32229d02f609f7",
+              "strip_prefix": "dm-meltingpot-2.4.1",
+              "urls": [
+                "https://files.pythonhosted.org/packages/46/63/60ebbd136ca858995a00f78d4c1adb84a78a4d97ae61ce55960f825d2857/dm_meltingpot-2.4.1.tar.gz"
+              ],
+              "build_file": "@@//third_party/lab2d:meltingpot.BUILD",
+              "patches": [
+                "@@//third_party/lab2d:receiver.patch"
+              ],
+              "patch_args": [
+                "-p1"
               ]
             }
           },

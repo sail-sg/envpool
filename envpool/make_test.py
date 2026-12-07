@@ -73,6 +73,7 @@ _FAMILY_SMOKE_TASKS: dict[str, tuple[str, ...]] = {
     "envpool.mo_gymnasium": ("mo-reacher-v5", "deep-sea-treasure-v0"),
     "envpool.highway": ("HighwayFast-v0",),
     "envpool.jumanji": ("Game2048-v1",),
+    "envpool.lab2d": ("Lab2D/pushbox", "MeltingPot/coins"),
     "envpool.marlgrid": (
         "MarlGrid-2AgentEmpty9x9-v0",
         "Goalcycle-demo-solo-v0",
@@ -259,6 +260,42 @@ class _MakeTest(absltest.TestCase):
         for import_path, task_ids in smoke_tasks.items():
             with self.subTest(import_path=import_path):
                 self.check_step(list(task_ids))
+
+    def test_lab2d_public_resets(self) -> None:
+        from envpool.python.seed_test_utils import registered_task_ids
+
+        # Exercise the shipped scripts and presets without the Python oracles.
+        for task in registered_task_ids("envpool.lab2d"):
+            with (
+                self.subTest(task=task),
+                closing(
+                    envpool.make_gymnasium(task, num_envs=2, seed=11)
+                ) as env,
+            ):
+                players = env.config["num_players"]
+                # Small maps have few spawns. Compare matches, never two
+                # seats within a match, and allow coincident first frames.
+                for _ in range(8):
+                    obs, info = env.reset()
+                    if not np.array_equal(
+                        obs["RGB"][:players], obs["RGB"][players:]
+                    ):
+                        break
+                else:
+                    self.fail(
+                        "Parallel streams always produced the same player views"
+                    )
+                self.assertLen(obs["RGB"], 2 * players)
+                self.assertTrue(
+                    env.observation_space.contains({
+                        k: np.asarray(v[0]) for k, v in obs.items()
+                    })
+                )
+                if bots := env.config["bots"]:
+                    np.testing.assert_equal(
+                        info["players"]["bot_id"] < 0,
+                        [not roster for roster in bots] * 2,
+                    )
 
     def test_pettingzoo_public_resets(self) -> None:
         from envpool.pettingzoo.catalog import TASKS

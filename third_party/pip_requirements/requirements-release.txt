@@ -14,3 +14,7 @@ imageio
 mujoco==3.11.0
 pyyaml==6.0.3
 xmltodict==1.0.3
+# Export Melting Pot game definitions at build time.
+immutabledict==4.3.1
+ml-collections==1.1.0
+networkx==3.6.1

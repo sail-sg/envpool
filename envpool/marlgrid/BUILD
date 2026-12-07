@@ -25,6 +25,7 @@ cc_library(
     deps = [
         "//envpool/core:async_envpool",
         "//envpool/core:logging",
+        "//envpool/utils:resize_nearest",
     ],
 )
 

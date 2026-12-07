@@ -75,7 +75,7 @@ class DMEnvPoolMeta(ABCMeta):
             attrs["xla"] = _xla
             parents = (base, DMEnvPoolMixin, EnvPoolMixin, dm_env.Environment)
 
-        state_keys = base._state_keys
+        state_keys = attrs.get("_state_keys", base._state_keys)
         action_keys = base._action_keys
         check_key_duplication(name, "state", state_keys)
         check_key_duplication(name, "action", action_keys)

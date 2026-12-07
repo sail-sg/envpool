@@ -21,6 +21,7 @@ import envpool.gfootball.registration  # noqa: F401
 import envpool.gymnax.registration  # noqa: F401
 import envpool.highway.registration  # noqa: F401
 import envpool.jumanji.registration  # noqa: F401
+import envpool.lab2d.registration  # noqa: F401
 import envpool.marlgrid.registration  # noqa: F401
 import envpool.minigrid.registration  # noqa: F401
 import envpool.mo_gymnasium.registration  # noqa: F401

@@ -99,6 +99,7 @@ def check_seeded_resets(
     field_expectations: dict[str, tuple[bool | None, bool | None, bool | None]]
     | None = None,
     extra_state: Callable[[Any], Any] | None = None,
+    reset_count: int = 8,
     **kwargs: Any,
 ) -> None:
     """Check reproducibility and seed/reset/parallel state variation."""
@@ -116,7 +117,7 @@ def check_seeded_resets(
             task_id, num_envs=_NUM_ENVS, num_threads=1, seed=seed, **kwargs
         )
         try:
-            for reset_index in range(8):
+            for reset_index in range(reset_count):
                 obs, info = pool.reset()
                 state = _state(obs, info, info_keys)
                 if extra_state is not None:
@@ -203,7 +204,7 @@ def _sample_action(pool: Any, obs: Any, info: dict[str, Any], rng: Any) -> Any:
     else:
         action = space.sample()
     count = len(info.get("players", {}).get("env_id", info["env_id"]))
-    dtype = pool.spec.action_array_spec["action"].dtype
+    dtype = pool.spec.action_array_spec[pool._action_keys[-1]].dtype
     # Identical actions across seeds AND vector slots ensure any divergence
     # comes from environment randomness, not independently sampled actions.
     return np.repeat(np.asarray(action, dtype=dtype)[None], count, axis=0)
