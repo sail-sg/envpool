@@ -203,10 +203,9 @@ def _sample_action(pool: Any, obs: Any, info: dict[str, Any], rng: Any) -> Any:
     else:
         action = space.sample()
     count = len(info.get("players", {}).get("env_id", info["env_id"]))
-    dtype = pool.spec.action_array_spec["action"].dtype
     # Identical actions across seeds AND vector slots ensure any divergence
     # comes from environment randomness, not independently sampled actions.
-    return np.repeat(np.asarray(action, dtype=dtype)[None], count, axis=0)
+    return np.repeat(np.asarray(action)[None], count, axis=0)
 
 
 def check_seeded_rollouts(

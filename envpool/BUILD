@@ -40,6 +40,7 @@ py_library(
         "//envpool/gymnax:registration",
         "//envpool/highway:highway_registration",
         "//envpool/jumanji:jumanji_registration",
+        "//envpool/lab2d:registration",
         "//envpool/marlgrid:marlgrid_registration",
         "//envpool/minigrid:minigrid_registration",
         "//envpool/mo_gymnasium:registration",
@@ -78,6 +79,7 @@ py_library(
         "//envpool/gymnax",
         "//envpool/highway",
         "//envpool/jumanji",
+        "//envpool/lab2d",
         "//envpool/marlgrid",
         "//envpool/minigrid",
         "//envpool/mo_gymnasium",
@@ -102,6 +104,7 @@ py_test(
         "//third_party/mo_gymnasium:testdata",
     ],
     imports = [".."],
+    shard_count = 4,
     deps = [
         ":envpool",
         "//envpool/python:seed_test_utils",

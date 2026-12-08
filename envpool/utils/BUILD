@@ -17,6 +17,11 @@ load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 package(default_visibility = ["//visibility:public"])
 
 cc_library(
+    name = "resize_nearest",
+    hdrs = ["resize_nearest.h"],
+)
+
+cc_library(
     name = "font",
     hdrs = ["font.h"],
     deps = ["@freetype"],

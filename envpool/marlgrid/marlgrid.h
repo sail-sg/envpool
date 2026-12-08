@@ -31,6 +31,7 @@
 #include "absl/log/check.h"
 #include "envpool/core/async_envpool.h"
 #include "envpool/core/env.h"
+#include "envpool/utils/resize_nearest.h"
 
 namespace marlgrid {
 namespace detail {
@@ -1046,18 +1047,6 @@ class MarlGridEnv : public Env<MarlGridEnvSpec>, public RenderableEnv {
         WriteMatrixBaseTile(&cell, x, y, grid_size_, output);
         WriteMatrixAgentTile(TopAgentForCell(&cell, agent_id), x, y, grid_size_,
                              0, output);
-      }
-    }
-  }
-
-  void ResizeNearest(const std::uint8_t* src, int src_width, int src_height,
-                     std::uint8_t* dst, int dst_width, int dst_height) const {
-    for (int y = 0; y < dst_height; ++y) {
-      int sy = std::min(src_height - 1, y * src_height / dst_height);
-      for (int x = 0; x < dst_width; ++x) {
-        int sx = std::min(src_width - 1, x * src_width / dst_width);
-        std::memcpy(dst + (y * dst_width + x) * 3,
-                    src + (sy * src_width + sx) * 3, 3);
       }
     }
   }

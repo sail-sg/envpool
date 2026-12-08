@@ -124,6 +124,7 @@ gridworld
 Ndousse
 Craftax
 Crafter
+Lua
 Pistonball
 Multiwalker
 Hanabi

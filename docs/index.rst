@@ -110,6 +110,8 @@ stable version through `envpool.readthedocs.io/en/stable/
    env/mo_gymnasium
    env/crafter
    env/pettingzoo
+   env/lab2d
+   env/meltingpot
 
 
 Indices and tables

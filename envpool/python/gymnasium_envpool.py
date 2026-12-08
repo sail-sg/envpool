@@ -180,7 +180,7 @@ class GymnasiumEnvPoolMeta(
         # VectorEnv stopped inheriting from Env in Gymnasium 1.0.
         parents += (gymnasium.vector.VectorEnv, gymnasium.Env)
 
-        state_keys = base._state_keys
+        state_keys = attrs.get("_state_keys", base._state_keys)
         action_keys = base._action_keys
         check_key_duplication(name, "state", state_keys)
         check_key_duplication(name, "action", action_keys)
