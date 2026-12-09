@@ -148,10 +148,14 @@ class _StormTest(parameterized.TestCase):
         ("storm_2p", 2),
         ("storm_np", 2),
         ("storm", 8),
-        ("storm_np", 4),
+        ("storm_np", 16),
     )
     def test_matches(self, name: str, n: int) -> None:
-        oracle = jaxmarl.make(name, num_agents=n)
+        crowd = name == "storm_np" and n > 2
+        # Keep multiplayer interactions visible until the round ends. The
+        # two-player duels exercise the usual five-step timeout and respawn.
+        options = {"freeze_penalty": 152} if crowd else {}
+        oracle = jaxmarl.make(name, num_agents=n, **options)
         advance = jax.jit(oracle.step_env)
         observe = jax.jit(oracle.get_obs)
         rng = np.random.default_rng(71)
@@ -164,6 +168,7 @@ class _StormTest(parameterized.TestCase):
                 num_agents=n,
                 seed=23,
                 render_mode="rgb_array",
+                **options,
             )
         ) as pool:
             for game in range(3 if n == 2 else 1):
@@ -180,10 +185,13 @@ class _StormTest(parameterized.TestCase):
                         # collisions and the horizon. Short games force combat.
                         choices = (
                             3
-                            if inv.any(axis=1).sum() >= 2
+                            if crowd or inv.any(axis=1).sum() >= 2
                             else oracle.num_actions
                         )
                         moves = rng.integers(choices, size=n, dtype=np.int32)
+                        if crowd:
+                            # A single zapper avoids stochastic ties.
+                            moves[t % n] = rng.integers(4, 8)
                     obs, rew, term, trunc, info = pool.step(moves)
                     reset = t == 152 or (strike and t == strike + 5)
                     # A contested move has multiple legal winners. Match the

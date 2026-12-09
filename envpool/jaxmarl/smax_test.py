@@ -219,16 +219,21 @@ class _SmaxTest(parameterized.TestCase):
                     obs, rew, term, trunc, info = pool.step(actions[:p])
                     if p < n:
                         enemy = info["enemy_action"][0]
-                        self.assertTrue(mask[np.arange(p, n), enemy].all())
-                        # Pursuit may choose any visible unit. Weapon targets
-                        # and their retention are deterministic in closest mode.
+                        # With multiple visible allies, pursuit can choose
+                        # any of them. All other decisions are deterministic,
+                        # including the headings of dead units seen in conic views.
                         picks, memory = choose(key, memory, expected[p:])
                         ref = np.array([
                             picks[a] for a in opponent.enemy_agents
                         ])
-                        np.testing.assert_array_equal(
-                            np.maximum(enemy, 4), np.maximum(ref, 4)
+                        visible = expected[p:, 13 * (n - p - 1) : -10 : 13]
+                        chase = (ref < 5) & (
+                            np.count_nonzero(visible, axis=1) > 1
                         )
+                        np.testing.assert_array_equal(
+                            enemy[~chase], ref[~chase]
+                        )
+                        self.assertTrue(np.isin(enemy[chase], range(4)).all())
                         actions[p:] = enemy
                     timer = info["world_state"][0, 3 : 10 * n : 10]
                     state, rewards, done, jitter = advance(

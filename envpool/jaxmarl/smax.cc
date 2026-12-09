@@ -68,6 +68,13 @@ const std::array<Vec, 5> kMoves = {{{0, 1}, {1, 0}, {0, -1}, {-1, 0}, {0, 0}}};
 
 float Norm(Vec v) { return std::sqrt(v.dot(v)); }
 
+int Heading(Vec dir) {
+  auto less = [&](Vec a, Vec b) { return a.dot(dir) < b.dot(dir); };
+  return static_cast<int>(
+      std::max_element(kMoves.begin(), kMoves.end() - 1, less) -
+      kMoves.begin());
+}
+
 struct Unit {
   int type = 0, attack = 0;
   float health = 0, cooldown = 0;
@@ -361,7 +368,9 @@ class Smax : public Match<SmaxFns<Continuous>>, public RenderableEnv {
   int Opponent(int i) {
     const Unit& u = units_[i];
     if (!u.Alive()) {
-      return 4;
+      // The policy sees an all-zero observation, including its own position.
+      // A dead unit cannot move but its action is visible in conic slots.
+      return Heading(u.target);
     }
     if (u.attack && Shootable(i, Opposite(i, u.attack - 5))) {
       return u.attack;
@@ -393,12 +402,7 @@ class Smax : public Match<SmaxFns<Continuous>>, public RenderableEnv {
     if (attack && c_["enemy_shoots"_]) {
       return attack;
     }
-    Vec dir = chase - u.pos;
-    return static_cast<int>(std::max_element(kMoves.begin(), kMoves.end() - 1,
-                                             [&](Vec a, Vec b) {
-                                               return a.dot(dir) < b.dot(dir);
-                                             }) -
-                            kMoves.begin());
+    return Heading(chase - u.pos);
   }
 
   void Separate() {

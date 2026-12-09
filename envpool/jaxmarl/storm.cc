@@ -414,14 +414,22 @@ class Storm : public Match<StormFns<M>>, public RenderableEnv {
         }
         std::vector<int> group;
         int winner = -1;
+        bool moving = false;
         for (int j = i; j < kPlayers; ++j) {
           if (!visited[j] && agents_[i].pos == agents_[j].pos) {
             group.push_back(j);
             visited[j] = true;
-            if (old[j].pos == agents_[j].pos) {
+            if (old[j].pos != agents_[j].pos) {
+              moving = true;
+            } else if (winner < 0) {
               winner = j;
             }
           }
+        }
+        // A blocked chain can leave two players on one square. Both can
+        // turn in place until someone actually moves into that square.
+        if (!moving) {
+          continue;
         }
         if (winner < 0) {
           winner = group[rng_.Integer(group.size())];
@@ -593,6 +601,15 @@ class Storm : public Match<StormFns<M>>, public RenderableEnv {
     const Player& a = agents_[i];
     return a.pos + kDirs[(a.dir + 1) % 4] * (r - kView / 2) + kDirs[a.dir] * c;
   }
+
+  bool Disclosed(int i, int owner) const {
+    // Matrix reads at most the first 12 nonzero freeze entries by item ID.
+    const auto& row = links_[std::min(i + 5, kPlayers - 1)];
+    return agents_[i].frozen && row[owner] &&
+           std::count_if(row.begin(), row.begin() + owner,
+                         [](int delay) { return delay != 0; }) < 12;
+  }
+
   void Encode(int i, int item, float* out) const {
     int id = item;
     if (item < 0) {
@@ -614,8 +631,7 @@ class Storm : public Match<StormFns<M>>, public RenderableEnv {
         }
         out[10] = static_cast<float>(agents_[j].Total() > 0);
         int owner = (j + kPlayers - 1) % kPlayers;
-        if (self || ((agents_[i].frozen != 0) && (j != 0) &&
-                     links_[std::min(i + 5, kPlayers - 1)][owner])) {
+        if (self || (j != 0 && Disclosed(i, owner))) {
           out[11] = agents_[owner].stock[0];
           out[12] = agents_[owner].stock[1];
         }
