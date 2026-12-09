@@ -52,6 +52,12 @@ def initial(oracle: Any, world: np.ndarray) -> Any:
     )
 
 
+def headings(offsets: np.ndarray) -> np.ndarray:
+    """Cardinal move toward each target, in SMAX action order."""
+    x, y = offsets.T
+    return np.argmax([y, x, -y, -x], axis=0)
+
+
 def fight(oracle: Any, state: Any, masks: np.ndarray) -> np.ndarray:
     """Engage the nearest living opponent or focus fire on an available target."""
     pos = np.asarray(state.unit_positions)
@@ -60,8 +66,7 @@ def fight(oracle: Any, state: Any, masks: np.ndarray) -> np.ndarray:
     offsets = pos[None] - pos[:, None]
     distances = np.linalg.norm(offsets, axis=-1)
     distances[(teams[:, None] == teams[None]) | dead[None]] = np.inf
-    x, y = offsets[np.arange(len(pos)), distances.argmin(axis=1)].T
-    move = np.argmax([y, x, -y, -x], axis=0)
+    move = headings(offsets[np.arange(len(pos)), distances.argmin(axis=1)])
     can_fire = masks[:, 5:].any(axis=1)
     return np.where(
         dead, 4, np.where(can_fire, 5 + masks[:, 5:].argmax(axis=1), move)
@@ -223,17 +228,18 @@ class _SmaxTest(parameterized.TestCase):
                         # any of them. All other decisions are deterministic,
                         # including the headings of dead units seen in conic views.
                         picks, memory = choose(key, memory, expected[p:])
-                        ref = np.array([
-                            picks[a] for a in opponent.enemy_agents
-                        ])
-                        visible = expected[p:, 13 * (n - p - 1) : -10 : 13]
-                        chase = (ref < 5) & (
-                            np.count_nonzero(visible, axis=1) > 1
-                        )
-                        np.testing.assert_array_equal(
-                            enemy[~chase], ref[~chase]
-                        )
-                        self.assertTrue(np.isin(enemy[chase], range(4)).all())
+                        allies = expected[p:, :-10].reshape(n - p, n - 1, 13)[
+                            :, -p:
+                        ]
+                        for move, agent, targets in zip(
+                            enemy, opponent.enemy_agents, allies, strict=True
+                        ):
+                            ref = int(picks[agent])
+                            visible = targets[targets[:, 0] > 0, 1:3]
+                            if ref < 4 and len(visible) > 1:
+                                self.assertIn(move, headings(visible))
+                            else:
+                                self.assertEqual(move, ref)
                         actions[p:] = enemy
                     timer = info["world_state"][0, 3 : 10 * n : 10]
                     state, rewards, done, jitter = advance(

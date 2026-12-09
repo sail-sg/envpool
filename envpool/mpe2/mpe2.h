@@ -161,9 +161,7 @@ class MPE2Env : public Env<MPE2EnvSpec<Continuous>>, public RenderableEnv {
   using typename Base::Action;
   using typename Base::Spec;
   MPE2Env(const Spec& spec, int env_id)
-      : Base(spec, env_id),
-        model_(spec.kOptions, this->seed_),
-        kLimit(spec.config["max_episode_steps"_]) {}
+      : Base(spec, env_id), model_(spec.kOptions, this->seed_) {}
   bool IsDone() override { return done_; }
   bool IsValidAction(const std::vector<Array>& batch, int,
                      const std::vector<int>& rows) const override {
@@ -188,8 +186,6 @@ class MPE2Env : public Env<MPE2EnvSpec<Continuous>>, public RenderableEnv {
   }
   void Reset() override {
     model_.Reset();
-    steps_ = 0;
-    done_ = false;
     WriteState();
   }
   void Step(const Action& action) override {
@@ -207,8 +203,6 @@ class MPE2Env : public Env<MPE2EnvSpec<Continuous>>, public RenderableEnv {
       }
     }
     model_.Step(actions);
-    ++steps_;
-    done_ = steps_ >= kLimit || model_.Terminal();
     WriteState();
   }
   std::pair<int, int> RenderSize(int width, int height) const override {
@@ -221,18 +215,23 @@ class MPE2Env : public Env<MPE2EnvSpec<Continuous>>, public RenderableEnv {
 
  private:
   Model model_;
-  const int kLimit;
-  int steps_{0};
   bool done_{true};
   void WriteState() {
+    const bool reset = this->CurrentStep() == 0;
+    const bool timeout = this->CurrentStep() >= this->CurrentMaxEpisodeSteps();
+    done_ = timeout || (!reset && model_.Terminal());
     auto state = this->Allocate(model_.kOptions.Players());
+    if (timeout) {
+      // MPE2 truncates even if success coincides with the time limit.
+      state["discount"_].Fill(1.0f);
+    }
     state["obs"_].Zero();
     state["info:players.benchmark"_].Zero();
     state["info:players.action_mask"_].Zero();
     int offset = 0;
     for (int i = 0; i < model_.kOptions.Players(); ++i) {
       auto obs = model_.Observation(i);
-      auto benchmark = steps_ > 0 ? model_.Benchmark(i) : std::vector<double>{};
+      auto benchmark = reset ? std::vector<double>{} : model_.Benchmark(i);
       state["info:players.id"_][i] = i;
       state["info:players.obs_size"_][i] = obs.size();
       state["info:players.action_size"_][i] = model_.kOptions.ActionSize(i);

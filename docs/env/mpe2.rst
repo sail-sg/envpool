@@ -109,7 +109,8 @@ Player API
 Observations and rewards have a leading player dimension. Termination and
 truncation have a leading environment dimension because every player in an
 MPE2 world finishes together. A time limit takes precedence over success on
-the final step, matching the upstream API.
+the final step, matching the upstream API. With ``make_dm``, every player
+gets a discount of 1 at the time limit and 0 on early success.
 
 ``info["players"]`` contains ``env_id``, ``id``, ``obs_size``, ``action_size``,
 and ``action_mask``. The action size is the number of legal choices

@@ -42,10 +42,14 @@ rosters, or set ``num_allies`` and ``num_enemies`` on the bare ID.
 Each match contributes one row per controlled unit, allies first.
 ``info["players"]["env_id"]`` identifies the match and
 ``info["players"]["id"]`` identifies the unit. Dead units keep their rows
-and have zero observations. ``info["players"]["terminated"]`` tracks
-deaths. ``terminated`` and ``truncated`` apply to the match. The default
-time limit is 101 actions, since the upstream simulation checks the previous
-step count. The next step of a finished match resets it.
+and have zero observations. Use ``info["players"]["terminated"]`` to
+reset a dead unit's recurrent state. It still earns its team's rewards.
+``terminated`` and ``truncated`` apply to the match. With ``make_dm``,
+every unit keeps a discount of 1 until a squad is eliminated, when all
+discounts become 0. A time limit alone leaves them at 1.
+
+The default time limit is 101 actions, since the upstream simulation checks
+the previous step count. The next step of a finished match resets it.
 
 Both modes accept the same 14 maps.
 
@@ -117,7 +121,9 @@ Five games share the MPE2 engine and renderer but differ in rules.
 
 For ``hanabi``, use ``PettingZoo/Classic/Hanabi-v5`` with
 ``observation_type="v0_belief"``. This weights each possible card by its
-remaining count after public discards and plays. Use the :doc:`pettingzoo`
+remaining count after public discards and plays. To match JaxMARL's hand
+size, keep the default of 5 for two or three players and set ``hand_size=4``
+for ``players=4`` or ``players=5``. Use the :doc:`pettingzoo`
 turn-based interface and act for ``info["current_player"]``. Omit the
 upstream no-op for inactive seats. The final turn returns the updated
 observation and an empty action mask. If cards remain, the player draws
@@ -165,6 +171,11 @@ the reward sharing weight. ``rew_lambda``, ``share_only_sparse`` and
 robots. The default horizon is 500 steps. ``GoalR``, ``MapC``,
 ``AgentC`` and ``TimeO`` in ``info`` report goals, wall contacts,
 robot contacts and timeouts.
+
+With ``evaporating=True``, a robot terminates when it reaches its goal or
+collides. Otherwise all robots terminate together. In ``make_dm``, each
+robot's discount drops to 0 when it terminates. Active robots keep a
+discount of 1 at the time limit.
 
 .. image:: ../_static/render_samples/jaxmarl-jaxnav.png
    :alt: Robots crossing a room to reach opposite goals

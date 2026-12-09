@@ -498,11 +498,6 @@ void Model::Reset() {
       c += 0.45;
     }
   }
-  if (t == Task::kSimpleWorldComm) {
-    for (int i = kOptions.obstacles; i < l; ++i) {
-      Landmark(i).pos = {random.Uniform(-0.9, 0.9), random.Uniform(-0.9, 0.9)};
-    }
-  }
   if (t == Task::kSimpleLine) {
     Landmark(0).pos = {random.Uniform(-0.25, 0.25),
                        random.Uniform(-0.25, 0.25)};

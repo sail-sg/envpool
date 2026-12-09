@@ -143,13 +143,15 @@ class _SharedTest(parameterized.TestCase):
                 self.assertLess(abs(np.corrcoef(samples.T)[0, 1]), 0.10)
             if facmac or "tag" in name or "world_comm" in name:
                 resets = np.stack([
-                    pool.reset()[1]["snapshot"][0, :records] for _ in range(64)
+                    pool.reset()[1]["snapshot"][0, :records] for _ in range(192)
                 ])
-                xy = resets.reshape(64, -1, width)[:, :, :2]
+                xy = resets.reshape(-1, oracle.num_entities, width)[:, :, :2]
                 self.assertTrue(np.all(np.abs(xy) <= 1))
                 self.assertTrue(np.all(np.ptp(xy, axis=0) > 1))
-                self.assertGreater(
-                    np.abs(xy[:, oracle.num_agents :]).max(), 0.9
+                # Each coordinate should reach beyond MPE2's default range.
+                # The chance of missing that tail is 0.9**192 per coordinate.
+                np.testing.assert_array_less(
+                    0.9, np.abs(xy[:, oracle.num_agents :]).max(axis=0)
                 )
 
     def test_private_keys(self) -> None:

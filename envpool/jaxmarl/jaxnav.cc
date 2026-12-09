@@ -404,6 +404,7 @@ class Nav : public Match<NavFns<Discrete>>, public RenderableEnv {
       const auto& prev = reset ? a : old[i];
       bool reached = a.goal_reached && !prev.goal_reached;
       state["info:players.terminated"_][i] = a.done;
+      state["discount"_][i] = a.done ? 0.0f : 1.0f;
       state["info:GoalR"_][i] = reached;
       state["info:MapC"_][i] = wall[i] && !prev.collision;
       state["info:AgentC"_][i] = agent[i] && !prev.collision;

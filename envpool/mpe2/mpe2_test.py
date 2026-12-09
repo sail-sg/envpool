@@ -34,7 +34,7 @@ from envpool.mpe2.oracle import (
     synchronize_reset,
 )
 from envpool.python.seed_test_utils import check_seeded_resets
-from envpool.registration import make_gymnasium, make_spec, registry
+from envpool.registration import make_dm, make_gymnasium, make_spec, registry
 
 
 def _player_order(info: dict[str, Any]) -> np.ndarray:
@@ -99,17 +99,16 @@ class _MPE2Test(absltest.TestCase):
         require_success: bool = False,
         **kwargs: Any,
     ) -> np.ndarray:
-        native_kwargs = {**kwargs, "max_episode_steps": steps}
-        oracle_kwargs = {**kwargs, "max_cycles": steps}
-        native = make_gymnasium(
-            task_id, continuous_actions=continuous, seed=seed, **native_kwargs
-        )
-        oracle = make_oracle(
-            name, continuous_actions=continuous, **oracle_kwargs
-        )
-        try:
+        options = {**kwargs, "continuous_actions": continuous}
+        native_kwargs = {**options, "seed": seed, "max_episode_steps": steps}
+        with (
+            closing(make_gymnasium(task_id, **native_kwargs)) as native,
+            closing(make_dm(task_id, **native_kwargs)) as dm,
+            closing(make_oracle(name, max_cycles=steps, **options)) as oracle,
+        ):
             oracle.reset(seed=seed)
             obs, info = native.reset()
+            dm.reset()
             synchronize_reset(oracle, info)
             snapshots = [info["snapshot"][0].copy()]
             self._assert_state(oracle, obs, info)
@@ -145,6 +144,9 @@ class _MPE2Test(absltest.TestCase):
                     )
                     self.assertEqual(bool(terminated[0]), all(term.values()))
                     self.assertEqual(bool(truncated[0]), all(trunc.values()))
+                    np.testing.assert_array_equal(
+                        dm.step(action).discount, [not term[a] for a in agents]
+                    )
                     if kwargs.get("benchmark_data"):
                         for i, a in enumerate(oracle.unwrapped.world.agents):
                             value = oracle.unwrapped.scenario.benchmark_data(
@@ -182,9 +184,6 @@ class _MPE2Test(absltest.TestCase):
                 self.assertTrue(terminated[0])
                 self.assertFalse(truncated[0])
             return np.stack(snapshots)
-        finally:
-            native.close()
-            oracle.close()
 
     def test_alignment(self) -> None:
         for name, task_id, _ in TASKS:
