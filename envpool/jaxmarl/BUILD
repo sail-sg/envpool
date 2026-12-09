@@ -94,6 +94,7 @@ py_library(
         ],
         "jaxnav_test": [],
         "shared_test": [
+            "//envpool/mpe2:oracle",
             "//envpool/mpe2:registration",
             "//envpool/pettingzoo:registration",
         ],

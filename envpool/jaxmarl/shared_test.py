@@ -24,6 +24,7 @@ from absl.testing import absltest, parameterized
 import envpool.jaxmarl.registration  # noqa: F401
 import envpool.mpe2.registration  # noqa: F401
 import envpool.pettingzoo.registration  # noqa: F401
+from envpool.mpe2.oracle import actions_for, oracle_actions
 from envpool.registration import make_gymnasium
 
 
@@ -91,7 +92,6 @@ class _SharedTest(parameterized.TestCase):
             expected = oracle.get_obs(state)
             step = facmac_step(oracle) if facmac else None
             draws = []
-            sizes = info["players"]["action_size"]
             for t in range(27):
                 # MPE2 integrates in float64, JaxMARL in float32. Compare
                 # the complete rollout including collisions and role padding.
@@ -103,17 +103,8 @@ class _SharedTest(parameterized.TestCase):
                     np.testing.assert_array_equal(obs[i, size:], 0)
                 if t == 26:
                     break
-                if pool.config["continuous_actions"]:
-                    actions = rng.random(
-                        (len(obs), max(sizes)), dtype=np.float32
-                    )
-                    joint = {
-                        a: actions[i, : sizes[i]]
-                        for i, a in enumerate(oracle.agents)
-                    }
-                else:
-                    actions = rng.integers(sizes, dtype=np.int32)
-                    joint = dict(zip(oracle.agents, actions, strict=True))
+                actions = actions_for(pool, info, rng)
+                joint = oracle_actions(oracle, actions)
                 obs, r, term, trunc, info = pool.step(actions)
                 if step is not None:
                     candidates = (
