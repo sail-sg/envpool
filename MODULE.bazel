@@ -150,6 +150,7 @@ use_repo(
     "gymnasium_robotics_assets",
     "gymnax_upstream",
     "hanabi",
+    "jaxmarl_upstream",
     "jumanji_pacman_constants",
     "lab2d",
     "labmaze_source",

@@ -18,9 +18,12 @@
 #define ENVPOOL_CORE_ENV_SPEC_H_
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <limits>
+#include <stdexcept>
 #include <string>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -104,6 +107,51 @@ class EnvSpec {
       config["batch_size"_] = config["num_envs"_];
     }
   }
+};
+
+// Stable player slots allow the pool to validate complete matches before
+// dispatch. Resolve the roster once, independently of any reserved capacity.
+template <typename Fns, typename Rules = Fns>
+class FixedPlayerSpec : public EnvSpec<Fns> {
+  using Base = EnvSpec<Fns>;
+  using Values = typename Base::ConfigValues;
+
+  template <typename T>
+  static void CheckFinite(const T& value) {
+    if constexpr (std::is_floating_point_v<T>) {
+      if (!std::isfinite(value)) {
+        throw std::invalid_argument("Game parameters must be finite");
+      }
+    }
+  }
+  template <typename T>
+  static void CheckFinite(const std::vector<T>& values) {
+    for (const auto& value : values) {
+      CheckFinite(value);
+    }
+  }
+
+  static std::pair<Values, int> Normalize(const Values& values) {
+    std::apply([](const auto&... v) { (CheckFinite(v), ...); }, values);
+    typename Base::Config c(values);
+    int players = Rules::Configure(c);
+    if (c["max_episode_steps"_] < 1) {
+      throw std::invalid_argument("max_episode_steps must be positive");
+    }
+    auto& capacity = c["max_num_players"_];
+    if (players < 1 || (capacity != 1 && capacity < players)) {
+      throw std::invalid_argument("Invalid player count or max_num_players");
+    }
+    capacity = std::max(capacity, players);
+    return {c.AllValues(), players};
+  }
+
+  explicit FixedPlayerSpec(const std::pair<Values, int>& config)
+      : Base(config.first, config.second) {}
+
+ public:
+  explicit FixedPlayerSpec(const Values& values)
+      : FixedPlayerSpec(Normalize(values)) {}
 };
 
 // Resolve an intrinsic horizon and an optional shorter user limit before

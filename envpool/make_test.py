@@ -76,6 +76,7 @@ _FAMILY_SMOKE_TASKS: dict[str, tuple[str, ...]] = {
     "envpool.gymnax": ("Gymnax/Breakout-MinAtar",),
     "envpool.mo_gymnasium": ("mo-reacher-v5", "deep-sea-treasure-v0"),
     "envpool.highway": ("HighwayFast-v0",),
+    "envpool.jaxmarl": ("JaxMARL/HeuristicEnemySMAX/3m",),
     "envpool.jumanji": ("Game2048-v1",),
     "envpool.lab2d": ("Lab2D/pushbox", "MeltingPot/coins"),
     "envpool.marlgrid": (
@@ -264,6 +265,20 @@ class _MakeTest(parameterized.TestCase):
         for import_path, task_ids in smoke_tasks.items():
             with self.subTest(import_path=import_path):
                 self.check_step(list(task_ids))
+
+    @parameterized.parameters(*registered_task_ids("envpool.jaxmarl"))
+    def test_jaxmarl_public_resets(self, task: str) -> None:
+        from envpool.jaxmarl import native
+
+        _, family, *scenario = task.split("/")
+        varies = family != "jaxnav" or not scenario
+        if family == "overcooked_v2":
+            # The five original kitchens and long_room have just one recipe.
+            varies = bool(scenario) and scenario[0] not in (
+                "long_room",
+                *native.OVERCOOKED_LAYOUTS,
+            )
+        check_seeded_resets(self, task, expected=(varies,) * 3)
 
     @parameterized.parameters(*registered_task_ids("envpool.lab2d"))
     def test_lab2d_public_resets(self, task: str) -> None:

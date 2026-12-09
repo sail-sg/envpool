@@ -162,6 +162,9 @@ int Options::ObservationSize(int player) const {
     case Task::kSimpleSpread:
       return 4 + 2 * landmarks + 4 * others;
     case Task::kSimpleTag:
+      if (Facmac()) {
+        return 6 + 2 * (landmarks + others);
+      }
       return 4 + 2 * landmarks + 2 * others +
              2 * (agent_neighbors < 0
                       ? good - static_cast<int>(player >= adversaries)
@@ -212,6 +215,16 @@ int Options::BenchmarkSize() const {
   }
 }
 void Options::Validate() const {
+  if (!std::isfinite(landmark_range) || landmark_range <= 0 ||
+      landmark_range > 1) {
+    throw std::invalid_argument("landmark_range must be in (0, 1]");
+  }
+  if (Facmac() &&
+      (!continuous || good < 1 || good > 3 || adversaries != 3 * good ||
+       obstacles != 2 * good || agent_neighbors != -1 ||
+       landmark_neighbors != -1 || curriculum || terminate_on_success)) {
+    throw std::invalid_argument("Invalid FACMAC configuration");
+  }
   if (Players() < 1 || Landmarks() < 0 || n < 0 || good < 0 ||
       adversaries < 0 || obstacles < 0 || food < 0 || forests < 0 ||
       collectors < 0 || deposits < 0 || treasures < 0 ||
@@ -262,7 +275,10 @@ Model::Model(const Options& opts, std::uint32_t seed)
       case Task::kSimpleCrypto:
         e.movable = false;
         e.silent = false;
-        e.name = std::array<const char*, 3>{"eve_0", "bob_0", "alice_0"}[i];
+        e.name = i == 0 ? "eve_0" : "bob_0";
+        if (i == kOptions.Speaker()) {
+          e.name = "alice_0";
+        }
         break;
       case Task::kSimplePush:
         e.collide = true;
@@ -348,6 +364,11 @@ Model::Model(const Options& opts, std::uint32_t seed)
 }
 
 void Model::Reset() {
+#ifdef ENVPOOL_TEST
+  if (kOptions.Facmac()) {
+    candidates_.assign(kCandidates, Vec{});
+  }
+#endif
   std::fill(rewards.begin(), rewards.end(), 0);
   std::fill(goals.begin(), goals.end(), -1);
   std::fill(expected_.begin(), expected_.end(), Vec{});
@@ -396,7 +417,7 @@ void Model::Reset() {
       if (t == Task::kSimplePush && i == 1) {
         e.color[goals[i] + 1] += 0.5;
       }
-      if (t == Task::kSimpleCrypto && i == 1) {
+      if (t == Task::kSimpleCrypto && i == 3 - kOptions.Speaker()) {
         e.color = {};
         e.color[goals[i]] = 1;
       }
@@ -449,7 +470,7 @@ void Model::Reset() {
     }
     double bound = 1;
     if (t == Task::kSimpleTag || t == Task::kSimpleWorldComm) {
-      bound = 0.9;
+      bound = kOptions.landmark_range;
     } else if (t == Task::kSimpleFormation) {
       bound = 0.5;
     } else if (t == Task::kCollectTreasure) {
@@ -548,6 +569,9 @@ void Model::Physics(const std::vector<std::vector<double>>& actions) {
                                         : static_cast<double>(c == action);
       }
     }
+  }
+  if (kOptions.Facmac()) {
+    PreyForces(&force);
   }
   for (std::size_t i = 0; i < entities.size(); ++i) {
     for (std::size_t j = i + 1; j < entities.size(); ++j) {
@@ -760,19 +784,24 @@ double Model::Reward(int player) const {
     return -closest + adv;
   }
   if (t == Task::kSimpleCrypto) {
+    auto silent = [&](int i) {
+      return std::all_of(entities[i].comm.begin(), entities[i].comm.end(),
+                         [](double x) { return x == 0; });
+    };
     auto error = [&](int i) {
       double result = 0;
-      if (std::all_of(entities[i].comm.begin(), entities[i].comm.end(),
-                      [](double x) { return x == 0; })) {
+      if (silent(i) && (kOptions.variant != Variant::kByteCrypto ||
+                        (silent(0) && silent(1) && silent(2)))) {
         return result;
       }
       for (int c = 0; c < 4; ++c) {
-        double d = entities[i].comm[c] - (c == goals[player]);
+        double d = entities[i].comm[c] -
+                   kOptions.MessageScale() * (c == goals[player]);
         result += d * d;
       }
       return result;
     };
-    return player == 0 ? -error(0) : error(0) - error(1);
+    return player == 0 ? -error(0) : error(0) - error(3 - kOptions.Speaker());
   }
   if (t == Task::kSimpleSpread) {
     double r = 0;
@@ -805,7 +834,9 @@ double Model::Reward(int player) const {
       }
     } else {
       for (int i = 0; i < kOptions.adversaries; ++i) {
-        if (Collision(a, entities[i])) {
+        // FACMAC indexes a prey-only collision table by global player ID.
+        // The resulting out-of-range gather selects the last prey.
+        if (Collision(kOptions.Facmac() ? entities[p - 1] : a, entities[i])) {
           r -= world ? 5 : 10;
         }
       }
@@ -932,9 +963,9 @@ std::vector<double> Model::Observation(int player) const {
   int p = kOptions.Players();
   Task t = kOptions.task;
   auto pos = [&](int i) { Append(&out, Difference(entities[i].pos, a.pos)); };
-  auto onehot = [&](int index, int count) {
+  auto onehot = [&](int index, int count, int scale = 1) {
     for (int i = 0; i < count; ++i) {
-      out.push_back(i == index);
+      out.push_back(i == index ? scale : 0);
     }
   };
   auto nearest = [&](std::vector<int> ids, int count) {
@@ -958,14 +989,14 @@ std::vector<double> Model::Observation(int player) const {
   auto all_landmarks = Indices(p, static_cast<int>(entities.size()));
   auto others = Indices(0, p, player);
   if (t == Task::kSimpleCrypto) {
-    if (player == 2) {
-      onehot(goals[player], 4);
-      onehot(key, 4);
-    } else {
-      if (player == 1) {
-        onehot(key, 4);
-      }
-      Append(&out, entities[2].comm);
+    if (player == kOptions.Speaker()) {
+      onehot(goals[player], 4, kOptions.MessageScale());
+    }
+    if (player != 0) {
+      onehot(key, 4, kOptions.MessageScale());
+    }
+    if (player != kOptions.Speaker()) {
+      Append(&out, entities[kOptions.Speaker()].comm);
     }
     return out;
   }
@@ -1042,6 +1073,26 @@ std::vector<double> Model::Observation(int player) const {
     return out;
   }
   Append(&out, a.pos);
+  if (kOptions.Facmac()) {
+    // The upstream view radius applies to each complete group of offsets.
+    auto group = [&](const std::vector<int>& ids) {
+      double squared = 0;
+      for (int i : ids) {
+        squared += SquaredNorm(Difference(entities[i].pos, a.pos));
+      }
+      if (squared > 1.5 * 1.5) {
+        out.insert(out.end(), 2 * ids.size(), 0);
+        return false;
+      }
+      positions(ids);
+      return true;
+    };
+    group(all_landmarks);
+    bool visible = group(others);
+    Append(&out, visible && player < kOptions.adversaries ? entities[p - 1].vel
+                                                          : Vec{});
+    return out;
+  }
   if (t == Task::kSimpleFormation || t == Task::kSimpleLine) {
     positions(all_landmarks);
     return out;
@@ -1129,7 +1180,7 @@ std::vector<double> Model::Benchmark(int player) const {
     case Task::kSimpleCrypto: {
       auto out = a.comm;
       for (int i = 0; i < 4; ++i) {
-        out.push_back(static_cast<double>(i == goals[player]));
+        out.push_back(i == goals[player] ? kOptions.MessageScale() : 0);
       }
       return out;
     }
@@ -1206,6 +1257,11 @@ std::vector<double> Model::Snapshot() const {
   for (const auto& v : expected_) {
     Append(&out, v);
   }
+#ifdef ENVPOOL_TEST
+  for (const auto& v : candidates_) {
+    Append(&out, v);
+  }
+#endif
   return out;
 }
 

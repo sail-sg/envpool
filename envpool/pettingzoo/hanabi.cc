@@ -56,6 +56,44 @@ void Hanabi::Deal() {
     auto obs = encoder_.Encode(hle::HanabiObservation(state_, p));
     observation_.insert(observation_.end(), obs.begin(), obs.end());
   }
+  if (kBelief) {
+    WeightKnowledge();
+  }
+}
+
+void Hanabi::WeightKnowledge() {
+  const int colors = rules_.NumColors();
+  const int ranks = rules_.NumRanks();
+  const int kinds = colors * ranks;
+  const int width = kinds + colors + ranks;
+  std::vector<int> remaining(kinds);
+  for (int i = 0; i < kinds; ++i) {
+    int color = i / ranks;
+    int rank = i % ranks;
+    remaining[i] = rules_.NumberCardInstances(color, rank) -
+                   static_cast<int>(state_.Fireworks()[color] > rank);
+  }
+  for (const auto& card : state_.DiscardPile()) {
+    --remaining[card.Color() * ranks + card.Rank()];
+  }
+  // The canonical hand-knowledge section ends each seat's observation.
+  // Weight possible cards by their public remaining counts, preserving hints.
+  for (int p = 1; p <= players; ++p) {
+    auto* end = observation_.data() + p * observation_.size() / players;
+    for (auto* hand = end - players * rules_.HandSize() * width; hand != end;
+         hand += width) {
+      double total = 0;
+      for (int i = 0; i < kinds; ++i) {
+        hand[i] *= remaining[i];
+        total += hand[i];
+      }
+      if (total > 0) {
+        for (int i = 0; i < kinds; ++i) {
+          hand[i] /= total;
+        }
+      }
+    }
+  }
 }
 
 void Hanabi::Observe(Obs* out) const {

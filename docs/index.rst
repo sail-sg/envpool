@@ -112,6 +112,7 @@ stable version through `envpool.readthedocs.io/en/stable/
    env/pettingzoo
    env/lab2d
    env/meltingpot
+   env/jaxmarl
 
 
 Indices and tables

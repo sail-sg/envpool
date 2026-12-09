@@ -80,6 +80,9 @@ Options
   The default is taken from the selected upstream scenario.
 * ``num_good``, ``num_adversaries``, and ``num_obstacles`` configure Tag and
   World Comm. World Comm also supports ``num_food`` and ``num_forests``.
+  Their initial landmark coordinates range from ``-landmark_range`` to
+  ``landmark_range``. The default is 0.9. See :doc:`jaxmarl` for alternative
+  settings and the FACMAC and ``Crypto`` variants.
 * ``num_collectors``, ``num_deposits``, and ``num_treasures`` configure Collect
   Treasure. There may be one to six deposit types.
 * ``num_agent_neighbors`` and ``num_landmark_neighbors`` configure partial

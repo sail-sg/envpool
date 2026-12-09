@@ -81,37 +81,7 @@ struct EnvFns {
 };
 
 template <class G>
-class GameSpec : public EnvSpec<EnvFns<G>> {
-  using Base = EnvSpec<EnvFns<G>>;
-  using Values = typename Base::ConfigValues;
-
-  template <typename T>
-  static void CheckFinite(const T& value) {
-    if constexpr (std::is_floating_point_v<T>) {
-      if (!std::isfinite(value)) {
-        throw std::invalid_argument("PettingZoo parameters must be finite");
-      }
-    }
-  }
-
-  static std::pair<Values, int> Normalize(const Values& values) {
-    std::apply([](const auto&... v) { (CheckFinite(v), ...); }, values);
-    typename Base::Config c(values);
-    int players = G::Configure(c);
-    if (players < 1 ||
-        (c["max_num_players"_] != 1 && c["max_num_players"_] < players)) {
-      throw std::invalid_argument("Invalid PettingZoo player count");
-    }
-    c["max_num_players"_] = std::max(c["max_num_players"_], players);
-    return {c.AllValues(), players};
-  }
-
-  explicit GameSpec(const std::pair<Values, int>& config)
-      : Base(config.first, config.second) {}
-
- public:
-  explicit GameSpec(const Values& values) : GameSpec(Normalize(values)) {}
-};
+using GameSpec = FixedPlayerSpec<EnvFns<G>, G>;
 
 template <class G>
 class GameEnv : public Env<GameSpec<G>>, public RenderableEnv {

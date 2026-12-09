@@ -22,6 +22,7 @@ load("//third_party/dmc_locomotion:repositories.bzl", "dmc_locomotion_repositori
 load("//third_party/freedoom:defs.bzl", "freedoom_archive")
 load("//third_party/gfootball:repo.bzl", "gfootball_archive")
 load("//third_party/gymnax:repo.bzl", "gymnax_repositories")
+load("//third_party/jaxmarl:repo.bzl", "jaxmarl_repositories")
 load("//third_party/lab2d:repositories.bzl", "lab2d_repositories")
 load("//third_party/mjlab:repositories.bzl", "mjlab_repositories")
 load("//third_party/pettingzoo:repositories.bzl", "pettingzoo_repositories")
@@ -80,6 +81,7 @@ def workspace():
     )
     dmc_locomotion_repositories()
     gymnax_repositories()
+    jaxmarl_repositories()
 
     maybe(
         http_archive,

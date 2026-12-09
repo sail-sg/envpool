@@ -13,6 +13,7 @@
 #define ENVPOOL_MPE2_MPE2_H_
 
 #include <algorithm>
+#include <cmath>
 #include <string>
 #include <utility>
 #include <vector>
@@ -25,9 +26,18 @@ namespace mpe2 {
 
 template <typename Config>
 Options ReadOptions(const Config& c) {
+  std::string name = c["task"_];
+  Variant variant = Variant::kStandard;
+  if (name == "jaxmarl_crypto") {
+    variant = Variant::kByteCrypto;
+    name = "simple_crypto";
+  } else if (name == "facmac_sum" || name == "facmac_min") {
+    variant = name == "facmac_sum" ? Variant::kFacmacSum : Variant::kFacmacMin;
+    name = "simple_tag";
+  }
   const TaskInfo* task = nullptr;
   for (const auto& t : kTasks) {
-    if (c["task"_] == t.name) {
+    if (name == t.name) {
       task = &t;
     }
   }
@@ -48,6 +58,8 @@ Options ReadOptions(const Config& c) {
             resolve(c["num_deposits"_], 7),
             resolve(c["num_treasures"_], 8)};
   o.agent_neighbors = c["num_agent_neighbors"_];
+  o.variant = variant;
+  o.landmark_range = c["landmark_range"_];
   o.landmark_neighbors = c["num_landmark_neighbors"_];
   o.local_ratio = c["local_ratio"_];
   o.continuous = c["continuous_actions"_];
@@ -69,9 +81,10 @@ class MPE2EnvFns {
         "num_forests"_.Bind(-1), "num_collectors"_.Bind(-1),
         "num_deposits"_.Bind(-1), "num_treasures"_.Bind(-1),
         "num_agent_neighbors"_.Bind(-1), "num_landmark_neighbors"_.Bind(-1),
-        "local_ratio"_.Bind(0.5), "continuous_actions"_.Bind(Continuous),
-        "dynamic_rescaling"_.Bind(true), "benchmark_data"_.Bind(false),
-        "curriculum"_.Bind(false), "terminate_on_success"_.Bind(false));
+        "landmark_range"_.Bind(0.9), "local_ratio"_.Bind(0.5),
+        "continuous_actions"_.Bind(Continuous), "dynamic_rescaling"_.Bind(true),
+        "benchmark_data"_.Bind(false), "curriculum"_.Bind(false),
+        "terminate_on_success"_.Bind(false));
   }
   template <typename Config>
   static auto StateSpec(const Config& c) {
@@ -95,9 +108,10 @@ class MPE2EnvFns {
         "info:players.benchmark_size"_.Bind(Spec<int>({-1})));
 #ifdef ENVPOOL_TEST
     return ConcatDict(
-        common, MakeDict("info:snapshot"_.Bind(Spec<double>(
-                    {(o.Players() + o.Landmarks()) * (10 + o.Communication()) +
-                     3 * o.Players() + 2}))));
+        common,
+        MakeDict("info:snapshot"_.Bind(Spec<double>(
+            {(o.Players() + o.Landmarks()) * (10 + o.Communication()) +
+             3 * o.Players() + 2 + (o.Facmac() ? 2 * kCandidates : 0)}))));
 #else
     return common;
 #endif
@@ -113,18 +127,12 @@ class MPE2EnvFns {
           "players.action"_.Bind(Spec<int>({-1}, {0, o.MaxActionSize() - 1})));
     }
   }
-};
-
-template <bool Continuous>
-class MPE2EnvSpec : public EnvSpec<MPE2EnvFns<Continuous>> {
-  using Base = EnvSpec<MPE2EnvFns<Continuous>>;
-  static typename Base::ConfigValues Normalize(
-      const typename Base::ConfigValues& values) {
-    typename Base::Config c(values);
+  template <typename Config>
+  static int Configure(Config& c) {
     Options o = ReadOptions(c);
     o.Validate();
-    if (o.continuous != Continuous || c["max_episode_steps"_] < 1) {
-      throw std::invalid_argument("Invalid MPE2 action mode or episode length");
+    if (o.continuous != Continuous) {
+      throw std::invalid_argument("Invalid MPE2 action mode");
     }
     c["N"_] = o.n;
     c["num_good"_] = o.good;
@@ -135,21 +143,12 @@ class MPE2EnvSpec : public EnvSpec<MPE2EnvFns<Continuous>> {
     c["num_collectors"_] = o.collectors;
     c["num_deposits"_] = o.deposits;
     c["num_treasures"_] = o.treasures;
-    if (c["max_num_players"_] == 1) {
-      c["max_num_players"_] = o.Players();
-    }
-    if (c["max_num_players"_] < o.Players()) {
-      throw std::invalid_argument(
-          "max_num_players is smaller than the MPE2 population");
-    }
-    return c.AllValues();
+    return o.Players();
   }
-
- public:
-  const Options kOptions;
-  explicit MPE2EnvSpec(const typename Base::ConfigValues& values)
-      : Base(Normalize(values)), kOptions(ReadOptions(this->config)) {}
 };
+
+template <bool Continuous>
+using MPE2EnvSpec = FixedPlayerSpec<MPE2EnvFns<Continuous>>;
 
 template <bool Continuous>
 class MPE2Env : public Env<MPE2EnvSpec<Continuous>>, public RenderableEnv {
@@ -160,9 +159,30 @@ class MPE2Env : public Env<MPE2EnvSpec<Continuous>>, public RenderableEnv {
   using typename Base::Spec;
   MPE2Env(const Spec& spec, int env_id)
       : Base(spec, env_id),
-        model_(spec.kOptions, this->seed_),
+        model_(ReadOptions(spec.config), this->seed_),
         kLimit(spec.config["max_episode_steps"_]) {}
   bool IsDone() override { return done_; }
+  bool IsValidAction(const std::vector<Array>& batch, int,
+                     const std::vector<int>& rows) const override {
+    const auto& a = batch.back();
+    for (int i = 0; i < model_.kOptions.Players(); ++i) {
+      int size = model_.kOptions.ActionSize(i);
+      if constexpr (Continuous) {
+        const auto* row =
+            static_cast<const float*>(a.Data()) + rows[i] * a.Shape(1);
+        if (std::any_of(row, row + size,
+                        [](float v) { return !std::isfinite(v); })) {
+          return false;
+        }
+      } else {
+        int move = static_cast<const int*>(a.Data())[rows[i]];
+        if (move < 0 || move >= size) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
   void Reset() override {
     model_.Reset();
     steps_ = 0;
@@ -171,7 +191,6 @@ class MPE2Env : public Env<MPE2EnvSpec<Continuous>>, public RenderableEnv {
   }
   void Step(const Action& action) override {
     int p = model_.kOptions.Players();
-    CHECK_EQ(action["players.action"_].Shape(0), p);
     std::vector<std::vector<double>> actions(p);
     for (int i = 0; i < p; ++i) {
       if constexpr (Continuous) {
@@ -181,8 +200,6 @@ class MPE2Env : public Env<MPE2EnvSpec<Continuous>>, public RenderableEnv {
         }
       } else {
         int a = action["players.action"_][i];
-        CHECK_GE(a, 0);
-        CHECK_LT(a, model_.kOptions.ActionSize(i));
         actions[i].push_back(a);
       }
     }
@@ -206,9 +223,9 @@ class MPE2Env : public Env<MPE2EnvSpec<Continuous>>, public RenderableEnv {
   bool done_{true};
   void WriteState() {
     auto state = this->Allocate(model_.kOptions.Players());
-    state["obs"_] = 0;
-    state["info:players.benchmark"_] = 0;
-    state["info:players.action_mask"_] = false;
+    state["obs"_].Zero();
+    state["info:players.benchmark"_].Zero();
+    state["info:players.action_mask"_].Zero();
     int offset = 0;
     for (int i = 0; i < model_.kOptions.Players(); ++i) {
       auto obs = model_.Observation(i);

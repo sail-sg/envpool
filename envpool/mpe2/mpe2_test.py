@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from contextlib import closing
 from itertools import product
 from pathlib import Path
 from typing import Any
@@ -398,6 +399,17 @@ class _MPE2Test(absltest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 make_spec("MPE2/SimpleSpread-v3", **kwargs)
+
+    def test_invalid_actions(self) -> None:
+        with closing(make_gymnasium("MPE2/SimpleSpeakerListener-v4")) as pool:
+            _, info = pool.reset()
+            size = info["players"]["action_size"]
+            # A missing row or a listener-only action in the speaker row must
+            # fail before dispatch, leaving the match available to step.
+            for moves in ([0], [size[0], 0]):
+                with self.assertRaises(ValueError):
+                    pool.step(np.asarray(moves))
+            pool.step(np.array([0, size[1] - 1]))
 
     def test_independent_reset_components(self) -> None:
         """Check native semantic state, without the oracle reset synchronization."""
