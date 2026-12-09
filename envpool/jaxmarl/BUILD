@@ -59,10 +59,7 @@ py_library(
         ":license",
     ],
     imports = ["../.."],
-    deps = [
-        "//envpool/mpe2",
-        "//envpool/python:api",
-    ],
+    deps = ["//envpool/python:api"],
 )
 
 py_library(
@@ -72,6 +69,7 @@ py_library(
     deps = [
         ":jaxmarl",
         "//envpool:registration",
+        "//envpool/mpe2",
     ],
 )
 

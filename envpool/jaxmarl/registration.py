@@ -21,7 +21,7 @@ from . import native
 def _register(name: str, pool: str, **kwargs: Any) -> None:
     register(
         task_id="JaxMARL/" + name,
-        import_path="envpool.jaxmarl",
+        import_path="envpool.mpe2" if pool == "MPE2" else "envpool.jaxmarl",
         spec_cls=pool + "EnvSpec",
         dm_cls=pool + "DMEnvPool",
         gymnasium_cls=pool + "GymnasiumEnvPool",

@@ -68,7 +68,7 @@ class _JaxMarlTest(parameterized.TestCase):
                 registry.specs[name], registry.specs[name + "/cramped_room"]
             )
 
-    @parameterized.parameters(*registered_task_ids("envpool.jaxmarl"))
+    @parameterized.parameters(*registered_task_ids(prefix="JaxMARL/"))
     def test_replay(self, task: str) -> None:
         _, family, *scenario = task.split("/")
         fixed = family == "jaxnav" and bool(scenario)

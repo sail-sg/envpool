@@ -266,7 +266,7 @@ class _MakeTest(parameterized.TestCase):
             with self.subTest(import_path=import_path):
                 self.check_step(list(task_ids))
 
-    @parameterized.parameters(*registered_task_ids("envpool.jaxmarl"))
+    @parameterized.parameters(*registered_task_ids(prefix="JaxMARL/"))
     def test_jaxmarl_public_resets(self, task: str) -> None:
         from envpool.jaxmarl import native
 
@@ -339,7 +339,7 @@ class _MakeTest(parameterized.TestCase):
                 check_seeded_resets(self, task, expected=(varies,) * 3)
 
     def test_mpe2_public_resets(self) -> None:
-        tasks = registered_task_ids("envpool.mpe2")
+        tasks = registered_task_ids(prefix="MPE2/")
         self.assertLen(tasks, 12)
         self.check_step(tasks)
         for task_id in tasks:

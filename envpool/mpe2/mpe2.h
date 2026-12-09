@@ -13,8 +13,10 @@
 #define ENVPOOL_MPE2_MPE2_H_
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -24,9 +26,7 @@
 
 namespace mpe2 {
 
-template <typename Config>
-Options ReadOptions(const Config& c) {
-  std::string name = c["task"_];
+inline auto LookupTask(std::string_view name) {
   Variant variant = Variant::kStandard;
   if (name == "jaxmarl_crypto") {
     variant = Variant::kByteCrypto;
@@ -35,28 +35,22 @@ Options ReadOptions(const Config& c) {
     variant = name == "facmac_sum" ? Variant::kFacmacSum : Variant::kFacmacMin;
     name = "simple_tag";
   }
-  const TaskInfo* task = nullptr;
   for (const auto& t : kTasks) {
     if (name == t.name) {
-      task = &t;
+      return std::pair{&t, variant};
     }
   }
-  if (task == nullptr) {
-    throw std::invalid_argument("Unknown MPE2 task: " + c["task"_]);
-  }
-  auto resolve = [task](int value, int field) {
-    return value == -1 ? task->defaults[field] : value;
-  };
-  Options o{task->task,
-            resolve(c["N"_], 0),
-            resolve(c["num_good"_], 1),
-            resolve(c["num_adversaries"_], 2),
-            resolve(c["num_obstacles"_], 3),
-            resolve(c["num_food"_], 4),
-            resolve(c["num_forests"_], 5),
-            resolve(c["num_collectors"_], 6),
-            resolve(c["num_deposits"_], 7),
-            resolve(c["num_treasures"_], 8)};
+  throw std::invalid_argument("Unknown MPE2 task: " + std::string(name));
+}
+
+template <typename Config>
+Options ReadOptions(const Config& c) {
+  auto [task, variant] = LookupTask(c["task"_]);
+  Options o{task->task,          c["N"_],
+            c["num_good"_],      c["num_adversaries"_],
+            c["num_obstacles"_], c["num_food"_],
+            c["num_forests"_],   c["num_collectors"_],
+            c["num_deposits"_],  c["num_treasures"_]};
   o.agent_neighbors = c["num_agent_neighbors"_];
   o.variant = variant;
   o.landmark_range = c["landmark_range"_];
@@ -129,26 +123,35 @@ class MPE2EnvFns {
   }
   template <typename Config>
   static int Configure(Config& c) {
+    const auto& defaults = LookupTask(c["task"_]).first->defaults;
+    std::array counts{&c["N"_],
+                      &c["num_good"_],
+                      &c["num_adversaries"_],
+                      &c["num_obstacles"_],
+                      &c["num_food"_],
+                      &c["num_forests"_],
+                      &c["num_collectors"_],
+                      &c["num_deposits"_],
+                      &c["num_treasures"_]};
+    for (std::size_t i = 0; i < counts.size(); ++i) {
+      if (*counts[i] == -1) {
+        *counts[i] = defaults[i];
+      }
+    }
     Options o = ReadOptions(c);
     o.Validate();
     if (o.continuous != Continuous) {
       throw std::invalid_argument("Invalid MPE2 action mode");
     }
-    c["N"_] = o.n;
-    c["num_good"_] = o.good;
-    c["num_adversaries"_] = o.adversaries;
-    c["num_obstacles"_] = o.obstacles;
-    c["num_food"_] = o.food;
-    c["num_forests"_] = o.forests;
-    c["num_collectors"_] = o.collectors;
-    c["num_deposits"_] = o.deposits;
-    c["num_treasures"_] = o.treasures;
     return o.Players();
   }
 };
 
 template <bool Continuous>
-using MPE2EnvSpec = FixedPlayerSpec<MPE2EnvFns<Continuous>>;
+struct MPE2EnvSpec : FixedPlayerSpec<MPE2EnvFns<Continuous>> {
+  using FixedPlayerSpec<MPE2EnvFns<Continuous>>::FixedPlayerSpec;
+  const Options kOptions = ReadOptions(this->config);
+};
 
 template <bool Continuous>
 class MPE2Env : public Env<MPE2EnvSpec<Continuous>>, public RenderableEnv {
@@ -159,7 +162,7 @@ class MPE2Env : public Env<MPE2EnvSpec<Continuous>>, public RenderableEnv {
   using typename Base::Spec;
   MPE2Env(const Spec& spec, int env_id)
       : Base(spec, env_id),
-        model_(ReadOptions(spec.config), this->seed_),
+        model_(spec.kOptions, this->seed_),
         kLimit(spec.config["max_episode_steps"_]) {}
   bool IsDone() override { return done_; }
   bool IsValidAction(const std::vector<Array>& batch, int,

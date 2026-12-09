@@ -11,14 +11,9 @@
 
 """Native multiplayer tasks from JaxMARL."""
 
-from typing import Any
-
 import envpool.jaxmarl.jaxmarl_envpool as native
 
-from envpool.mpe2 import MPE2DMEnvPool, MPE2EnvSpec, MPE2GymnasiumEnvPool
-from envpool.python.api import py_env
-
-__all__ = ["MPE2DMEnvPool", "MPE2EnvSpec", "MPE2GymnasiumEnvPool"]
+from envpool.python.api import action_modes, py_env
 
 SwitchEnvSpec, SwitchDMEnvPool, SwitchGymnasiumEnvPool = py_env(
     native._SwitchEnvSpec, native._SwitchEnvPool
@@ -43,36 +38,21 @@ StormMatrixEnvSpec, StormMatrixDMEnvPool, StormMatrixGymnasiumEnvPool = py_env(
 )
 
 
-def _action_modes(field: str, **modes: Any) -> tuple[Any, Any, Any]:
-    """Select the native action dtype with the upstream configuration key."""
-
-    class Spec:
-        gen_config = next(iter(modes.values()))[0].gen_config
-
-        def __new__(cls, config: Any) -> Any:
-            mode = getattr(config, field)
-            if mode not in modes:
-                raise ValueError(f"{field} must be one of {tuple(modes)}")
-            return modes[mode][0](config)
-
-    def dm(spec: Any) -> Any:
-        return modes[getattr(spec.config, field)][1](spec)
-
-    def gymnasium(spec: Any) -> Any:
-        return modes[getattr(spec.config, field)][2](spec)
-
-    return Spec, dm, gymnasium
-
-
-SmaxEnvSpec, SmaxDMEnvPool, SmaxGymnasiumEnvPool = _action_modes(
+SmaxEnvSpec, SmaxDMEnvPool, SmaxGymnasiumEnvPool = action_modes(
     "action_type",
-    discrete=py_env(native._SmaxEnvSpec, native._SmaxEnvPool),
-    continuous=py_env(
-        native._ContinuousSmaxEnvSpec, native._ContinuousSmaxEnvPool
-    ),
+    {
+        "discrete": py_env(native._SmaxEnvSpec, native._SmaxEnvPool),
+        "continuous": py_env(
+            native._ContinuousSmaxEnvSpec, native._ContinuousSmaxEnvPool
+        ),
+    },
 )
-NavEnvSpec, NavDMEnvPool, NavGymnasiumEnvPool = _action_modes(
+NavEnvSpec, NavDMEnvPool, NavGymnasiumEnvPool = action_modes(
     "act_type",
-    Continuous=py_env(native._NavEnvSpec, native._NavEnvPool),
-    Discrete=py_env(native._DiscreteNavEnvSpec, native._DiscreteNavEnvPool),
+    {
+        "Continuous": py_env(native._NavEnvSpec, native._NavEnvPool),
+        "Discrete": py_env(
+            native._DiscreteNavEnvSpec, native._DiscreteNavEnvPool
+        ),
+    },
 )

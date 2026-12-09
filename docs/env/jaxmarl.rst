@@ -73,7 +73,8 @@ selects win/loss rewards. Other options include ``won_battle_bonus``,
 
 Upstream ``LearnedPolicyEnemySMAX`` takes a user-supplied policy and
 parameters. Use the two-sided ``SMAX`` ID and feed the policy's actions
-into the enemy rows of each match. Policy inference stays with the caller.
+into the enemy rows of each match. Both squads use the same action type.
+Policy inference stays with the caller.
 
 The images on this page show EnvPool on the left and JaxMARL on the right
 at matching game states. Here both views are cropped to the combat area
@@ -118,7 +119,8 @@ For ``hanabi``, use ``PettingZoo/Classic/Hanabi-v5`` with
 ``observation_type="v0_belief"``. This weights each possible card by its
 remaining count after public discards and plays. Use the :doc:`pettingzoo`
 turn-based interface and act for ``info["current_player"]``. Omit the
-upstream no-op for inactive seats.
+upstream no-op for inactive seats. When a game ends, the final reward
+arrives with the last live observation, as in PettingZoo.
 
 Overcooked
 ----------
