@@ -119,8 +119,12 @@ For ``hanabi``, use ``PettingZoo/Classic/Hanabi-v5`` with
 ``observation_type="v0_belief"``. This weights each possible card by its
 remaining count after public discards and plays. Use the :doc:`pettingzoo`
 turn-based interface and act for ``info["current_player"]``. Omit the
-upstream no-op for inactive seats. When a game ends, the final reward
-arrives with the last live observation, as in PettingZoo.
+upstream no-op for inactive seats. The final turn returns the updated
+observation and an empty action mask. If cards remain, the player draws
+a replacement even after losing the last life or completing all the
+fireworks. This draw advances the match's random stream, so later resets
+can deal different hands from the other observation modes. Replaying the
+same seed and moves in ``v0_belief`` reproduces those hands.
 
 Overcooked
 ----------

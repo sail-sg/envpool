@@ -173,7 +173,7 @@ class _SharedTest(parameterized.TestCase):
                 "PettingZoo/Classic/Hanabi-v5", observation_type="v0_belief"
             )
         ) as pool:
-            for _ in range(3):
+            for strategy in ("random", "play", "discard"):
                 obs, info = pool.reset()
                 cards = np.eye(25, dtype=np.int32).reshape(-1, 5, 5)
                 draws = info["snapshot"][0].astype(int).tolist()
@@ -188,18 +188,28 @@ class _SharedTest(parameterized.TestCase):
                     reserve.remove(card)
                 deck = cards[draws + reserve]
                 expected, state = oracle.reset_from_deck(jnp.asarray(deck))
-                for _ in range(100):
+                for _ in range(101):
                     np.testing.assert_allclose(
                         obs, [expected[a] for a in oracle.agents], atol=1e-7
                     )
+                    if state.done:
+                        self.assertFalse(info["players"]["action_mask"].any())
+                        break
                     seat = int(info["current_player"][0])
                     mask = info["players"]["action_mask"][seat]
                     available = oracle.get_legal_moves(state)[
                         oracle.agents[seat]
                     ]
                     np.testing.assert_array_equal(mask, available[:-1])
-                    move = rng.choice(np.flatnonzero(mask))
-                    obs, r, term, _, info = pool.step(np.array([move]))
+                    if strategy == "play":
+                        # Playing every turn ends the game with cards to spare.
+                        move = oracle.hand_size
+                    elif strategy == "discard":
+                        # Alternate hints and discards to run out of cards.
+                        move = 0 if mask[0] else np.flatnonzero(mask)[-1]
+                    else:
+                        move = rng.choice(np.flatnonzero(mask))
+                    obs, r, term, trunc, info = pool.step(np.array([move]))
                     drawn = int(info["snapshot"][0, 0])
                     if drawn >= 0:
                         reserve.remove(drawn)
@@ -216,9 +226,11 @@ class _SharedTest(parameterized.TestCase):
                         key, state, actions
                     )
                     np.testing.assert_array_equal(r, rewards["__all__"])
+                    self.assertEqual(
+                        int(state.num_cards_dealt), len(deck) - len(reserve)
+                    )
                     self.assertEqual(term[0], bool(dones["__all__"]))
-                    if term[0]:
-                        break
+                    self.assertFalse(trunc[0])
                 else:
                     self.fail("Hanabi game did not end")
 

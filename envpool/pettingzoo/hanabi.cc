@@ -38,18 +38,23 @@ void Hanabi::Step(int action) {
 
 void Hanabi::Deal() {
   std::fill(legal.begin(), legal.end(), false);
-  while (!state_.IsTerminal() && state_.CurPlayer() == hle::kChancePlayerId) {
+  // JaxMARL draws a replacement even after a game-ending play.
+  while (state_.CurPlayer() == hle::kChancePlayerId &&
+         (kBelief || !state_.IsTerminal())) {
     state_.ApplyRandomChance();
   }
   if (state_.IsTerminal()) {
-    // Shimmy leaves the preceding observation in place at a terminal node.
     current = 0;
     Finish();
-    return;
-  }
-  current = state_.CurPlayer();
-  for (const auto& move : state_.LegalMoves(current)) {
-    legal[rules_.GetMoveUid(move)] = true;
+    if (!kBelief) {
+      // Shimmy leaves the preceding observation in place at a terminal node.
+      return;
+    }
+  } else {
+    current = state_.CurPlayer();
+    for (const auto& move : state_.LegalMoves(current)) {
+      legal[rules_.GetMoveUid(move)] = true;
+    }
   }
   observation_.clear();
   for (int p = 0; p < players; ++p) {
