@@ -154,8 +154,12 @@ class _SmaxTest(parameterized.TestCase):
 
     @parameterized.parameters("", *MAP_NAME_TO_SCENARIO)
     def test_battles(self, name: str) -> None:
-        oracle = SMAX(scenario=MAP_NAME_TO_SCENARIO.get(name))
+        opponent = HeuristicEnemySMAX(scenario=MAP_NAME_TO_SCENARIO.get(name))
+        oracle = opponent._env
         observe, advance = simulator(oracle)
+        choose = jax.jit(opponent.get_enemy_actions)
+        key = jax.random.key(9)
+        memory = opponent.get_enemy_policy_initial_state(key)
         for mode in ("SMAX", "HeuristicEnemySMAX"):
             task = "JaxMARL/" + mode + ("/" + name if name else "")
             with (
@@ -216,8 +220,14 @@ class _SmaxTest(parameterized.TestCase):
                     if p < n:
                         enemy = info["enemy_action"][0]
                         self.assertTrue(mask[np.arange(p, n), enemy].all())
+                        # Pursuit may choose any visible unit. Weapon targets
+                        # and their retention are deterministic in closest mode.
+                        picks, memory = choose(key, memory, expected[p:])
+                        ref = np.array([
+                            picks[a] for a in opponent.enemy_agents
+                        ])
                         np.testing.assert_array_equal(
-                            enemy >= 5, mask[p:, 5:].any(axis=1)
+                            np.maximum(enemy, 4), np.maximum(ref, 4)
                         )
                         actions[p:] = enemy
                     timer = info["world_state"][0, 3 : 10 * n : 10]

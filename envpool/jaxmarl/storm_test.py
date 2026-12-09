@@ -122,11 +122,32 @@ def compare_obs(name: str, actual: Any, expected: Any) -> None:
 
 
 class _StormTest(parameterized.TestCase):
+    def test_grid_contest_with_first_seat(self) -> None:
+        with closing(
+            make_gymnasium(
+                "JaxMARL/storm", num_agents=3, num_envs=256, num_threads=2
+            )
+        ) as pool:
+            _, info = pool.reset()
+            poses = info["pose"].reshape(-1, 3, 3)
+            # Face the first two players across one vacant cell.
+            selected = np.all(poses[:, :2, :2] == [[0, 0], [0, 2]], axis=(1, 2))
+            moves = np.full(poses.shape[:2], 4)
+            for _ in range(3):
+                moves[:, :2] = np.where(poses[:, :2, 2] == [0, 2], 4, 0)
+                *_, info = pool.step(moves.ravel())
+                poses = info["pose"].reshape(-1, 3, 3)
+            moves[:, :2] = 2
+            *_, info = pool.step(moves.ravel())
+            columns = info["pose"].reshape(-1, 3, 3)[selected, :2, 1]
+            # Both move or both stay in upstream's pairwise vote with seat 0.
+            self.assertSetEqual(set(map(tuple, columns)), {(0, 2), (1, 1)})
+
     @parameterized.parameters(
         ("storm", 2),
         ("storm_2p", 2),
         ("storm_np", 2),
-        ("storm", 4),
+        ("storm", 8),
         ("storm_np", 4),
     )
     def test_matches(self, name: str, n: int) -> None:

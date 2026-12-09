@@ -392,7 +392,11 @@ class Storm : public Match<StormFns<M>>, public RenderableEnv {
           } else if (agents_[i].pos == old[i].pos) {
             ++blocks[j];
           } else {
-            ++losses[rng_.Integer(2) ? i : j];
+            // Grid fills the diagonal from row zero before dropping column
+            // zero. Both players therefore use the same vote against seat 0.
+            int loses = rng_.Integer(2);
+            losses[i] += loses;
+            losses[j] += i == 0 ? loses : 1 - loses;
           }
         }
       }
@@ -590,11 +594,13 @@ class Storm : public Match<StormFns<M>>, public RenderableEnv {
     return a.pos + kDirs[(a.dir + 1) % 4] * (r - kView / 2) + kDirs[a.dir] * c;
   }
   void Encode(int i, int item, float* out) const {
+    int id = item;
     if (item < 0) {
       int channel = M == Matrix ? -1 - item
                                 : (M == Pair ? 2 : 8) +
                                       (item <= kCoin ? kCoin - item : 1 - item);
       out[channel] = 1;
+      id = channel + 1;
     } else if (item > 0) {
       int j = item - 1;
       int angle = (agents_[j].dir - agents_[i].dir + 4) % 4;
@@ -619,19 +625,17 @@ class Storm : public Match<StormFns<M>>, public RenderableEnv {
         out[j == i ? 0 : channel] = 1;
         if (M == Pair && i != j) {
           out[6 + angle] = 1;
-        } else if (M == Grid && j > i) {
-          // Grid's orientation lookup skips preceding seats and indexes
-          // positions by item ID. Missing int8 entries have value -128.
-          int d = item < kPlayers ? agents_[item].dir : -128;
-          int rel = d - agents_[i].dir + 1;
-          if (rel < -128) {
-            rel += 256;
-          }
-          int bin = ((rel % 5) + 5) % 5;
-          if (bin != 0) {
-            out[11 + bin] = 1;
-          }
         }
+      }
+    }
+    // Grid looks up orientations for item IDs i+2 through i+n, including
+    // resources and walls on larger rosters. Missing int8 entries are -128.
+    if (M == Grid && id >= i + 2 && id <= i + kPlayers) {
+      int dir = id < kPlayers ? agents_[id].dir : -128;
+      auto rel = static_cast<std::int8_t>(dir - agents_[i].dir + 1);
+      int bin = ((rel % 5) + 5) % 5;
+      if (bin != 0) {
+        out[11 + bin] = 1;
       }
     }
   }
