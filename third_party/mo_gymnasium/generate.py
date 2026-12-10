@@ -70,11 +70,7 @@ def _registrations(envs: Path) -> dict:
             elif family == "continuous_mountain_car":
                 pool = "MountainCarContinuous-v0"
             elif family == "lunar_lander":
-                pool = (
-                    "LunarLanderContinuous-v3"
-                    if config.pop("continuous", False)
-                    else "LunarLander-v3"
-                )
+                pool = "LunarLander-v3"
             elif family == "highway":
                 pool = name.removeprefix("mo-")
             elif family == "minecart" and config.pop(

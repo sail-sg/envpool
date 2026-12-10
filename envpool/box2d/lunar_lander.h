@@ -18,6 +18,7 @@
 #define ENVPOOL_BOX2D_LUNAR_LANDER_H_
 
 #include <limits>
+#include <stdexcept>
 
 #include "envpool/box2d/lunar_lander_env.h"
 #include "envpool/core/async_envpool.h"
@@ -29,7 +30,8 @@ template <bool kContinuous>
 struct LunarLanderFns {
   static auto DefaultConfig() {
     return MakeDict("reward_threshold"_.Bind(200.0),
-                    "multi_objective"_.Bind(false));
+                    "multi_objective"_.Bind(false),
+                    "continuous"_.Bind(kContinuous));
   }
 
   template <typename Config>
@@ -49,7 +51,11 @@ struct LunarLanderFns {
   }
 
   template <typename Config>
-  static auto ActionSpec(const Config&) {
+  static auto ActionSpec(const Config& conf) {
+    if (conf["continuous"_] != kContinuous) {
+      throw std::invalid_argument(
+          "LunarLander action mode must match the spec");
+    }
     if constexpr (kContinuous) {
       return MakeDict("action"_.Bind(Spec<float>({2}, {-1.0, 1.0})));
     } else {
@@ -73,8 +79,7 @@ class LunarLander : public TimeLimitEnv<EnvSpec<LunarLanderFns<kContinuous>>>,
   using Base = TimeLimitEnv<EnvSpec<LunarLanderFns<kContinuous>>>;
 
  public:
-  LunarLander(const typename Base::Spec& spec, int env_id)
-      : Base(spec, env_id), LunarLanderBox2dEnv(kContinuous) {}
+  using Base::Base;
 
   void Reset() override {
     LunarLanderReset(&this->gen_);
@@ -83,10 +88,11 @@ class LunarLander : public TimeLimitEnv<EnvSpec<LunarLanderFns<kContinuous>>>,
 
   void Step(const typename Base::Action& action) override {
     if constexpr (kContinuous) {
-      LunarLanderStep(&this->gen_, 0, action["action"_][0],
-                      action["action"_][1]);
+      LunarLanderStep(&this->gen_, action["action"_][0], action["action"_][1]);
     } else {
-      LunarLanderStep(&this->gen_, action["action"_], 0, 0);
+      const int move = action["action"_];
+      const int side = (move == 1 || move == 3) ? move - 2 : 0;
+      LunarLanderStep(&this->gen_, move == 2 ? 1 : 0, side);
     }
     WriteState();
   }

@@ -17,15 +17,7 @@ from envpool.registration import register
 
 register(
     task_id="CarRacing-v3",
-    import_path="envpool.box2d",
-    spec_cls="CarRacingEnvSpec",
-    dm_cls="CarRacingDMEnvPool",
-    gymnasium_cls="CarRacingGymnasiumEnvPool",
-    max_episode_steps=1000,
-)
-
-register(
-    task_id="CarRacing-v2",
+    aliases=["CarRacing-v2"],
     import_path="envpool.box2d",
     spec_cls="CarRacingEnvSpec",
     dm_cls="CarRacingDMEnvPool",
@@ -53,38 +45,17 @@ register(
     max_episode_steps=2000,
 )
 
-register(
-    task_id="LunarLander-v3",
-    import_path="envpool.box2d",
-    spec_cls="LunarLanderDiscreteEnvSpec",
-    dm_cls="LunarLanderDiscreteDMEnvPool",
-    gymnasium_cls="LunarLanderDiscreteGymnasiumEnvPool",
-    max_episode_steps=1000,
-)
-
-register(
-    task_id="LunarLander-v2",
-    import_path="envpool.box2d",
-    spec_cls="LunarLanderDiscreteEnvSpec",
-    dm_cls="LunarLanderDiscreteDMEnvPool",
-    gymnasium_cls="LunarLanderDiscreteGymnasiumEnvPool",
-    max_episode_steps=1000,
-)
-
-register(
-    task_id="LunarLanderContinuous-v3",
-    import_path="envpool.box2d",
-    spec_cls="LunarLanderContinuousEnvSpec",
-    dm_cls="LunarLanderContinuousDMEnvPool",
-    gymnasium_cls="LunarLanderContinuousGymnasiumEnvPool",
-    max_episode_steps=1000,
-)
-
-register(
-    task_id="LunarLanderContinuous-v2",
-    import_path="envpool.box2d",
-    spec_cls="LunarLanderContinuousEnvSpec",
-    dm_cls="LunarLanderContinuousDMEnvPool",
-    gymnasium_cls="LunarLanderContinuousGymnasiumEnvPool",
-    max_episode_steps=1000,
-)
+for name, continuous in (
+    ("LunarLander", False),
+    ("LunarLanderContinuous", True),
+):
+    register(
+        task_id=f"{name}-v3",
+        aliases=[f"{name}-v2"],
+        import_path="envpool.box2d",
+        spec_cls="LunarLanderEnvSpec",
+        dm_cls="LunarLanderDMEnvPool",
+        gymnasium_cls="LunarLanderGymnasiumEnvPool",
+        continuous=continuous,
+        max_episode_steps=1000,
+    )

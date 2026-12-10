@@ -63,7 +63,7 @@ class LunarLanderBox2dEnv : public RenderableEnv {
  protected:
   double reward_, prev_shaping_;
   std::array<float, 4> objectives_;
-  bool continuous_, terminated_{false};
+  bool terminated_{false};
   std::array<float, 8> obs_;
   std::array<double, 2> last_dispersion_{};
 #ifdef ENVPOOL_TEST
@@ -84,12 +84,10 @@ class LunarLanderBox2dEnv : public RenderableEnv {
   std::vector<std::array<b2Vec2, 4>> sky_polys_;
 
  public:
-  explicit LunarLanderBox2dEnv(bool continuous);
+  LunarLanderBox2dEnv();
   void LunarLanderReset(std::mt19937* gen);
-  // discrete action space: action
-  // continuous action space: action0 and action1
-  void LunarLanderStep(std::mt19937* gen, int action, float action0,
-                       float action1, bool reset = false);
+  void LunarLanderStep(std::mt19937* gen, double main, double lateral,
+                       bool reset = false);
   std::pair<int, int> RenderSize(int width, int height) const override;
   void Render(int width, int height, int camera_id,
               unsigned char* rgb) override;

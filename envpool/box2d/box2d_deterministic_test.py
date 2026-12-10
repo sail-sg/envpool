@@ -79,8 +79,16 @@ class _Box2dEnvPoolDeterministicTest(absltest.TestCase):
     ) -> None:
         if total is None:
             total = _max_episode_steps(task_id, **kwargs)
+        replay_id, replay_kwargs = task_id, kwargs
+        if task_id.startswith("LunarLander"):
+            # Select the same controls through the other LunarLander ID.
+            name, version = task_id.split("-")
+            continuous = name == "LunarLanderContinuous"
+            other = "LunarLander" if continuous else "LunarLanderContinuous"
+            replay_id = f"{other}-{version}"
+            replay_kwargs = {"continuous": continuous, **kwargs}
         env0 = make_gym(task_id, num_envs=num_envs, seed=0, **kwargs)
-        env1 = make_gym(task_id, num_envs=num_envs, seed=0, **kwargs)
+        env1 = make_gym(replay_id, num_envs=num_envs, seed=0, **replay_kwargs)
         env2 = make_gym(task_id, num_envs=num_envs, seed=1, **kwargs)
         act_space = env0.action_space
         act_space.seed(action_seed)

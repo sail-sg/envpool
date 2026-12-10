@@ -143,7 +143,7 @@ def action_for(name: str, env: Any, obs: Any, step: int) -> Any:
         if "continuous" in name:
             return np.array([direction * 0.9], dtype=np.float32)
         return direction + 1
-    if name.startswith("mo-lunar-lander-continuous"):
+    if name.startswith("mo-lunar-lander") and env.unwrapped.continuous:
         from gymnasium.envs.box2d.lunar_lander import heuristic
 
         return np.asarray(heuristic(env, obs[0]), dtype=np.float32)

@@ -101,21 +101,24 @@ receive -100 reward and die.
 LunarLander-v3, LunarLanderContinuous-v3
 ----------------------------------------
 
-This environment is a classic rocket trajectory optimization problem.
-According to Pontryagin's maximum principle, it is optimal to fire the
-engine at full throttle or turn it off. This is the reason why this
-environment has discrete actions: engine on or off.
-
-There are two environment versions: discrete or continuous. The landing pad is
-always at coordinates (0,0). The coordinates are the first two numbers in the
-state vector. Landing outside of the landing pad is possible. Fuel is
-infinite, so an agent can learn to fly and then land on its first attempt.
+Guide the lander to the pad at (0, 0). The first two values in the
+observation give its position relative to the pad. Fuel is unlimited.
 
 Action Space
 ~~~~~~~~~~~~
 
-There are four discrete actions available: do nothing, fire left orientation
-engine, fire main engine, fire right orientation engine.
+``LunarLander-v3`` defaults to four discrete actions. Action 0 applies
+no thrust. Actions 1, 2 and 3 fire the left, main and right engines at
+full power, respectively.
+
+``LunarLanderContinuous-v3`` defaults to two controls in ``[-1, 1]``.
+The first fires the main engine when positive. The second fires the
+left engine below ``-0.5`` or the right engine above ``0.5``.
+
+Either ID accepts ``continuous=True`` or ``continuous=False`` to override its
+default. For example, ``envpool.make_gymnasium("LunarLander-v3",
+continuous=True)`` selects the same controls as ``LunarLanderContinuous-v3``.
+The ``-v2`` aliases support the same option.
 
 Observation Space
 ~~~~~~~~~~~~~~~~~
@@ -131,9 +134,9 @@ Reward for moving from the top of the screen to the landing pad and coming to
 rest is about 100-140 points. If the lander moves away from the landing pad,
 it loses reward. If the lander crashes, it receives an additional -100 points.
 If it comes to rest, it receives an additional +100 points. Each leg with
-ground contact is +10 points. Firing the main engine is -0.3 points each
-frame. Firing the side engine is -0.03 points each frame. Solved is 200
-points.
+ground contact is +10 points. At full power, the main engine costs 0.3
+points per step and each side engine costs 0.03. These costs scale with
+engine power. A score of 200 solves the task.
 
 Starting State
 ~~~~~~~~~~~~~~
