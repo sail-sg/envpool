@@ -669,9 +669,9 @@ void Simulation::Render(int width, int height, int camera,
         envpool::mujoco::CameraPolicy::kDmControl, false, false, true, false,
         false);
   }
-  renderer_->Render(model_.get(), data_.get(), width, height, camera, output,
-                    nullptr,
-                    option ? option : &mujoco_dmc::DefaultRenderOptions());
+  renderer_->Render(
+      model_.get(), data_.get(), width, height, camera, output, nullptr,
+      option != nullptr ? option : &mujoco_dmc::DefaultRenderOptions());
 }
 
 }  // namespace mujoco_locomotion

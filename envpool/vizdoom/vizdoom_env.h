@@ -17,6 +17,7 @@
 #ifndef ENVPOOL_VIZDOOM_VIZDOOM_ENV_H_
 #define ENVPOOL_VIZDOOM_VIZDOOM_ENV_H_
 
+#include <array>
 #include <cctype>
 #include <deque>
 #include <map>
@@ -230,16 +231,15 @@ class VizdoomEnv : public Env<VizdoomEnvSpec>, public RenderableEnv {
           {channel_, spec.config["img_height"_], spec.config["img_width"_]}));
     }
     // Same order as the info fields in StateSpec.
-    constexpr GameVariable vars[] = {
-        AMMO2,      AMMO3,           AMMO4,
-        AMMO5,      AMMO6,           AMMO7,
-        ARMOR,      DAMAGECOUNT,     DEATHCOUNT,
-        FRAGCOUNT,  HEALTH,          HITCOUNT,
-        KILLCOUNT,  SELECTED_WEAPON, SELECTED_WEAPON_AMMO,
+    constexpr std::array vars{AMMO2,      AMMO3,           AMMO4,
+                              AMMO5,      AMMO6,           AMMO7,
+                              ARMOR,      DAMAGECOUNT,     DEATHCOUNT,
+                              FRAGCOUNT,  HEALTH,          HITCOUNT,
+                              KILLCOUNT,  SELECTED_WEAPON, SELECTED_WEAPON_AMMO,
 #ifdef ENVPOOL_TEST
-        POSITION_Y,
+                              POSITION_Y,
 #endif
-        USER2};
+                              USER2};
     for (auto variable : vars) {
       dg_->addAvailableGameVariable(variable);
     }
