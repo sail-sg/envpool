@@ -23,7 +23,6 @@ from absl.testing import absltest, parameterized
 from test_support import (
     actions,
     assert_observations,
-    assert_render_images,
     motion_file,
     public_components,
     task_options,
@@ -31,6 +30,7 @@ from test_support import (
 
 import envpool.mujoco.mjlab.registration  # noqa: F401
 from envpool.mujoco.mjlab import TASKS
+from envpool.mujoco.render_test_utils import assert_rgb_images, replay_schedule
 from envpool.registration import make_dm, make_gymnasium
 
 
@@ -190,8 +190,12 @@ class MjlabTest(parameterized.TestCase):
         for component in sequences[0][0][0]:
 
             def differs(a: dict, b: dict, name: str = component) -> bool:
-                # Semantic variation must exceed arithmetic/render roundoff.
-                return bool(np.max(np.abs(a[name] - b[name])) > 1e-4)
+                delta = np.abs(a[name] - b[name])
+                if name == "depth":
+                    # Depth is normalized to 0.5 m. Require motion of at
+                    # least 1 mm across several pixels of a cube.
+                    return np.count_nonzero(delta >= 0.002) >= 4
+                return bool(delta.max() > 1e-4)
 
             with self.subTest(component=component):
                 self.assertTrue(
@@ -224,10 +228,11 @@ class MjlabTest(parameterized.TestCase):
     @parameterized.named_parameters((task, task) for task in TASKS)
     def test_rollout_and_render(self, task: str) -> None:
         """Replay across workers, observe autoresets, and render beyond reset."""
+        limit, render_steps = replay_schedule()
         kwargs = dict(
             num_envs=2,
             seed=[5, 9],
-            max_episode_steps=96,
+            max_episode_steps=limit,
             render_mode="rgb_array",
             render_width=96,
             render_height=80,
@@ -235,34 +240,30 @@ class MjlabTest(parameterized.TestCase):
         )
         with ExitStack() as stack:
             left = make_gymnasium(task, num_threads=1, **kwargs)
-            right = make_gymnasium(f"{task}-v0", num_threads=2, **kwargs)
             stack.callback(left.close)
+            right = make_gymnasium(f"{task}-v0", num_threads=2, **kwargs)
             stack.callback(right.close)
-            lo, li = left.reset()
-            ro, ri = right.reset()
-            controls = actions(left.action_space.shape[0], 195)
-            endings = np.zeros(2, np.int32)
+            lo, _ = left.reset()
+            ro, _ = right.reset()
+            controls = actions(left.action_space.shape[0], render_steps[-1] + 1)
+            ended = np.zeros(2, bool)
+            resets = np.zeros(2, int)
             # The pinned robot critic layouts include a noise-free IMU gyro.
             gyro_offset = (
                 196 if "Tracking" in task else 3 if "Velocity" in task else None
             )
             angular_velocities = []
             for step, control in enumerate(controls):
-                lp, rp = np.argsort(li["env_id"]), np.argsort(ri["env_id"])
                 if gyro_offset is not None:
                     angular_velocities.append(
-                        lo["critic"][lp, gyro_offset : gyro_offset + 3].copy()
+                        lo["critic"][:, gyro_offset : gyro_offset + 3].copy()
                     )
-                assert_observations(
-                    {k: v[lp] for k, v in lo.items()},
-                    {k: v[rp] for k, v in ro.items()},
-                    f"{task}, step {step}",
-                )
+                assert_observations(lo, ro, f"{task}, step {step}")
                 for name in lo:
                     self.assertTrue(
                         left.observation_space[name].contains(lo[name][0]), name
                     )
-                if step in (0, 1, 32, 97, 194):
+                if step in render_steps:
                     a, b = (
                         left.render(env_ids=[1, 0]),
                         right.render(env_ids=[1, 0]),
@@ -271,24 +272,23 @@ class MjlabTest(parameterized.TestCase):
                     self.assertEqual(a.shape, (2, 80, 96, 3))
                     self.assertEqual(a.dtype, np.uint8)
                     with self.subTest(render_step=step):
-                        assert_render_images(
-                            a, b, task, f"{task}, step {step}, worker replay"
+                        assert_rgb_images(
+                            a, b, f"{task}, step {step}, worker replay"
                         )
-                        assert_render_images(
-                            a[:1], left.render(env_ids=[1]), task
-                        )
-                        assert_render_images(
-                            a, left.render(env_ids=[1, 0]), task
-                        )
+                        assert_rgb_images(a[:1], left.render(env_ids=[1]), task)
                     self.assertGreater(int(a.max()) - int(a.min()), 20)
                 control = np.repeat(control[None], 2, axis=0)
-                lo, lr, lt, lx, li = left.step(control, env_id=li["env_id"])
-                ro, rr, rt, rx, ri = right.step(control, env_id=ri["env_id"])
-                lp, rp = np.argsort(li["env_id"]), np.argsort(ri["env_id"])
+                lo, lr, lt, lx, li = left.step(control)
+                ro, rr, rt, rx, ri = right.step(control)
                 for a, b in ((lr, rr), (lt, rt), (lx, rx)):
-                    np.testing.assert_array_equal(a[lp], b[rp])
-                endings += (lt | lx)[lp]
-            self.assertTrue(np.all(endings >= 2))
+                    np.testing.assert_array_equal(a, b)
+                for info in (li, ri):
+                    np.testing.assert_array_equal(
+                        info["elapsed_step"] == 0, ended
+                    )
+                resets += ended
+                ended = lt | lx
+            self.assertTrue(np.all(resets >= 2), resets)
             if angular_velocities:
                 # Finite, deterministic denormal values can still be an invalid
                 # sensor: GCC alias analysis once lost the real gyro signal.

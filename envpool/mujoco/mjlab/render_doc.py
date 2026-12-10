@@ -23,7 +23,10 @@ import numpy as np
 from absl import flags
 
 from envpool.mujoco.mjlab import TASKS
-from envpool.mujoco.mjlab.mjlab_align_test import MjlabAlignTest, _terrain_cases
+from envpool.mujoco.mjlab.mjlab_align_test import (
+    TERRAIN_COLUMNS,
+    MjlabAlignTest,
+)
 
 matplotlib.use("Agg")
 from matplotlib import pyplot as plt
@@ -36,13 +39,15 @@ def generate(output: Path) -> None:
     case = MjlabAlignTest("test_registry")
     # The final column in the pinned presets is waves. A one-slot rough pool
     # starts on the flat column, which would hide terrain in these examples.
-    terrain = {
-        task: (count, column) for _, task, count, column in _terrain_cases()
-    }
     for task in TASKS:
-        native, official = case.compare_episode(
-            task, 17, False, *terrain.get(task, (1, 0)), render_size=(320, 240)
-        )
+        columns = TERRAIN_COLUMNS.get(task, 1)
+        native, official = case.compare_episodes(
+            task,
+            17,
+            num_envs=columns,
+            slots=(columns - 1,),
+            render_size=(320, 240),
+        )[0]
         frame = min(3, len(native) - 1)
         group = (
             "cartpole"

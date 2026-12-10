@@ -33,9 +33,11 @@ from envpool.mujoco.locomotion.locomotion_envpool import TASKS
 from PIL import Image, ImageDraw, ImageFont
 
 import envpool.mujoco.locomotion.registration  # noqa: F401
-from envpool.mujoco.dmc.render_oracle import configure_macos_dm_control_renderer
-from envpool.mujoco.locomotion.oracle import (
+from envpool.mujoco.dmc.render_oracle import (
     activate_oracle_context,
+    configure_macos_dm_control_renderer,
+)
+from envpool.mujoco.locomotion.oracle import (
     make_oracle,
     reset_from_native,
     step_from_native,

@@ -36,13 +36,15 @@ from absl.testing import absltest, parameterized
 from envpool.mujoco.locomotion.locomotion_envpool import TASKS
 
 import envpool.mujoco.locomotion.registration  # noqa: F401
-from envpool.mujoco.dmc.render_oracle import configure_macos_dm_control_renderer
+from envpool.mujoco.dmc.render_oracle import (
+    activate_oracle_context,
+    configure_macos_dm_control_renderer,
+)
 from envpool.mujoco.locomotion.locomotion_test import (
     check_reset_randomization,
 )
 from envpool.mujoco.locomotion.oracle import (
     EXAMPLE_MODULES,
-    activate_oracle_context,
     make_oracle,
     oracle_observations,
     reset_from_native,

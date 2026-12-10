@@ -16,9 +16,8 @@
 from __future__ import annotations
 
 import importlib
-import os
 import unittest
-from pathlib import Path
+from itertools import batched
 from typing import Any, cast
 
 import numpy as np
@@ -29,6 +28,7 @@ from envpool.mujoco.myosuite.oracle import (
     physics_state_from_info,
     run_oracle_probe,
     sampled_state_from_info,
+    shard_slice,
 )
 from envpool.mujoco.myosuite.oracle import (
     sync_state_from_info as _sync_state_from_info,
@@ -36,13 +36,14 @@ from envpool.mujoco.myosuite.oracle import (
 from envpool.mujoco.myosuite.tasks import (
     MYOSUITE_ORACLE_VERSION,
     MYOSUITE_TASKS,
-    MyoSuiteTask,
 )
 from envpool.registration import make_gymnasium, make_spec
 
 importlib.import_module("envpool.mujoco.myosuite.registration")
 
-_ROLLOUT_STEPS = 128
+_TASKS = {task["id"]: task for task in MYOSUITE_TASKS}
+_SHARD = shard_slice("ORACLE")
+_TASK_IDS = tuple(_TASKS)[_SHARD]
 _ORACLE_SPACE_BATCH_SIZE = 64
 _ROLLOUT_BATCH_SIZE = 4
 
@@ -95,100 +96,21 @@ def _assert_observation_trace(
         raise AssertionError(f"{task_id}: incomplete observation layout")
 
 
-def _oracle_task_ids() -> tuple[str, ...]:
-    return tuple(task["id"] for task in MYOSUITE_TASKS)
-
-
-def _shard_task_ids(task_ids: tuple[str, ...]) -> tuple[str, ...]:
-    total_shards = int(
-        os.environ.get(
-            "MYOSUITE_ORACLE_TOTAL_SHARDS",
-            os.environ.get("TEST_TOTAL_SHARDS", "1"),
-        )
-    )
-    shard_index = int(
-        os.environ.get(
-            "MYOSUITE_ORACLE_SHARD_INDEX",
-            os.environ.get("TEST_SHARD_INDEX", "0"),
-        )
-    )
-    shard_status_file = os.environ.get("TEST_SHARD_STATUS_FILE")
-    if shard_status_file:
-        Path(shard_status_file).touch()
-    if total_shards <= 1:
-        return task_ids
-    if shard_index < 0 or shard_index >= total_shards:
-        raise ValueError(f"invalid Bazel shard {shard_index} of {total_shards}")
-    return tuple(
-        task_id
-        for index, task_id in enumerate(task_ids)
-        if index % total_shards == shard_index
-    )
-
-
-def _task_batches(
-    task_ids: tuple[str, ...],
-    batch_size: int,
-) -> tuple[tuple[str, ...], ...]:
-    return tuple(
-        task_ids[start : start + batch_size]
-        for start in range(0, len(task_ids), batch_size)
-    )
-
-
-def _task_metadata_by_id() -> dict[str, MyoSuiteTask]:
-    return {task["id"]: task for task in MYOSUITE_TASKS}
-
-
-def _run_oracle_probe(
-    mode: str,
-    task_ids: tuple[str, ...] = (),
-    steps: int = _ROLLOUT_STEPS,
-    sync_states: dict[str, dict[str, Any]] | None = None,
-    trace_plan: dict[str, dict[str, Any]] | None = None,
-) -> dict[str, Any]:
-    args = ["--mode", mode, "--steps", str(steps), "--seed", "5"]
-    for task_id in task_ids:
-        args.extend(["--task_id", task_id])
-    return run_oracle_probe(
-        args, sync_states=sync_states, trace_plan=trace_plan
-    )
-
-
-def _run_oracle_space_reports(
-    task_ids: tuple[str, ...],
-) -> dict[str, dict[str, Any]]:
-    tasks: dict[str, dict[str, Any]] = {}
-    for start in range(0, len(task_ids), _ORACLE_SPACE_BATCH_SIZE):
-        batch = task_ids[start : start + _ORACLE_SPACE_BATCH_SIZE]
-        report = _run_oracle_probe("space", batch)
-        if report["version"] != MYOSUITE_ORACLE_VERSION:
-            raise AssertionError(report["version"])
-        tasks.update(cast(dict[str, dict[str, Any]], report["tasks"]))
-    return tasks
-
-
 class MyoSuiteOracleAlignTest(absltest.TestCase):
     """Validate native MyoSuite coverage against the pinned oracle surface."""
 
-    def test_pinned_official_registry_coverage(self) -> None:
-        """Every pinned upstream registry ID must be represented locally."""
-        report = _run_oracle_probe("space")
-        self.assertEqual(report["version"], MYOSUITE_ORACLE_VERSION)
-        official_ids = tuple(cast(list[str], report["ids"]))
-        envpool_ids = tuple(task["id"] for task in MYOSUITE_TASKS)
-        self.assertEqual(official_ids, envpool_ids)
-        self.assertLen(official_ids, 398)
-
     def test_oracle_space_coverage(self) -> None:
-        """Native spaces must match every official oracle env."""
-        task_ids = _shard_task_ids(_oracle_task_ids())
-        oracle_tasks = _run_oracle_space_reports(task_ids)
-        self.assertLen(oracle_tasks, len(task_ids))
-        task_metadata = _task_metadata_by_id()
+        """Check the pinned registry and every task's observation and action spaces."""
+        oracle_tasks = {}
+        for batch in batched(_TASK_IDS, _ORACLE_SPACE_BATCH_SIZE):
+            report = run_oracle_probe(["--mode", "space"], batch)
+            self.assertEqual(report["version"], MYOSUITE_ORACLE_VERSION)
+            self.assertEqual(tuple(report["ids"]), tuple(_TASKS))
+            self.assertSetEqual(set(report["tasks"]), set(batch))
+            oracle_tasks.update(report["tasks"])
         for task_id, oracle_task in oracle_tasks.items():
             with self.subTest(task_id=task_id):
-                task = task_metadata[task_id]
+                task = _TASKS[task_id]
                 envpool_spec = make_spec(task_id)
                 self.assertEqual(
                     tuple(oracle_task["observation_shape"]),
@@ -228,9 +150,9 @@ class MyoSuiteOracleAlignTest(absltest.TestCase):
 
     def test_reference_interpolation(self) -> None:
         """The upstream interpolation patch preserves a linear trajectory."""
-        if not _shard_task_ids(("reference",)):
+        if _SHARD.start:
             return
-        report = _run_oracle_probe("reference_interpolation")
+        report = run_oracle_probe(["--mode", "reference_interpolation"])
         np.testing.assert_array_equal(
             report["robot"], [[0, 2], [2, 4], [4, 6], [6, 8], [8, 10]]
         )
@@ -244,9 +166,9 @@ class MyoSuiteOracleAlignTest(absltest.TestCase):
 
     def test_challenge_regressions(self) -> None:
         """The patched oracle moves collisions and ends completed rallies."""
-        if not _shard_task_ids(("challenge_regressions",)):
+        if _SHARD.start:
             return
-        report = _run_oracle_probe("challenge_regressions")
+        report = run_oracle_probe(["--mode", "challenge_regressions"])
         np.testing.assert_allclose(
             report["physical"], report["commanded"], rtol=0, atol=1e-14
         )
@@ -265,9 +187,7 @@ class MyoSuiteOracleAlignTest(absltest.TestCase):
 
     def test_oracle_rollout_surface(self) -> None:
         """Check every native transition across a complete episode."""
-        rollout_task_ids = _shard_task_ids(_oracle_task_ids())
-        task_metadata = _task_metadata_by_id()
-        for batch in _task_batches(rollout_task_ids, _ROLLOUT_BATCH_SIZE):
+        for batch in batched(_TASK_IDS, _ROLLOUT_BATCH_SIZE):
             envpools: dict[str, Any] = {}
             envpool_reset_obs: dict[str, np.ndarray] = {}
             sync_states: dict[str, dict[str, Any]] = {}
@@ -282,7 +202,7 @@ class MyoSuiteOracleAlignTest(absltest.TestCase):
                     envpool_reset_obs[task_id] = envpool_obs
                     sync_states[task_id] = _sync_state_from_info(info)
                     actions, samples, results, physics = [], [], [], []
-                    for _ in range(task_metadata[task_id]["max_episode_steps"]):
+                    for _ in range(_TASKS[task_id]["max_episode_steps"]):
                         action = rng.uniform(
                             envpool.action_space.low, envpool.action_space.high
                         ).astype(np.float32)
@@ -316,13 +236,10 @@ class MyoSuiteOracleAlignTest(absltest.TestCase):
                     }
                     native_steps[task_id] = results
 
-                report = _run_oracle_probe(
-                    "trace",
+                steps = max(_TASKS[k]["max_episode_steps"] for k in batch)
+                report = run_oracle_probe(
+                    ["--mode", "trace", "--steps", str(steps)],
                     batch,
-                    steps=max(
-                        task_metadata[task_id]["max_episode_steps"]
-                        for task_id in batch
-                    ),
                     sync_states=sync_states,
                     trace_plan=plans,
                 )
@@ -330,7 +247,7 @@ class MyoSuiteOracleAlignTest(absltest.TestCase):
                 self.assertSetEqual(set(oracle_tasks), set(batch))
 
                 for task_id in batch:
-                    task = task_metadata[task_id]
+                    task = _TASKS[task_id]
                     envpool = envpools[task_id]
                     envpool_obs = envpool_reset_obs[task_id]
                     oracle_task = oracle_tasks[task_id]

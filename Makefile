@@ -263,7 +263,7 @@ release-test1:
 	status=0; \
 	PYTHONPATH= python3 "$(CURDIR)/scripts/release_installed_wheel_smoke.py" --source-root "$(CURDIR)" || status=1; \
 	for test in envpool/make_test.py envpool/jumanji/jumanji_registry_test.py envpool/mujoco/locomotion/locomotion_test.py envpool/mujoco/mjlab/mjlab_test.py; do \
-		PYTHONPATH= ENVPOOL_MJLAB_TEST_MOTION="$(CURDIR)/bazel-bin/third_party/mjlab/generated/testdata/motion.npz" python3 "$(CURDIR)/$$test" || status=1; \
+		PYTHONPATH= ENVPOOL_WHEEL_TEST=1 ENVPOOL_MJLAB_TEST_MOTION="$(CURDIR)/bazel-bin/third_party/mjlab/generated/testdata/motion.npz" python3 "$(CURDIR)/$$test" || status=1; \
 	done; \
 	exit $$status
 

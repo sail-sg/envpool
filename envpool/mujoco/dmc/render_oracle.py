@@ -16,10 +16,27 @@
 import ctypes
 import platform
 from functools import cache
+from typing import Any
 
+import mujoco
 from dm_control import _render
 from dm_control._render import base as dm_control_render_base
 from dm_control._render import executor as dm_control_render_executor
+
+
+def activate_oracle_context(official: Any) -> None:
+    """Restore GL state after another renderer ran on the same thread."""
+    # DMC caches the current context in Python, but EnvPool's C++ renderer can
+    # unbind it (CGL/WGL) or replace its framebuffer. Use DMC's executor so this
+    # also respects EGL's dedicated rendering thread.
+    gl = official.physics.contexts.gl
+    with gl.make_current() as context:
+        context.call(gl._platform_make_current)
+        context.call(
+            mujoco.mjr_setBuffer,
+            mujoco.mjtFramebuffer.mjFB_OFFSCREEN,
+            official.physics.contexts.mujoco.ptr,
+        )
 
 
 @cache

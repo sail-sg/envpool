@@ -11,208 +11,111 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Unit tests for Mujoco dm_control deterministic check."""
+"""Native determinism for the dm_control suite."""
 
-import dm_env
+from contextlib import closing
+from typing import Any
+
 import numpy as np
-from absl.testing import absltest
+from absl.testing import absltest, parameterized
 
-import envpool.mujoco.dmc.registration  # noqa: F401
+from envpool.mujoco.dmc.registration import dmc_mujoco_envs, task_id
 from envpool.registration import make_dm
 
 
-class _MujocoDmcDeterministicTest(absltest.TestCase):
-    def check(
-        self,
-        domain: str,
-        task: str,
-        obs_keys: list[str],
-        blacklist: list[str] | None = None,
-        num_envs: int = 4,
-        num_steps: int = 1000,
-    ) -> None:
-        domain_name = "".join([
-            g[:1].upper() + g[1:] for g in domain.split("_")
-        ])
-        task_name = "".join([g[:1].upper() + g[1:] for g in task.split("_")])
-        task_id = f"{domain_name}{task_name}-v1"
-        np.random.seed(0)
-        env0 = make_dm(task_id, num_envs=num_envs, seed=0)
-        env1 = make_dm(task_id, num_envs=num_envs, seed=0)
-        env2 = make_dm(task_id, num_envs=num_envs, seed=1)
-        act_spec = env0.action_spec()
-        try:
-            ts0 = env0.reset()
-            ts1 = env1.reset()
-            ts2 = env2.reset()
-            for k in obs_keys:
-                np.testing.assert_allclose(
-                    getattr(ts0.observation, k),
-                    getattr(ts1.observation, k),
-                )
-            seed1_is_allclose = all(
-                np.allclose(
-                    getattr(ts0.observation, k),
-                    getattr(ts2.observation, k),
-                )
-                for k in obs_keys
-                if not (blacklist and k in blacklist)
+def _draws(obs: Any, domain: str, task: str) -> dict[str, np.ndarray]:
+    """Check randomized inputs to the oracle separately from transition outputs."""
+    draws = {"pose": obs.qpos0}
+    if domain in {"cartpole", "dog"} or (domain, task) == (
+        "quadruped",
+        "fetch",
+    ):
+        draws["velocity"] = obs.qvel0
+    if domain == "dog":
+        draws["activation"] = obs.act0
+    if domain == "reacher" or (domain == "finger" and task != "spin"):
+        draws["target"] = obs.target
+    elif domain in {"swimmer", "stacker"} or (domain, task) == ("fish", "swim"):
+        draws["target"] = obs.target0
+    elif domain == "manipulator":
+        draws["target"] = obs.random_info[:, :3]
+        draws["object"] = obs.random_info[:, 4:7]
+    elif (domain, task) == ("quadruped", "escape"):
+        draws["terrain"] = obs.hfield0
+    elif (domain, task) == ("point_mass", "hard"):
+        draws["actuator"] = obs.wrap_prm
+    elif domain == "lqr":
+        draws["stiffness"] = obs.stiffness0
+    return draws
+
+
+class _MujocoDmcDeterministicTest(parameterized.TestCase):
+    @parameterized.named_parameters(
+        (f"{d}_{t}", d, t, horizon) for d, t, horizon in dmc_mujoco_envs
+    )
+    def test_rollout(self, domain: str, task: str, horizon: int) -> None:
+        name = task_id(domain, task)
+        with closing(make_dm(name, num_envs=4, seed=43)) as pool:
+            other = pool.reset().observation
+        with (
+            closing(make_dm(name, num_envs=4, seed=0)) as a,
+            closing(make_dm(name, num_envs=4, seed=0)) as b,
+        ):
+            spec = a.action_spec()
+            low, high = (
+                (-1.0, 1.0) if domain == "lqr" else (spec.minimum, spec.maximum)
             )
-            last_step = -1
-            for _ in range(num_steps):
-                last_step += 1
-                action = np.array([
-                    np.random.uniform(
-                        low=act_spec.minimum,
-                        high=act_spec.maximum,
-                        size=act_spec.shape,
+            keys = tuple(a.spec.observation_space.spaces)
+            left, right = a.reset(), b.reset()
+            self.assertTrue(
+                any(
+                    not np.allclose(
+                        getattr(left.observation, k), getattr(other, k)
                     )
-                    for _ in range(num_envs)
-                ])
-                ts0 = env0.step(action)
-                ts1 = env1.step(action)
-                ts2 = env2.step(action)
-                np.testing.assert_array_equal(ts0.step_type, ts1.step_type)
-                np.testing.assert_allclose(ts0.reward, ts1.reward)
-                np.testing.assert_allclose(ts0.discount, ts1.discount)
-                obs0 = ts0.observation
-                obs1 = ts1.observation
-                obs2 = ts2.observation
-                comparable_obs = False
-                for k in obs_keys:
-                    o0 = getattr(obs0, k)
-                    o1 = getattr(obs1, k)
-                    o2 = getattr(obs2, k)
-                    np.testing.assert_allclose(o0, o1)
-                    if blacklist and k in blacklist:
-                        continue
-                    if (
-                        np.abs(o0).sum() > 0
-                        and ts0.step_type[0] != dm_env.StepType.FIRST
-                    ):
-                        comparable_obs = True
-                        seed1_is_allclose &= np.allclose(o0, o2)
-                if comparable_obs:
-                    seed1_is_allclose &= np.allclose(ts0.reward, ts2.reward)
-            self.assertFalse(seed1_is_allclose, (domain, task, last_step))
-        finally:
-            env0.close()
-            env1.close()
-            env2.close()
-
-    def test_acrobot(self) -> None:
-        obs_keys = ["orientations", "velocity"]
-        for task in ["swingup", "swingup_sparse"]:
-            self.check("acrobot", task, obs_keys)
-
-    def test_ball_in_cup(self) -> None:
-        obs_keys = ["position", "velocity"]
-        for task in ["catch"]:
-            self.check(
-                "ball_in_cup",
-                task,
-                obs_keys,
-                # https://github.com/sail-sg/envpool/pull/124#issuecomment-1127860698
-                blacklist=["velocity"],
+                    for k in keys
+                ),
+                "different seeds produced the same policy inputs",
             )
+            initial = _draws(left.observation, domain, task)
+            other_draws = _draws(other, domain, task)
+            for k, value in initial.items():
+                self.assertFalse(np.allclose(value, value[0]), f"parallel {k}")
+                self.assertFalse(
+                    np.allclose(value, other_draws[k]), f"seed {k}"
+                )
 
-    def test_cartpole(self) -> None:
-        obs_keys = ["position", "velocity"]
-        for task in [
-            "balance",
-            "balance_sparse",
-            "swingup",
-            "swingup_sparse",
-            "two_poles",
-            "three_poles",
-        ]:
-            self.check("cartpole", task, obs_keys)
-
-    def test_cheetah(self) -> None:
-        obs_keys = ["position", "velocity"]
-        for task in ["run"]:
-            self.check("cheetah", task, obs_keys)
-
-    def test_finger(self) -> None:
-        obs_keys = ["position", "velocity", "touch"]
-        for task in ["spin"]:
-            self.check("finger", task, obs_keys)
-        obs_keys += ["target_position", "dist_to_target"]
-        for task in ["turn_easy", "turn_hard"]:
-            self.check("finger", task, obs_keys)
-
-    def test_fish(self) -> None:
-        obs_keys = ["joint_angles", "upright", "velocity"]
-        for task in ["swim", "upright"]:
-            self.check(
-                "fish",
-                task,
-                obs_keys + (["target"] if task == "swim" else []),
-                blacklist=["joint_angles"],
-            )
-
-    def test_hopper(self) -> None:
-        obs_keys = ["position", "velocity", "touch"]
-        for task in ["stand", "hop"]:
-            self.check("hopper", task, obs_keys)
-
-    def test_humanoid(self) -> None:
-        obs_keys = [
-            "joint_angles",
-            "head_height",
-            "extremities",
-            "torso_vertical",
-            "com_velocity",
-            "velocity",
-        ]
-        for task in ["stand", "walk", "run"]:
-            self.check("humanoid", task, obs_keys)
-        obs_keys = ["position", "velocity"]
-        for task in ["run_pure_state"]:
-            self.check("humanoid", task, obs_keys)
-
-    def test_manipulator(self) -> None:
-        obs_keys = [
-            "arm_pos",
-            "arm_vel",
-            "touch",
-            "hand_pos",
-            "object_pos",
-            "object_vel",
-            "target_pos",
-        ]
-        for task in ["bring_ball", "bring_peg", "insert_ball", "insert_peg"]:
-            self.check("manipulator", task, obs_keys)
-
-    def test_pendulum(self) -> None:
-        obs_keys = ["orientation", "velocity"]
-        for task in ["swingup"]:
-            self.check("pendulum", task, obs_keys)
-
-    def test_point_mass(self) -> None:
-        obs_keys = ["position", "velocity"]
-        for task in ["easy", "hard"]:
-            self.check(
-                "point_mass",
-                task,
-                obs_keys,
-                blacklist=["velocity"] if task == "easy" else [],
-            )
-
-    def test_reacher(self) -> None:
-        obs_keys = ["position", "to_target", "velocity"]
-        for task in ["easy", "hard"]:
-            self.check("reacher", task, obs_keys)
-
-    def test_swimmer(self) -> None:
-        obs_keys = ["joints", "to_target", "body_velocities"]
-        for task in ["swimmer6", "swimmer15"]:
-            self.check("swimmer", task, obs_keys)
-
-    def test_walker(self) -> None:
-        obs_keys = ["orientations", "height", "velocity"]
-        for task in ["run", "stand", "walk"]:
-            self.check("walker", task, obs_keys)
+            rng = np.random.default_rng(0)
+            for step in range(horizon + 2):
+                if step:
+                    action = rng.uniform(low, high, (4, *spec.shape))
+                    left, right = a.step(action), b.step(action)
+                if left.first().any():
+                    np.testing.assert_array_equal(left.reward[left.first()], 0)
+                    np.testing.assert_equal(
+                        _draws(left.observation, domain, task),
+                        _draws(right.observation, domain, task),
+                    )
+                for field in ("step_type", "discount", "reward"):
+                    self.assertTrue(
+                        np.array_equal(
+                            getattr(left, field), getattr(right, field)
+                        ),
+                        (step, field),
+                    )
+                for key in keys:
+                    self.assertTrue(
+                        np.array_equal(
+                            getattr(left.observation, key),
+                            getattr(right.observation, key),
+                        ),
+                        (step, key),
+                    )
+            self.assertTrue(left.first().all(), "missing auto-reset")
+            for k, value in _draws(left.observation, domain, task).items():
+                # LQR samples its springs once when building the model.
+                self.assertEqual(
+                    np.allclose(value, initial[k]), k == "stiffness", k
+                )
 
     def test_walker_frame_stack(self) -> None:
         env = make_dm("WalkerWalk-v1", num_envs=1, seed=0, frame_stack=4)

@@ -210,11 +210,18 @@ pybind_extension(
 )
 
 cc_library(
-    name = "mujoco_dmc_env",
-    srcs = [
-        "dmc/mujoco_env.cc",
-        "dmc/utils.cc",
+    name = "dmc_utils",
+    srcs = ["dmc/utils.cc"],
+    hdrs = ["dmc/utils.h"],
+    deps = [
+        "@mujoco//:mujoco_lib",
+        "@pugixml",
     ],
+)
+
+cc_library(
+    name = "mujoco_dmc_env",
+    srcs = ["dmc/mujoco_env.cc"],
     hdrs = [
         "dmc/acrobot.h",
         "dmc/ball_in_cup.h",
@@ -235,13 +242,13 @@ cc_library(
         "dmc/reacher.h",
         "dmc/stacker.h",
         "dmc/swimmer.h",
-        "dmc/utils.h",
         "dmc/walker.h",
         "frame_stack.h",
         "offscreen_renderer.h",
     ],
     data = [":gen_mujoco_dmc_xml"],
     deps = [
+        ":dmc_utils",
         ":mujoco_render",
         "//envpool/core:async_envpool",
         "@mujoco//:mujoco_lib",
@@ -687,6 +694,7 @@ py_test(
         ":playground",
         ":playground_oracle",
         ":playground_registration",
+        ":render_test_utils",
         "//envpool/python:glfw_context",
         "//envpool/python:runfile_path",
         "@mujoco_playground_source//:python",
@@ -723,13 +731,9 @@ py_library(
 py_test(
     name = "myosuite_test",
     size = "enormous",
-    srcs = [
-        "myosuite/myosuite_oracle_align_test.py",
-        "myosuite/myosuite_test.py",
-    ],
+    srcs = ["myosuite/myosuite_test.py"],
     data = [":myosuite_oracle_probe"],
     imports = ["../.."],
-    main = "myosuite/myosuite_test.py",
     shard_count = 8,
     deps = [
         ":myosuite",
@@ -880,15 +884,33 @@ py_test(
     name = "mujoco_dmc_render_test",
     size = "enormous",
     srcs = ["dmc/mujoco_dmc_render_test.py"],
+    data = ["@mujoco//:mujoco_shared_lib"],
     imports = ["../.."],
     deps = [
+        ":dmc_oracle",
         ":dmc_render_oracle",
         ":mujoco_dmc",
         ":mujoco_dmc_registration",
+        ":mujoco_oracle",
+        ":mujoco_render_oracle",
+        ":render_test_utils",
+        "//envpool/python:glfw_context",
         requirement("numpy"),
         requirement("absl-py"),
         requirement("dm-control"),
         requirement("gymnasium"),
+    ],
+)
+
+py_library(
+    name = "dmc_oracle",
+    testonly = True,
+    srcs = ["dmc/oracle.py"],
+    deps = [
+        ":dmc_render_oracle",
+        requirement("dm-control"),
+        requirement("mujoco"),
+        requirement("numpy"),
     ],
 )
 
@@ -1049,6 +1071,7 @@ py_test(
     size = "enormous",
     srcs = ["dmc/mujoco_dmc_suite_deterministic_test.py"],
     imports = ["../.."],
+    shard_count = 2,
     deps = [
         ":mujoco_dmc",
         ":mujoco_dmc_registration",
@@ -1061,40 +1084,15 @@ py_test(
     name = "mujoco_dmc_suite_align_test",
     size = "enormous",
     srcs = ["dmc/mujoco_dmc_suite_align_test.py"],
+    data = ["@mujoco//:mujoco_shared_lib"],
     imports = ["../.."],
+    shard_count = 2,
     deps = [
-        ":mujoco_dmc",
-        ":mujoco_dmc_registration",
-        requirement("numpy"),
-        requirement("absl-py"),
-        requirement("mujoco"),
-        requirement("dm-env"),
-        requirement("dm-control"),
-    ],
-)
-
-py_test(
-    name = "mujoco_dmc_suite_ext_deterministic_test",
-    size = "enormous",
-    srcs = ["dmc/mujoco_dmc_suite_ext_deterministic_test.py"],
-    imports = ["../.."],
-    deps = [
-        ":mujoco_dmc",
-        ":mujoco_dmc_registration",
-        requirement("numpy"),
-        requirement("absl-py"),
-    ],
-)
-
-py_test(
-    name = "mujoco_dmc_suite_ext_align_test",
-    size = "enormous",
-    srcs = ["dmc/mujoco_dmc_suite_ext_align_test.py"],
-    imports = ["../.."],
-    deps = [
+        ":dmc_oracle",
         ":mujoco_dmc",
         ":mujoco_dmc_registration",
         ":mujoco_oracle",
+        "//envpool/python:glfw_context",
         requirement("numpy"),
         requirement("absl-py"),
         requirement("mujoco"),

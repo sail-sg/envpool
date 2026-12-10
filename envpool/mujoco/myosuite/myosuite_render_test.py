@@ -19,7 +19,7 @@ import importlib
 import os
 import platform
 import unittest
-from pathlib import Path
+from itertools import batched
 from typing import Any
 
 import numpy as np
@@ -28,6 +28,7 @@ from absl.testing import absltest
 from envpool.mujoco.myosuite.oracle import (
     run_oracle_probe,
     sampled_state_from_info,
+    shard_slice,
 )
 from envpool.mujoco.myosuite.oracle import (
     sync_state_from_info as _sync_state_from_info,
@@ -115,43 +116,12 @@ def _render_task_allowlist_from_env() -> tuple[str, ...] | None:
     return task_ids
 
 
-_RENDER_TASK_ALLOWLIST = _render_task_allowlist_from_env()
-
-
-def _filter_render_task_ids(task_ids: tuple[str, ...]) -> tuple[str, ...]:
-    if _RENDER_TASK_ALLOWLIST is None:
-        return task_ids
-    return tuple(
-        task_id for task_id in task_ids if task_id in _RENDER_TASK_ALLOWLIST
-    )
-
-
-def _native_render_task_ids() -> tuple[str, ...]:
-    if _RENDER_TASK_ALLOWLIST is not None:
-        return _filter_render_task_ids(_TASK_IDS)
-    return tuple(
-        task_id
-        for task_id in _TASK_IDS
-        if task_id in _ORACLE_RENDER_REPRESENTATIVE_TASK_IDS
-    )
-
-
-def _oracle_trace_task_ids() -> tuple[str, ...]:
-    if _RENDER_TASK_ALLOWLIST is None:
-        return tuple(
-            task_id
-            for task_id in _TASK_IDS
-            if task_id in _ORACLE_RENDER_REPRESENTATIVE_TASK_IDS
-            and task_id not in MYOSUITE_ORACLE_NUMPY2_BROKEN_IDS
-        )
-    return tuple(
-        task_id
-        for task_id in _filter_render_task_ids(_TASK_IDS)
-        if task_id not in MYOSUITE_ORACLE_NUMPY2_BROKEN_IDS
-    )
-
-
-_NATIVE_RENDER_TASK_IDS = _native_render_task_ids()
+_SELECTED = (
+    _render_task_allowlist_from_env() or _ORACLE_RENDER_REPRESENTATIVE_TASK_IDS
+)
+_RENDER_TASK_IDS = tuple(k for k in _TASK_IDS if k in _SELECTED)[
+    shard_slice("RENDER")
+]
 _WIDTH = 64
 _HEIGHT = 48
 _ORACLE_RENDER_BATCH_SIZE = 8
@@ -161,51 +131,6 @@ _MAX_RENDER_MEAN_ABS_DIFF = 24.0
 _MAX_RENDER_BLOCK_MEAN_ABS_DIFF = 24.0
 _MAX_RENDER_LARGE_MISMATCH_RATIO = 0.50
 _LARGE_RENDER_DELTA = 32
-
-
-def _render_shard_task_ids(task_ids: tuple[str, ...]) -> tuple[str, ...]:
-    total_shards = int(
-        os.environ.get(
-            "MYOSUITE_RENDER_TOTAL_SHARDS",
-            os.environ.get("TEST_TOTAL_SHARDS", "1"),
-        )
-    )
-    shard_index = int(
-        os.environ.get(
-            "MYOSUITE_RENDER_SHARD_INDEX",
-            os.environ.get("TEST_SHARD_INDEX", "0"),
-        )
-    )
-    shard_status_file = os.environ.get("TEST_SHARD_STATUS_FILE")
-    if shard_status_file:
-        Path(shard_status_file).touch()
-    if total_shards <= 1:
-        return task_ids
-    if shard_index < 0 or shard_index >= total_shards:
-        raise ValueError(f"invalid Bazel shard {shard_index} of {total_shards}")
-    return tuple(
-        task_id
-        for index, task_id in enumerate(task_ids)
-        if index % total_shards == shard_index
-    )
-
-
-def _task_batches(
-    task_ids: tuple[str, ...],
-    batch_size: int,
-) -> tuple[tuple[str, ...], ...]:
-    return tuple(
-        task_ids[start : start + batch_size]
-        for start in range(0, len(task_ids), batch_size)
-    )
-
-
-_SHARDED_ORACLE_TRACE_TASK_IDS = _render_shard_task_ids(
-    _oracle_trace_task_ids()
-)
-_SHARDED_NATIVE_RENDER_TASK_IDS = _render_shard_task_ids(
-    _NATIVE_RENDER_TASK_IDS
-)
 
 
 def _oracle_trace(
@@ -227,16 +152,14 @@ def _oracle_trace(
         "--seed",
         "3",
     ]
-    for task_id in task_ids:
-        args.extend(["--task_id", task_id])
-    return run_oracle_probe(args, trace_plan=trace_plan)["tasks"]
+    return run_oracle_probe(args, task_ids, trace_plan=trace_plan)["tasks"]
 
 
 def _render(env: Any) -> np.ndarray:
     frame = env.render()
-    if frame is None:
-        raise AssertionError("MyoSuite render returned None")
-    return frame
+    assert frame is not None and frame.shape == (1, _HEIGHT, _WIDTH, 3)
+    assert frame.dtype == np.uint8 and frame.max() > frame.min()
+    return frame[0]
 
 
 def _block_mean(frame: np.ndarray) -> np.ndarray:
@@ -306,7 +229,7 @@ def _envpool_trace_record(
     )
     try:
         _, info = env.reset()
-        frames = [_render(env)[0]]
+        frames = [_render(env)]
         actions: list[list[float]] = []
         reset_before_step: list[bool] = []
         sync_states = [_sync_state_from_info(info)]
@@ -315,13 +238,12 @@ def _envpool_trace_record(
         for _ in range(3):
             actions.append(action.tolist())
             *_, info = env.step(action[None, :])
-            frames.append(_render(env)[0])
-            step_info = info
+            frames.append(_render(env))
             sampled_states.append(sampled_state_from_info(info))
-            elapsed_step = int(np.asarray(step_info["elapsed_step"]).ravel()[0])
+            elapsed_step = int(np.asarray(info["elapsed_step"]).ravel()[0])
             reset_before_step.append(elapsed_step == 0)
             sync_states.append(
-                _sync_state_from_info(step_info) if elapsed_step == 0 else {}
+                _sync_state_from_info(info) if elapsed_step == 0 else {}
             )
         plan = {
             "actions": actions,
@@ -337,48 +259,21 @@ def _envpool_trace_record(
 class MyoSuiteRenderTest(absltest.TestCase):
     """Validate native MyoSuite RGB rendering after reset and steps."""
 
-    def test_reset_and_first_three_step_render(self) -> None:
-        """Representative tasks render through reset and first three steps."""
-        for task_id in _SHARDED_NATIVE_RENDER_TASK_IDS:
-            with self.subTest(task_id=task_id):
-                env = make_gymnasium(
-                    task_id,
-                    num_envs=1,
-                    seed=3,
-                    render_mode="rgb_array",
-                    render_width=_WIDTH,
-                    render_height=_HEIGHT,
-                )
-                try:
-                    env.reset()
-                    frames = [_render(env)]
-                    action = np.zeros(
-                        (1, *env.action_space.shape), dtype=np.float32
-                    )
-                    for _ in range(3):
-                        env.step(action)
-                        frames.append(_render(env))
-                    for frame in frames:
-                        self.assertEqual(frame.shape, (1, _HEIGHT, _WIDTH, 3))
-                        self.assertEqual(frame.dtype, np.uint8)
-                        self.assertGreater(int(frame.max()), int(frame.min()))
-                finally:
-                    env.close()
-
     def test_official_trace_native_render_alignment(self) -> None:
         """Official render matches EnvPool reset and first 3 API frames."""
-        for batch in _task_batches(
-            _SHARDED_ORACLE_TRACE_TASK_IDS, _ORACLE_RENDER_BATCH_SIZE
-        ):
+        for batch in batched(_RENDER_TASK_IDS, _ORACLE_RENDER_BATCH_SIZE):
             envpool_frames: dict[str, list[np.ndarray]] = {}
             trace_plan: dict[str, dict[str, Any]] = {}
             for task_id in batch:
                 frames, plan = _envpool_trace_record(task_id)
-                envpool_frames[task_id] = frames
-                trace_plan[task_id] = plan
-            oracle_tasks = _oracle_trace(batch, trace_plan)
-            self.assertSetEqual(set(oracle_tasks), set(batch))
-            for task_id in batch:
+                if task_id not in MYOSUITE_ORACLE_NUMPY2_BROKEN_IDS:
+                    envpool_frames[task_id] = frames
+                    trace_plan[task_id] = plan
+            if not trace_plan:
+                continue
+            oracle_tasks = _oracle_trace(tuple(trace_plan), trace_plan)
+            self.assertSetEqual(set(oracle_tasks), set(trace_plan))
+            for task_id in trace_plan:
                 with self.subTest(task_id=task_id):
                     oracle = oracle_tasks[task_id]
                     frames = envpool_frames[task_id]
@@ -398,7 +293,6 @@ class MyoSuiteRenderTest(absltest.TestCase):
                             task_id=task_id,
                             step_id=step_id,
                         )
-                        self.assertGreater(int(frame.max()), int(frame.min()))
 
 
 if __name__ == "__main__":

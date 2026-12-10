@@ -126,6 +126,7 @@ MujocoEnv::~MujocoEnv() {
 void MujocoEnv::ControlReset() {
   has_cached_render_ = false;
   elapsed_step_ = 0;
+  reward_ = 0.0;
   discount_ = 1.0;
   done_ = false;
   TaskInitializeEpisodeMjcf();

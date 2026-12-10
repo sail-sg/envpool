@@ -28,6 +28,7 @@
 #include <utility>
 #include <vector>
 
+#include "envpool/mujoco/dmc/utils.h"
 #include "third_party/dmc_locomotion/metadata.h"
 
 namespace mujoco_locomotion {
@@ -663,22 +664,14 @@ void Simulation::SetResetState(
 
 void Simulation::Render(int width, int height, int camera,
                         unsigned char* output, const mjvOption* option) {
-  mjvOption settings;
-  if (option != nullptr) {
-    settings = *option;
-  } else {
-    mjv_defaultOption(&settings);
-  }
-  // dm_control.wrapper.MjvOption disables rangefinder visualization, unlike
-  // MuJoCo's raw default (visible on Soccer Ant's eight rangefinders).
-  settings.flags[mjVIS_RANGEFINDER] = 0;
   if (!renderer_) {
     renderer_ = std::make_unique<envpool::mujoco::OffscreenRenderer>(
         envpool::mujoco::CameraPolicy::kDmControl, false, false, true, false,
         false);
   }
   renderer_->Render(model_.get(), data_.get(), width, height, camera, output,
-                    nullptr, &settings);
+                    nullptr,
+                    option ? option : &mujoco_dmc::DefaultRenderOptions());
 }
 
 }  // namespace mujoco_locomotion

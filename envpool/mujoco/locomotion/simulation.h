@@ -121,7 +121,6 @@ class Simulation {
   void AfterSubstep();
   void RespawnMaze();
   void ResetBowl();
-  void GenerateBowl();
   void RandomizeTouchTarget();
   void TouchReward();
   double* PlaceSoccerBall(const std::array<double, 2>& xy);

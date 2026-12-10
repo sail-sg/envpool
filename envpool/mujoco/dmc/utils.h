@@ -21,6 +21,7 @@
 #include <mujoco.h>
 
 #include <cstdint>
+#include <functional>
 #include <random>
 #include <string>
 #include <vector>
@@ -30,6 +31,10 @@ namespace mujoco_dmc {
 using RandInt = std::uniform_int_distribution<>;
 using RandUniform = std::uniform_real_distribution<>;
 using RandNormal = std::normal_distribution<>;
+
+void GenerateBowl(mjModel* model, double spacing, double bottom_radius,
+                  const std::function<double()>& sample);
+const mjvOption& DefaultRenderOptions();
 
 // xml related
 std::string GetFileContent(const std::string& base_path,

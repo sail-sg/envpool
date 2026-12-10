@@ -14,6 +14,7 @@
 """Isolated, pinned Python 3.12 oracle. Never imported by runtime code."""
 
 import argparse
+import gc
 import json
 import os
 import platform
@@ -517,8 +518,8 @@ def native_sample_checks(env: Any, source: Any) -> tuple[Any, Any]:
 def main() -> None:
     """Query the registry or replay a native reset using official MJLab."""
     parser = argparse.ArgumentParser()
-    parser.add_argument("--input", type=Path)
-    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--input", type=Path, nargs="+")
+    parser.add_argument("--output", type=Path, nargs="+", required=True)
     parser.add_argument("--cache", type=Path, required=True)
     parser.add_argument("--registry", action="store_true")
     args = parser.parse_args()
@@ -531,20 +532,30 @@ def main() -> None:
     configure_macos_mujoco_renderer()
     configure_windows_mujoco_renderer()
 
-    import numpy as np
-    import torch
     import warp as wp
 
     wp.config.kernel_cache_dir = str(args.cache)
     import mjlab.tasks  # noqa: F401
-    from mjlab.envs import ManagerBasedRlEnv
-    from mjlab.tasks.registry import list_tasks, load_env_cfg
-    from mjlab.viewer.offscreen_renderer import OffscreenRenderer
+    from mjlab.tasks.registry import list_tasks
 
     if args.registry:
-        args.output.write_text(json.dumps(list_tasks()))
+        args.output[0].write_text(json.dumps(list_tasks()))
         return
-    with np.load(args.input, allow_pickle=False) as source:
+    for source, output in zip(args.input, args.output, strict=True):
+        replay(source, output)
+        # Manager callbacks can retain the closed environment in a cycle.
+        gc.collect()
+
+
+def replay(input_path: Path, output: Path) -> None:
+    """Construct and close a fresh official environment and renderer per slot."""
+    import numpy as np
+    import torch
+    from mjlab.envs import ManagerBasedRlEnv
+    from mjlab.tasks.registry import load_env_cfg
+    from mjlab.viewer.offscreen_renderer import OffscreenRenderer
+
+    with np.load(input_path, allow_pickle=False) as source:
         task = str(source["task"])
         cfg = load_env_cfg(task)
         cfg.scene.num_envs = 1
@@ -563,7 +574,7 @@ def main() -> None:
         renderer: Any = None
         try:
             env.reset()
-            obs = synchronize(env, source, args.output.parent)
+            obs = synchronize(env, source, output.parent)
             prepare, check_samples = native_sample_checks(env, source)
             rows: dict[str, list] = {}
             frames: list[np.ndarray] = []
@@ -645,7 +656,7 @@ def main() -> None:
                     })
                 ),
             )
-            np.savez(args.output, allow_pickle=False, **result)
+            np.savez(output, allow_pickle=False, **result)
         finally:
             if renderer is not None:
                 renderer.close()

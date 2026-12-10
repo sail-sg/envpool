@@ -63,6 +63,7 @@ cc_library(
         ":labmaze_assets",
     ],
     deps = [
+        "//envpool/mujoco:dmc_utils",
         "//envpool/mujoco:mujoco_render",
         "//envpool/utils:random",
         "//third_party/dmc_locomotion:task_metadata",
@@ -166,6 +167,8 @@ py_library(
     ],
     imports = ["../../.."],
     deps = [
+        "//envpool/mujoco:dmc_oracle",
+        "//envpool/mujoco:dmc_render_oracle",
         "//envpool/mujoco:mujoco_oracle",
         requirement("dm-control"),
         requirement("h5py"),

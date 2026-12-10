@@ -102,8 +102,10 @@ class _SafetyGymnasiumTest(parameterized.TestCase):
             neutral = np.array([0, 1, 0, -1, 0, -1, 0, 1]) * np.pi / 2
             self.assertTrue(np.all(np.abs(joints - neutral) <= 0.1))
 
-    @parameterized.parameters("SafetyCarGoal2-v0", "SafetySwimmerVelocity-v0")
-    def test_batch_render(self, name: str) -> None:
+    @parameterized.parameters(
+        ("SafetyCarGoal2-v0", 3), ("SafetySwimmerVelocity-v0", None)
+    )
+    def test_batch_render(self, name: str, camera: int | None) -> None:
         with closing(
             make_gymnasium(
                 name,
@@ -116,17 +118,28 @@ class _SafetyGymnasiumTest(parameterized.TestCase):
         ) as pool:
             pool.reset()
             pool.action_space.seed(17)
-            for _ in range(3):
-                frames = pool.render(env_ids=[1, 0])
+            # Use the exterior car view to distinguish the two layouts.
+            # The oracle also checks the default vision camera independently.
+            for step in range(3):
+                if step:
+                    for _ in range(4):
+                        pool.step(
+                            np.stack([
+                                pool.action_space.sample() for _ in range(2)
+                            ])
+                        )
+                frames = pool.render(env_ids=[1, 0], camera_id=camera)
                 assert frames is not None
                 self.assertEqual(frames.shape, (2, 72, 88, 3))
+                rgb = frames.astype(np.int16)
+                self.assertGreater(np.abs(rgb[0] - rgb[1]).mean(), 1)
+                if step == 0:
+                    initial = rgb
                 for i in range(2):
-                    single = pool.render(env_ids=i)
+                    single = pool.render(env_ids=i, camera_id=camera)
                     assert single is not None
-                    assert_rgb_images(frames[1 - i], single[0])
-                pool.step(
-                    np.stack([pool.action_space.sample() for _ in range(2)])
-                )
+                    assert_rgb_images(frames[1 - i], single[0], name)
+            self.assertGreater(np.abs(rgb - initial).mean(), 0.1)
 
     def test_vision_dm(self) -> None:
         name = "SafetyPointGoal1VisionGymnasium-v0"

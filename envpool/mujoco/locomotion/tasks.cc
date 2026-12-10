@@ -20,51 +20,10 @@
 #include <cmath>
 #include <stdexcept>
 
+#include "envpool/mujoco/dmc/utils.h"
 #include "envpool/mujoco/locomotion/simulation.h"
 
 namespace mujoco_locomotion {
-namespace {
-
-// Cubic B-spline prefilter with mirror boundaries, matching scipy.ndimage.zoom
-// (order=3, grid_mode=False). Equations from Unser et al., 1991, as used by
-// SciPy's ni_splines.c; its BSD notice is in
-// third_party/dmc_locomotion/LICENSE.scipy.
-void SplineFilter(std::array<double, 60>* values) {
-  auto& c = *values;
-  constexpr double pole = -0.267949192431122706472553658494127633;
-  const double gain = (1 - pole) * (1 - 1 / pole);
-  for (double& value : c) {
-    value *= gain;
-  }
-  const double end = std::pow(pole, 59);
-  c[0] += end * c[59];
-  double power = pole;
-  for (int i = 1; i < 59; ++i) {
-    c[0] += power * (c[i] + end * c[59 - i]);
-    power *= pole;
-  }
-  c[0] /= 1 - end * end;
-  for (int i = 1; i < 60; ++i) {
-    c[i] += pole * c[i - 1];
-  }
-  c[59] = (pole * c[58] + c[59]) * pole / (pole * pole - 1);
-  for (int i = 58; i >= 0; --i) {
-    c[i] = pole * (c[i + 1] - c[i]);
-  }
-}
-
-std::array<double, 4> SplineWeights(double position) {
-  const double x = position - std::floor(position);
-  const double y = 1 - x;
-  std::array<double, 4> weights{y * y * y / 6, (x * x * (x - 2) * 3 + 4) / 6,
-                                (y * y * (y - 2) * 3 + 4) / 6, 1};
-  for (int i = 0; i < 3; ++i) {
-    weights[3] -= weights[i];
-  }
-  return weights;
-}
-
-}  // namespace
 
 void Scene::Bowl() {
   Floor(20, true);
@@ -115,60 +74,8 @@ void Simulation::ResetBowl() {
   }
   // The task's initialize hook runs before the arena's. The spawn is found
   // against the initial flat hfield; only then does Bowl generate the terrain.
-  GenerateBowl();
-}
-
-void Simulation::GenerateBowl() {
-  std::array<double, 3600> bumps;
-  for (double& value : bumps) {
-    value = random_.Uniform(.5, 1);
-  }
-  std::array<double, 60> line;
-  for (int axis = 0; axis < 2; ++axis) {
-    for (int i = 0; i < 60; ++i) {
-      for (int j = 0; j < 60; ++j) {
-        line[j] = bumps[(axis != 0) ? i * 60 + j : j * 60 + i];
-      }
-      SplineFilter(&line);
-      for (int j = 0; j < 60; ++j) {
-        bumps[(axis != 0) ? i * 60 + j : j * 60 + i] = line[j];
-      }
-    }
-  }
-  std::array<std::array<double, 4>, 201> weights;
-  std::array<std::array<int, 4>, 201> indices;
-  for (int i = 0; i < 201; ++i) {
-    const double coordinate = i * (59.0 / 200);
-    weights[i] = SplineWeights(coordinate);
-    for (int j = 0; j < 4; ++j) {
-      int index = static_cast<int>(std::floor(coordinate)) - 1 + j;
-      if (index < 0) {
-        index = -index;
-      }
-      if (index > 59) {
-        index = 118 - index;
-      }
-      indices[i][j] = index;
-    }
-  }
-  for (int y = 0; y < 201; ++y) {
-    for (int x = 0; x < 201; ++x) {
-      double smooth = 0;
-      for (int dy = 0; dy < 4; ++dy) {
-        for (int dx = 0; dx < 4; ++dx) {
-          double value = bumps[indices[y][dy] * 60 + indices[x][dx]];
-          value *= weights[y][dy];
-          value *= weights[x][dx];
-          smooth += value;
-        }
-      }
-      const double px = x * .01 - 1;
-      const double py = y * .01 - 1;
-      const double radius = std::clamp(std::sqrt(px * px + py * py), .1, 1.);
-      const double bowl = .5 - std::cos(2 * std::acos(-1) * radius) / 2;
-      model_->hfield_data[y * 201 + x] = bowl * smooth;
-    }
-  }
+  mujoco_dmc::GenerateBowl(model_.get(), .2, .1,
+                           [this] { return random_.Uniform(.5, 1); });
 }
 
 void Simulation::RandomizeTouchTarget() {

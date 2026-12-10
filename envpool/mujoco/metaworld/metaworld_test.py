@@ -15,13 +15,14 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 import numpy as np
 from absl.testing import absltest
 
 import envpool.mujoco.metaworld.registration as metaworld_registration
-from envpool.python.seed_test_utils import check_seeded_resets
+from envpool.python.seed_test_utils import (
+    check_action_replay,
+    check_seeded_resets,
+)
 from envpool.registration import list_all_envs, make_gymnasium, make_spec
 
 _TASK_IDS = tuple(metaworld_registration.metaworld_v3_task_ids)
@@ -41,33 +42,6 @@ _INFO_KEYS = {
 class MetaWorldTest(absltest.TestCase):
     """Smoke and determinism tests for native MetaWorld tasks."""
 
-    def _assert_info_equal(
-        self, info0: dict[str, Any], info1: dict[str, Any]
-    ) -> None:
-        self.assertEqual(info0.keys(), info1.keys())
-        for key in info0:
-            self._assert_value_equal(info0[key], info1[key], f"info[{key}]")
-
-    def _assert_value_equal(self, value0: Any, value1: Any, label: str) -> None:
-        if isinstance(value0, dict):
-            self.assertIsInstance(value1, dict)
-            self.assertEqual(value0.keys(), value1.keys(), label)
-            for key in value0:
-                self._assert_value_equal(
-                    value0[key], value1[key], f"{label}[{key}]"
-                )
-            return
-        arr0 = np.asarray(value0)
-        arr1 = np.asarray(value1)
-        if arr0.dtype == object or arr1.dtype == object:
-            self.assertEqual(arr0.shape, arr1.shape, label)
-            for index in np.ndindex(arr0.shape):
-                self._assert_value_equal(
-                    arr0[index], arr1[index], f"{label}{index}"
-                )
-            return
-        np.testing.assert_allclose(arr0, arr1, err_msg=label)
-
     def test_all_v3_tasks_are_registered(self) -> None:
         """Every v3 task should be registered with the shared space contract."""
         registered = set(list_all_envs())
@@ -79,6 +53,7 @@ class MetaWorldTest(absltest.TestCase):
                 self.assertIn(task_id, registered)
                 spec = make_spec(task_id)
                 self.assertEqual(spec.observation_space.shape, (39,))
+                self.assertEqual(spec.observation_space.dtype, np.float64)
                 self.assertEqual(spec.action_space.shape, (4,))
                 self.assertEqual(spec.config.max_episode_steps, 500)
 
@@ -93,28 +68,6 @@ class MetaWorldTest(absltest.TestCase):
                 num_envs=1,
             )
 
-    def test_reset_and_step_all_v3_tasks(self) -> None:
-        """Every v3 task should reset and step without invalid outputs."""
-        for task_id in _TASK_IDS:
-            with self.subTest(task_id=task_id):
-                env = make_gymnasium(task_id, num_envs=2, seed=0)
-                try:
-                    obs, info = env.reset()
-                    self.assertEqual(obs.shape, (2, 39))
-                    self.assertEqual(obs.dtype, np.float64)
-                    self.assertTrue(_INFO_KEYS.issubset(info.keys()))
-                    action = np.zeros((2, 4), dtype=np.float32)
-                    obs, rew, term, trunc, info = env.step(action)
-                    self.assertEqual(obs.shape, (2, 39))
-                    self.assertEqual(rew.shape, (2,))
-                    self.assertEqual(term.shape, (2,))
-                    self.assertEqual(trunc.shape, (2,))
-                    self.assertTrue(_INFO_KEYS.issubset(info.keys()))
-                    self.assertFalse(np.any(np.isnan(obs)))
-                    self.assertFalse(np.any(np.isnan(rew)))
-                finally:
-                    env.close()
-
     def test_all_v3_tasks_are_deterministic(self) -> None:
         """Replay the same seed and randomize poses or hidden reset goals."""
         rng = np.random.default_rng(123)
@@ -127,24 +80,7 @@ class MetaWorldTest(absltest.TestCase):
             with self.subTest(task_id=task_id):
                 # Partially observable tasks may only change the hidden goal.
                 check_seeded_resets(self, task_id, info_keys=("target0",))
-                env0 = make_gymnasium(task_id, num_envs=2, seed=42)
-                env1 = make_gymnasium(task_id, num_envs=2, seed=42)
-                try:
-                    obs0, info0 = env0.reset()
-                    obs1, info1 = env1.reset()
-                    np.testing.assert_allclose(obs0, obs1)
-                    self._assert_info_equal(info0, info1)
-                    for action in actions:
-                        step0 = env0.step(action)
-                        step1 = env1.step(action)
-                        for value0, value1 in zip(
-                            step0[:4], step1[:4], strict=True
-                        ):
-                            np.testing.assert_allclose(value0, value1)
-                        self._assert_info_equal(step0[4], step1[4])
-                finally:
-                    env0.close()
-                    env1.close()
+                check_action_replay(self, task_id, actions, _INFO_KEYS)
 
 
 if __name__ == "__main__":

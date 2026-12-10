@@ -74,11 +74,20 @@ dmc_mujoco_envs = [
     ("walker", "walk", 1000),
 ]
 
+
+def _name(value: str) -> str:
+    return "".join(g[:1].upper() + g[1:] for g in value.split("_"))
+
+
+def task_id(domain: str, task: str) -> str:
+    """EnvPool ID for a dm_control suite task."""
+    return f"{_name(domain)}{_name(task)}-v1"
+
+
 for domain, task, max_episode_steps in dmc_mujoco_envs:
-    domain_name = "".join([g[:1].upper() + g[1:] for g in domain.split("_")])
-    task_name = "".join([g[:1].upper() + g[1:] for g in task.split("_")])
+    domain_name = _name(domain)
     register(
-        task_id=f"{domain_name}{task_name}-v1",
+        task_id=task_id(domain, task),
         import_path="envpool.mujoco.dmc",
         spec_cls=f"Dmc{domain_name}EnvSpec",
         dm_cls=f"Dmc{domain_name}DMEnvPool",
