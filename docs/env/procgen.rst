@@ -9,8 +9,9 @@ See https://github.com/openai/procgen/tree/0.10.7
    Linux ``manylinux_2_28`` wheels bundle Qt 6.11.1 ``QtCore``/``QtGui``, built from source
    in the release image. Procgen does not require a system Qt installation.
 
-   macOS wheels require Homebrew Qt 6 at runtime: run ``brew install qtbase``
-   before importing EnvPool. Windows wheels bundle their Qt runtime DLLs.
+   On macOS, Procgen needs Homebrew Qt 6 at least as recent as the version
+   used to build the wheel. Run ``brew install qtbase`` or ``brew upgrade qtbase``.
+   Other environments work without Qt. Windows wheels bundle their Qt DLLs.
 
 
 Render Compare
@@ -60,10 +61,17 @@ Options
   game-specific exploration seed. The default value is determined by
   ``task_id``.
 
-Note: arguments after ``env_name`` are provided by procgen environment itself.
-We keep the default value as-is. We haven't tested the setting of
-``use_sequential_levels == True``, and have no promise it is aligned with the
-original version of procgen (PRs for fixing this issue are highly welcome).
+The default episode limit follows the game and mode, including 2,000 steps
+for Jumper Memory. Finishing a level normally ends the episode and returns
+its final frame. With ``use_sequential_levels=True``, a win advances to the
+next level within the same episode. The time limit applies to the whole
+episode. A timeout allows bootstrapping in the dm_env interface.
+
+Alignment tests run the pinned Procgen vector engine through gym3 at the
+same level with the same actions. The engine and assets are shared. The
+tests check EnvPool's registration, controls, rewards, level changes,
+observations and episode boundaries. Gym3 returns the next level's initial
+frame when an episode ends. EnvPool returns that frame on its next step.
 
 
 Observation Space

@@ -291,7 +291,7 @@
   "moduleExtensions": {
     "//envpool:workspace0.bzl%repositories": {
       "general": {
-        "bzlTransitiveDigest": "okapUaDo1zJTFpZNdvPN5/b213ytzBFqt7Jb6VkD5SM=",
+        "bzlTransitiveDigest": "F5TRhjU94+Yj8kkyZbUVOkoW7LQxTsPN+a0/UHdzUKc=",
         "usagesDigest": "SajRKIR8nOGpEzuKj8QlLVuws2HdnARUg1NP1i0Q7/M=",
         "recordedInputs": [
           "REPO_MAPPING:,bazel_tools bazel_tools"
@@ -1268,7 +1268,7 @@
             "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_archive",
             "attributes": {
               "sha256": "22940ad0f1fdb4ad1eab3303ce23d3a0ea536700bb1d7c299bee64dbc7c57e9b",
-              "strip_prefix": "procgen-0.10.7/procgen",
+              "strip_prefix": "procgen-0.10.7",
               "urls": [
                 "https://github.com/openai/procgen/archive/refs/tags/0.10.7.tar.gz"
               ],
@@ -1282,7 +1282,7 @@
             "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_archive",
             "attributes": {
               "sha256": "9a764d79d4215609c2612b2c84fec8bcea6609941bdcb7051f3335ed4576b8ef",
-              "strip_prefix": "gym3-4c3824680eaf9dd04dce224ee3d4856429878226/gym3",
+              "strip_prefix": "gym3-4c3824680eaf9dd04dce224ee3d4856429878226",
               "urls": [
                 "https://github.com/openai/gym3/archive/4c3824680eaf9dd04dce224ee3d4856429878226.zip"
               ],

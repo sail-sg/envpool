@@ -766,7 +766,7 @@ perl -Iperllib -I. macros/macros.pl version.mac 'macros/*.mac' 'output/*.mac'
         http_archive,
         name = "procgen",
         sha256 = "22940ad0f1fdb4ad1eab3303ce23d3a0ea536700bb1d7c299bee64dbc7c57e9b",
-        strip_prefix = "procgen-0.10.7/procgen",
+        strip_prefix = "procgen-0.10.7",
         urls = [
             "https://github.com/openai/procgen/archive/refs/tags/0.10.7.tar.gz",
         ],
@@ -780,7 +780,7 @@ perl -Iperllib -I. macros/macros.pl version.mac 'macros/*.mac' 'output/*.mac'
         http_archive,
         name = "gym3_libenv",
         sha256 = "9a764d79d4215609c2612b2c84fec8bcea6609941bdcb7051f3335ed4576b8ef",
-        strip_prefix = "gym3-4c3824680eaf9dd04dce224ee3d4856429878226/gym3",
+        strip_prefix = "gym3-4c3824680eaf9dd04dce224ee3d4856429878226",
         urls = [
             "https://github.com/openai/gym3/archive/4c3824680eaf9dd04dce224ee3d4856429878226.zip",
         ],

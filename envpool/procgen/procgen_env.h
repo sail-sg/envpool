@@ -113,6 +113,7 @@ class ProcgenEnvFns {
   static decltype(auto) StateSpec(const Config& conf) {
     // The observation is RGB 64 x 64 x 3
     return MakeDict(
+        TerminationSpec(conf),
         "obs"_.Bind(Spec<uint8_t>(conf["channel_first"_]
                                       ? std::vector<int>{3, kRes, kRes}
                                       : std::vector<int>{kRes, kRes, 3},
@@ -132,7 +133,7 @@ class ProcgenEnvFns {
 using ProcgenEnvSpec = EnvSpec<ProcgenEnvFns>;
 using FrameSpec = Spec<uint8_t>;
 
-class ProcgenEnv : public Env<ProcgenEnvSpec>, public RenderableEnv {
+class ProcgenEnv : public TimeLimitEnv<ProcgenEnvSpec>, public RenderableEnv {
  protected:
   std::shared_ptr<Game> game_;
   std::string env_name_;
@@ -142,11 +143,11 @@ class ProcgenEnv : public Env<ProcgenEnvSpec>, public RenderableEnv {
   Array obs_;
   float reward_;
   int level_seed_, prev_level_seed_;
-  uint8_t done_{1}, prev_level_complete_;
+  uint8_t terminated_, prev_level_complete_;
 
  public:
   ProcgenEnv(const Spec& spec, int env_id)
-      : Env<ProcgenEnvSpec>(spec, env_id),
+      : TimeLimitEnv<ProcgenEnvSpec>(spec, env_id),
         env_name_(spec.config["env_name"_]),
         channel_first_(spec.config["channel_first"_]),
         obs_spec_({kRes, kRes, 3}),
@@ -194,7 +195,7 @@ class ProcgenEnv : public Env<ProcgenEnvSpec>, public RenderableEnv {
 
     // buffers for the game to outwrite observations each step
     game_->reward_ptr = &reward_;
-    game_->first_ptr = &done_;
+    game_->first_ptr = &terminated_;
     game_->obs_bufs.emplace_back(obs_.Data());
     game_->info_bufs.emplace_back(static_cast<void*>(&level_seed_));
     game_->info_bufs.emplace_back(static_cast<void*>(&prev_level_seed_));
@@ -229,11 +230,11 @@ class ProcgenEnv : public Env<ProcgenEnvSpec>, public RenderableEnv {
 
   void Step(const Action& action) override {
     game_->action = action["action"_];
-    game_->step();
+    // EnvPool owns the episode limit and returns the last frame before reset.
+    // Advancing a sequential level is still part of the same episode.
+    game_->step(/*manage_episodes=*/false);
     WriteObs();
   }
-
-  bool IsDone() override { return done_ != 0; }
 
   std::pair<int, int> RenderSize(int width, int height) const override {
     return {width > 0 ? width : kRes, height > 0 ? height : kRes};
@@ -251,7 +252,7 @@ class ProcgenEnv : public Env<ProcgenEnvSpec>, public RenderableEnv {
 
  private:
   void WriteObs() {
-    auto state = Allocate();
+    auto state = Transition(reward_, terminated_ != 0);
     if (channel_first_) {
       // convert from HWC to CHW
       auto* data = static_cast<uint8_t*>(state["obs"_].Data());
@@ -267,7 +268,6 @@ class ProcgenEnv : public Env<ProcgenEnvSpec>, public RenderableEnv {
     } else {
       state["obs"_].Assign(obs_);
     }
-    state["reward"_] = reward_;
     state["info:prev_level_seed"_] = prev_level_seed_;
     state["info:prev_level_complete"_] = prev_level_complete_;
     state["info:level_seed"_] = level_seed_;

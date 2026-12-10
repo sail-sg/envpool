@@ -94,6 +94,7 @@ py_test(
     deps = [
         ":procgen",
         ":procgen_registration",
+        "//envpool/python:seed_test_utils",
         requirement("numpy"),
         requirement("absl-py"),
     ],
@@ -106,6 +107,10 @@ py_test(
     deps = [
         ":procgen",
         ":procgen_registration",
+        "//envpool/python:seed_test_utils",
+        "@procgen//:oracle",
+        requirement("cffi"),
+        requirement("imageio"),
         requirement("numpy"),
         requirement("absl-py"),
         requirement("gymnasium"),

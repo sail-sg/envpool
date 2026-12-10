@@ -12,7 +12,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Release smoke tests for Procgen's Linux Qt runtime behavior."""
+"""Release smoke tests for Procgen's Qt runtime dependencies."""
 
 import argparse
 import os
@@ -21,8 +21,6 @@ import sys
 import tempfile
 import textwrap
 from pathlib import Path
-
-QT_HINT = "EnvPool Procgen requires the system Qt runtime on Linux."
 
 
 def _run_child(name: str, code: str) -> None:
@@ -49,43 +47,13 @@ def _run_child(name: str, code: str) -> None:
 
 
 def _present_smoke() -> None:
-    _run_child(
-        "qt-present without explicit procgen import",
-        """
-        import envpool
-
-        assert "CoinrunEasy-v0" in envpool.list_all_envs()
-        env = envpool.make("Pong-v5", env_type="gymnasium", num_envs=1)
-        try:
-            env.reset()
-        finally:
-            env.close()
-        """,
-    )
-    _run_child(
-        "qt-present with explicit procgen import",
-        """
-        import envpool
-        import envpool.procgen
-        from envpool.procgen import ProcgenEnvSpec
-
-        assert ProcgenEnvSpec is not None
-        env = envpool.make("CoinrunEasy-v0", env_type="gymnasium", num_envs=1)
-        try:
-            env.reset()
-        finally:
-            env.close()
-        """,
-    )
-    # Reuse the native consistency/pixel and all-task render suites against the
-    # installed wheel. The optional upstream oracle is not a release dependency.
+    # Exercise the installed bindings without requiring the Bazel-only oracle.
     for filename, tests in (
         (
             "procgen_test.py",
             [
-                "_ProcgenEnvPoolTest.test_align",
-                "_ProcgenEnvPoolTest.test_channel_first",
                 "_ProcgenEnvPoolTest.test_deterministic",
+                "_ProcgenEnvPoolTest.test_time_limit",
             ],
         ),
         ("procgen_render_test.py", []),
@@ -129,41 +97,39 @@ def _bundled_smoke() -> None:
     )
 
 
-def _absent_smoke() -> None:
+def _absent_smoke(simulate_old_qt: bool = False) -> None:
+    # CI normally builds and tests with the same Qt. Reproduce the dyld
+    # error from loading that wheel on an older Homebrew installation.
     _run_child(
-        "qt-absent without explicit procgen import",
+        "unavailable Qt",
         f"""
+        from contextlib import closing
+        import sys
+
+        if {simulate_old_qt!r}:
+            class OlderQt:
+                def find_spec(self, name, *_):
+                    if name == "envpool.procgen.procgen_envpool":
+                        raise ImportError("Symbol not found: _qt_version_tag_6_12")
+
+            sys.meta_path.insert(0, OlderQt())
+
         import envpool
 
         assert "CoinrunEasy-v0" in envpool.list_all_envs()
-        env = envpool.make("Pong-v5", env_type="gymnasium", num_envs=1)
-        try:
-            env.reset()
-        finally:
-            env.close()
+        with closing(envpool.make_gymnasium("CartPole-v1")) as pool:
+            pool.reset()
+            pool.step([0])
 
         try:
-            envpool.make("CoinrunEasy-v0", env_type="gymnasium", num_envs=1)
+            envpool.make_gymnasium("CoinrunEasy-v0")
         except ImportError as exc:
-            message = str(exc)
-            assert {QT_HINT!r} in message, message
+            hint = "brew" if sys.platform == "darwin" else "apt install"
+            assert hint in str(exc) and exc.__cause__ is not None, exc
+            if {simulate_old_qt!r}:
+                assert "6.12" in str(exc), exc
         else:
             raise AssertionError("Procgen unexpectedly worked without Qt")
-        """,
-    )
-    _run_child(
-        "qt-absent with explicit procgen import",
-        f"""
-        import envpool
-        import envpool.procgen
-
-        try:
-            from envpool.procgen import ProcgenEnvSpec  # noqa: F401
-        except ImportError as exc:
-            message = str(exc)
-            assert {QT_HINT!r} in message, message
-        else:
-            raise AssertionError("ProcgenEnvSpec unexpectedly imported without Qt")
         """,
     )
 
@@ -185,11 +151,11 @@ def main() -> None:
         ):
             raise SystemExit("--qt-runtime=bundled is only valid on Linux")
         _present_smoke()
+        if sys.platform == "darwin":
+            _absent_smoke(simulate_old_qt=True)
         if args.qt_runtime == "bundled":
             _bundled_smoke()
     else:
-        if not sys.platform.startswith("linux"):
-            raise SystemExit("--qt-runtime=absent is only valid on Linux")
         _absent_smoke()
 
 

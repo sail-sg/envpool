@@ -184,9 +184,9 @@ The Qt license texts, SDK component notices, and build configuration are also
 included under ``.dist-info/licenses/qt6``. Release builds collect these with
 ``third_party/qt/build_release.sh --licenses-only "$QT_ROOT_DIR"``.
 
-macOS wheels do not bundle Qt frameworks. Install Homebrew Qt 6 with
-``brew install qtbase`` before importing EnvPool; the frameworks are required
-at runtime as well as at build time. Qt 6.11 requires macOS 13 or newer.
+On macOS, only Procgen needs Homebrew Qt at runtime. Run
+``brew install qtbase`` or ``brew upgrade qtbase`` to get a Qt 6 version at
+least as recent as the one used to build the wheel.
 
 Linux MuJoCo wheels also use system EGL and OpenGL libraries (``libEGL.so.1``,
 ``libOpenGL.so.0``, and ``libGLdispatch.so.0``). Keeping these on the system GL

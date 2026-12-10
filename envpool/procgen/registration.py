@@ -57,6 +57,8 @@ for env_name, timeout, dist_mode in procgen_game_config:
             gymnasium_cls="ProcgenGymnasiumEnvPool",
             env_name=env_name,
             distribution_mode=dist_value,
-            max_episode_steps=timeout,
+            max_episode_steps=2000
+            if env_name == "jumper" and dist_value == 10
+            else timeout,
             base_path=_PROCGEN_BASE_PATH,
         )

@@ -93,7 +93,7 @@ Platform notes:
   DLL directory and set `GALLIUM_DRIVER=llvmpipe` plus
   `MESA_GL_VERSION_OVERRIDE=4.5COMPAT`.
 - Linux and Windows wheels bundle the Qt 6 runtime for Procgen. On macOS,
-  run `brew install qtbase` before importing EnvPool.
+  Procgen needs Homebrew Qt 6. Run `brew install qtbase` or `brew upgrade qtbase`.
 
 ### From Source
 
