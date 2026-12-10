@@ -106,6 +106,8 @@ def _absent_smoke(simulate_old_qt: bool = False) -> None:
         from contextlib import closing
         import sys
 
+        import numpy as np
+
         if {simulate_old_qt!r}:
             class OlderQt:
                 def find_spec(self, name, *_):
@@ -119,7 +121,8 @@ def _absent_smoke(simulate_old_qt: bool = False) -> None:
         assert "CoinrunEasy-v0" in envpool.list_all_envs()
         with closing(envpool.make_gymnasium("CartPole-v1")) as pool:
             pool.reset()
-            pool.step([0])
+            _, reward, *_ = pool.step(np.zeros(1, dtype=np.int32))
+            assert reward[0] == 1
 
         try:
             envpool.make_gymnasium("CoinrunEasy-v0")
