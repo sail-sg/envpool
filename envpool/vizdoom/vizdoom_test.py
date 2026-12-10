@@ -23,11 +23,42 @@ from absl.testing import absltest, parameterized
 
 import envpool.vizdoom.registration as vizdoom_registration
 from envpool.python.seed_test_utils import (
-    check_seeded_resets,
     check_seeded_rollouts,
     registered_task_ids,
 )
 from envpool.registration import make_dm, make_gym, make_spec
+
+_COUNTERS = (
+    "HEALTH",
+    "ARMOR",
+    "KILLCOUNT",
+    "HITCOUNT",
+    "DAMAGECOUNT",
+    "DEATHCOUNT",
+    "FRAGCOUNT",
+    "AMMO2",
+)
+
+
+def _different_game(left: Any, right: Any, slot: int) -> bool:
+    """Compare slot zero to another game under the same external action."""
+    a, b = left[4], right[4]
+    # Symmetric duel spawns may look identical. Compare map coordinates,
+    # hit/ammo counters and episode ends, never RNG or frame counters.
+    if abs(a["POSITION_Y"][0] - b["POSITION_Y"][slot]) > 1:
+        return True
+    if any(a[key][0] != b[key][slot] for key in _COUNTERS):
+        return True
+    if left[2][0] != right[2][slot] or left[3][0] != right[3][slot]:
+        return True
+    # A moving target may be the only difference. Require adjacent 4x4
+    # patches with mean contrast >= 16/255 in the newest grayscale frame.
+    delta = left[0][0, -1].astype(np.int16) - right[0][slot, -1]
+    changed = np.abs(delta.reshape(21, 4, 21, 4).mean(axis=(1, 3))) >= 16
+    return bool(
+        (changed[1:] & changed[:-1]).any()
+        or (changed[:, 1:] & changed[:, :-1]).any()
+    )
 
 
 class _VizdoomEnvPoolBasicTest(parameterized.TestCase):
@@ -53,10 +84,14 @@ class _VizdoomEnvPoolBasicTest(parameterized.TestCase):
             TemporaryDirectory(prefix="vizdoom-seed-") as directory,
             chdir(directory),
         ):
-            check_seeded_resets(
-                self, task_id, expected=(None, None, None), **kwargs
+            check_seeded_rollouts(
+                self,
+                task_id,
+                info_keys=(*_COUNTERS, "POSITION_Y"),
+                different=_different_game,
+                extra_resets=8,
+                **kwargs,
             )
-            check_seeded_rollouts(self, task_id, **kwargs)
 
     def test_invalid_scenario_mode_reports_initialization_error(self) -> None:
         """Failed startup must report the engine error without crashing cleanup."""

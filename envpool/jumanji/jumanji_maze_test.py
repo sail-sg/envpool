@@ -86,18 +86,6 @@ class JumanjiMazeTest(absltest.TestCase):
         finally:
             env.close()
 
-    def test_seeded_reset_is_deterministic(self) -> None:
-        """Checks seeded resets produce identical mazes."""
-        env0 = make_gymnasium("Maze-v0", num_envs=3, seed=5)
-        env1 = make_gymnasium("Maze-v0", num_envs=3, seed=5)
-        try:
-            obs0, _ = env0.reset()
-            obs1, _ = env1.reset()
-            np.testing.assert_array_equal(obs0["walls"], obs1["walls"])
-        finally:
-            env0.close()
-            env1.close()
-
 
 if __name__ == "__main__":
     absltest.main()

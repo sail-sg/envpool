@@ -33,7 +33,6 @@ from envpool.mpe2.oracle import (
     step_oracle,
     synchronize_reset,
 )
-from envpool.python.seed_test_utils import check_seeded_resets
 from envpool.registration import make_dm, make_gymnasium, make_spec, registry
 
 
@@ -319,10 +318,6 @@ class _MPE2Test(absltest.TestCase):
             for n in (9, 17):
                 for continuous in (False, True):
                     self._alignment(name, task_id, continuous, 17, N=n)
-
-    def test_seeded_resets(self) -> None:
-        for _, task_id, _ in TASKS:
-            check_seeded_resets(self, task_id)
 
     def test_deterministic_rollouts(self) -> None:
         """Synchronous matches preserve player order across worker counts."""

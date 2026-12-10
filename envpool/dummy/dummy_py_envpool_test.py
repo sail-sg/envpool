@@ -11,10 +11,9 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Unit test for dummy envpool and speed benchmark."""
+"""Unit tests for the dummy EnvPool."""
 
 import os
-import time
 from typing import Any
 
 import numpy as np
@@ -108,17 +107,17 @@ class _DummyEnvPoolTest(absltest.TestCase):
                 strict=False,
             )
         )
-        conf["num_envs"] = num_envs = 100
-        conf["batch_size"] = batch = 31
-        conf["num_threads"] = os.cpu_count()
-        env_spec = _DummyEnvSpec(tuple(conf.values()))
-        env = _DummyEnvPool(env_spec)
-        state_keys = env._state_keys
-        total = 100000
+        conf["num_envs"] = num_envs = 8
+        conf["batch_size"] = batch = 3
+        conf["num_threads"] = 3
+        env = _DummyEnvPool(_DummyEnvSpec(tuple(conf.values())))
         env._reset(np.arange(num_envs, dtype=np.int32))
-        t = time.time()
-        for _ in range(total):
-            state = dict(zip(state_keys, env._recv(), strict=False))
+        for _ in range(16):
+            state = dict(zip(env._state_keys, env._recv(), strict=True))
+            ids = state["info:env_id"]
+            self.assertLen(set(ids), batch)
+            self.assertTrue(((ids >= 0) & (ids < num_envs)).all())
+            self.assertTrue(np.isin(state["info:players.env_id"], ids).all())
             action = {
                 "env_id": state["info:env_id"],
                 "players.env_id": state["info:players.env_id"],
@@ -127,9 +126,6 @@ class _DummyEnvPoolTest(absltest.TestCase):
                 "players.action": state["info:players.id"],
             }
             env._send(tuple(action.values()))
-        duration = time.time() - t
-        fps = total * batch / duration
-        logging.info(f"FPS = {fps:.6f}")
 
     def test_xla(self) -> None:
         conf = dict(

@@ -154,6 +154,7 @@ class _Lab2DTest(parameterized.TestCase):
             render_mode="rgb_array",
             extra_state=lambda pool: pool.render([0, 1]),
             field_expectations={"obs": (True,) * 3},
+            min_resets=3,
         )
         check_seeded_rollouts(self, task)
 

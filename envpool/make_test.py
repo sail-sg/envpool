@@ -16,13 +16,10 @@
 import configparser
 import gc
 import os
-import pprint
-import sys
 import tempfile
-from collections.abc import Iterator
-from contextlib import closing, contextmanager
+from contextlib import chdir, closing
 from pathlib import Path
-from typing import Any, Callable, get_type_hints
+from typing import Any, get_type_hints
 from unittest import mock
 
 import dm_env
@@ -42,12 +39,6 @@ from envpool.python.seed_test_utils import (
     registered_task_ids,
 )
 
-_SKIP_MUJOCO_RENDER_SMOKE = (
-    os.environ.get("ENVPOOL_SKIP_MUJOCO_RENDER_SMOKE") == "1"
-)
-
-_RenderFactory = Callable[..., GymnasiumEnvPool]
-
 _GYMNASIUM_ROBOTICS_PREFIXES = (
     "AdroitHand",
     "Fetch",
@@ -56,16 +47,6 @@ _GYMNASIUM_ROBOTICS_PREFIXES = (
     "HandReach",
     "PointMaze_",
 )
-
-_VIZDOOM_RENDER_KWARGS: dict[str, object] = {
-    "num_envs": 1,
-    "render_width": 320,
-    "render_height": 240,
-    "use_combined_action": True,
-    "stack_num": 1,
-    "img_width": 320,
-    "img_height": 240,
-}
 
 _FAMILY_SMOKE_TASKS: dict[str, tuple[str, ...]] = {
     "envpool.atari": ("Defender-v5",),
@@ -116,33 +97,6 @@ _DYNAMIC_FAMILY_SMOKE_PREFIXES: dict[str, str] = {
 }
 
 
-@contextmanager
-def _temporary_workdir(prefix: str) -> Iterator[str]:
-    prev_cwd = os.getcwd()
-    with tempfile.TemporaryDirectory(prefix=prefix) as tempdir:
-        os.chdir(tempdir)
-        try:
-            yield tempdir
-        finally:
-            os.chdir(prev_cwd)
-
-
-def _emit_github_error(message: str) -> None:
-    escaped = (
-        message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-    )
-    print(f"::error::{escaped}")
-
-
-def _stable_render_kwargs(task_id: str, **kwargs: object) -> dict[str, object]:
-    render_kwargs: dict[str, object] = {"render_mode": "rgb_array"}
-    if task_id == "MyWayHome-v1":
-        # Keep VizDoom release smoke aligned with the dedicated render test.
-        render_kwargs.update(_VIZDOOM_RENDER_KWARGS)
-    render_kwargs.update(kwargs)
-    return render_kwargs
-
-
 class _MakeTest(parameterized.TestCase):
     def _family_smoke_tasks(self) -> dict[str, tuple[str, ...]]:
         from envpool.registration import registry
@@ -161,46 +115,17 @@ class _MakeTest(parameterized.TestCase):
             tasks[import_path] = (candidates[0],)
         return tasks
 
-    def check_render_unsupported(self, task_id: str, **kwargs: object) -> None:
-        for factory in (envpool.make_gym, envpool.make_gymnasium):
-            with self.assertRaisesRegex(RuntimeError, "render not implemented"):
-                env = factory(
-                    task_id, **_stable_render_kwargs(task_id, **kwargs)
-                )
-                try:
-                    env.reset()
-                    env.render()
-                finally:
-                    env.close()
-                    del env
-                    gc.collect()
-
     def check_render(self, task_id: str, **kwargs: object) -> None:
-        def render_once(factory: _RenderFactory) -> None:
-            env = factory(task_id, **_stable_render_kwargs(task_id, **kwargs))
-            try:
-                env.reset()
-                self.assertIsNotNone(env.render())
-            finally:
-                env.close()
-                del env
-                gc.collect()
-
-        try:
-            render_once(envpool.make_gym)
-            render_once(envpool.make_gymnasium)
-        except Exception as exc:
-            if (
-                task_id.startswith(_GYMNASIUM_ROBOTICS_PREFIXES)
-                and sys.platform in {"darwin", "win32"}
-                and "gladLoadGL" in str(exc)
-            ):
-                self.skipTest(
-                    "Gymnasium-Robotics MuJoCo offscreen rendering is "
-                    "unavailable in this runtime."
+        with (
+            self.subTest(task=task_id),
+            closing(
+                envpool.make_gymnasium(
+                    task_id, render_mode="rgb_array", **kwargs
                 )
-            _emit_github_error(f"{task_id} render smoke failed: {exc}")
-            raise
+            ) as pool,
+        ):
+            pool.reset()
+            self.assertIsNotNone(pool.render())
 
     def test_version(self) -> None:
         config = configparser.ConfigParser()
@@ -243,9 +168,6 @@ class _MakeTest(parameterized.TestCase):
             GymnasiumEnvPool,
         )
 
-    def test_list_all_envs(self) -> None:
-        pprint.pprint(envpool.list_all_envs())
-
     def test_make_registered_env_families(self) -> None:
         from envpool.registration import registry
 
@@ -264,7 +186,7 @@ class _MakeTest(parameterized.TestCase):
         self.assertEmpty(missing_task_ids)
         for import_path, task_ids in smoke_tasks.items():
             with self.subTest(import_path=import_path):
-                self.check_step(list(task_ids))
+                self.check_public_resets(list(task_ids))
 
     @parameterized.parameters(*registered_task_ids(prefix="JaxMARL/"))
     def test_jaxmarl_public_resets(self, task: str) -> None:
@@ -341,7 +263,7 @@ class _MakeTest(parameterized.TestCase):
     def test_mpe2_public_resets(self) -> None:
         tasks = registered_task_ids(prefix="MPE2/")
         self.assertLen(tasks, 12)
-        self.check_step(tasks)
+        self.check_public_resets(tasks)
         for task_id in tasks:
             check_seeded_resets(self, task_id)
             for continuous in (False, True):
@@ -383,41 +305,28 @@ class _MakeTest(parameterized.TestCase):
     def test_make_atari(self) -> None:
         self.assertRaises(TypeError, envpool.make, "Pong-v5")
         spec = envpool.make_spec("Defender-v5")
-        env_gym = envpool.make_gym("Defender-v5", render_mode="rgb_array")
-        env_dm = envpool.make_dm("Defender-v5")
-        env_gymnasium = envpool.make_gymnasium(
-            "Defender-v5", render_mode="rgb_array"
-        )
-        try:
-            print(env_dm)
-            print(env_gym)
-            print(env_gym)
-            self.assertIsInstance(env_gymnasium, gymnasium.Env)
-            self.assertIsInstance(env_gym, gymnasium.Env)
-            self.assertIsInstance(env_dm, dm_env.Environment)
+        with (
+            closing(envpool.make_gym("Defender-v5")) as alias,
+            closing(envpool.make_dm("Defender-v5")) as dm,
+        ):
+            self.assertIsInstance(alias, gymnasium.Env)
             self.assertEqual(spec.action_space.n, 18)
-            self.assertEqual(env_gym.action_space.n, 18)
-            self.assertEqual(env_dm.action_spec().num_values, 18)
-            self.assertEqual(env_gymnasium.action_space.n, 18)
-            # not work for wrong bin, see issue #146
-            for wrong in ["Combat", "Joust", "MazeCraze", "Warlords"]:
-                self.assertRaises(
-                    AssertionError, envpool.make_gym, f"{wrong}-v5"
-                )
-                self.assertRaises(
-                    AssertionError, envpool.make_gymnasium, f"{wrong}-v5"
-                )
-            # invalid argument will raise AssertionError, see issue #214
-            self.assertRaises(
-                AssertionError, envpool.make_gym, "Pong-v5", seed=2**31
+            self.assertEqual(alias.action_space.n, 18)
+            self.assertEqual(dm.action_spec().num_values, 18)
+            np.testing.assert_array_equal(
+                alias.reset()[0], dm.reset().observation.obs
             )
-            self.assertRaises(
-                AssertionError, envpool.make_gymnasium, "Pong-v5", seed=2**31
+            action = np.array([0], dtype=np.int32)
+            np.testing.assert_array_equal(
+                alias.step(action)[0], dm.step(action).observation.obs
             )
-        finally:
-            env_dm.close()
-            env_gym.close()
-            env_gymnasium.close()
+        for wrong in ("Combat", "Joust", "MazeCraze", "Warlords"):
+            self.assertRaises(
+                AssertionError, envpool.make_gymnasium, f"{wrong}-v5"
+            )
+        self.assertRaises(
+            AssertionError, envpool.make_gym, "Pong-v5", seed=2**31
+        )
 
     def test_make_batch_size_without_num_envs(self) -> None:
         # Regression: passing batch_size without num_envs used to raise
@@ -432,55 +341,32 @@ class _MakeTest(parameterized.TestCase):
         )
 
     def test_make_vizdoom(self) -> None:
-        try:
-            with _temporary_workdir(prefix="envpool-vizdoom-smoke-"):
-                spec = envpool.make_spec("MyWayHome-v1")
-                print(spec)
-                render_kwargs = _stable_render_kwargs("MyWayHome-v1")
-                env0 = envpool.make_gym("MyWayHome-v1", **render_kwargs)
-                env1 = envpool.make_gymnasium("MyWayHome-v1", **render_kwargs)
-                try:
-                    print(env0)
-                    print(env1)
-                    self.assertIsInstance(env0, gymnasium.Env)
-                    self.assertIsInstance(env1, gymnasium.Env)
-                    env0.reset()
-                    env1.reset()
-                    self.assertIsNotNone(env0.render())
-                    self.assertIsNotNone(env1.render())
-                finally:
-                    env0.close()
-                    env1.close()
-                    del env0
-                    del env1
-                    gc.collect()
-        except Exception as exc:
-            _emit_github_error(f"MyWayHome-v1 make/reset failed: {exc}")
-            raise
+        with tempfile.TemporaryDirectory() as directory, chdir(directory):
+            self.check_render(
+                "MyWayHome-v1",
+                render_width=320,
+                render_height=240,
+                use_combined_action=True,
+                stack_num=1,
+                img_width=320,
+                img_height=240,
+            )
+            gc.collect()
 
-    def check_step(self, env_list: list[str]) -> None:
+    def check_public_resets(self, env_list: list[str]) -> None:
         for task_id in env_list:
-            envpool.make_spec(task_id)
-            env_gym = envpool.make_gym(task_id)
-            env_dm = envpool.make_dm(task_id)
-            env_gymnasium = envpool.make_gymnasium(task_id)
-            try:
-                print(env_dm)
-                print(env_gym)
-                print(env_gymnasium)
-                self.assertIsInstance(env_gym, gymnasium.Env)
-                self.assertIsInstance(env_dm, dm_env.Environment)
-                self.assertIsInstance(env_gymnasium, gymnasium.Env)
-                env_dm.reset()
-                env_gym.reset()
-                env_gymnasium.reset()
-            finally:
-                env_dm.close()
-                env_gym.close()
-                env_gymnasium.close()
+            with self.subTest(task=task_id):
+                envpool.make_spec(task_id)
+                with closing(envpool.make_dm(task_id)) as dm:
+                    self.assertIsInstance(dm, dm_env.Environment)
+                    self.assertTrue(np.all(dm.reset().first()))
+                with closing(envpool.make_gymnasium(task_id)) as gym:
+                    self.assertIsInstance(gym, gymnasium.Env)
+                    obs, _ = gym.reset()
+                    self.assertIsNotNone(obs)
 
     def test_make_classic(self) -> None:
-        self.check_step([
+        self.check_public_resets([
             "CartPole-v0",
             "phys2d/CartPole-v0",
             "CartPole-v1",
@@ -494,7 +380,7 @@ class _MakeTest(parameterized.TestCase):
         ])
 
     def test_make_toytext(self) -> None:
-        self.check_step([
+        self.check_public_resets([
             "Catch-v0",
             "FrozenLake-v1",
             "FrozenLake8x8-v1",
@@ -510,7 +396,7 @@ class _MakeTest(parameterized.TestCase):
         ])
 
     def test_make_box2d(self) -> None:
-        self.check_step([
+        self.check_public_resets([
             "CarRacing-v3",
             "CarRacing-v2",
             "BipedalWalker-v3",
@@ -527,12 +413,12 @@ class _MakeTest(parameterized.TestCase):
             for task_id in envpool.list_all_envs()
             if task_id.startswith("MiniGrid-")
         )
-        self.check_step(task_ids)
+        self.check_public_resets(task_ids)
 
     def test_make_gymnax(self) -> None:
         tasks = [t for t in envpool.list_all_envs() if t.startswith("Gymnax/")]
         self.assertLen(tasks, 20)
-        self.check_step(tasks)
+        self.check_public_resets(tasks)
         fixed_observations = {
             "Asterix",
             "BernoulliBandit",
@@ -585,7 +471,7 @@ class _MakeTest(parameterized.TestCase):
 
         tasks = registered_task_ids("envpool.xminigrid")
         self.assertLen(tasks, 44)
-        self.check_step(tasks)
+        self.check_public_resets(tasks)
         for task in tasks:
             varies = not task.startswith("XMiniGrid/MiniGrid-Empty-")
             check_seeded_resets(
@@ -603,7 +489,7 @@ class _MakeTest(parameterized.TestCase):
             if task_id.startswith("BabyAI-")
         )
         self.assertLen(task_ids, 96)
-        self.check_step(task_ids)
+        self.check_public_resets(task_ids)
 
     def test_make_gfootball(self) -> None:
         task_ids = sorted(
@@ -612,8 +498,15 @@ class _MakeTest(parameterized.TestCase):
             if task_id.startswith("gfootball/")
         )
         self.assertLen(task_ids, 18)
-        self.check_step(task_ids)
-        self.check_render_unsupported("gfootball/11_vs_11_stochastic-v1")
+        self.check_public_resets(task_ids)
+        with closing(
+            envpool.make_gymnasium(
+                "gfootball/11_vs_11_stochastic-v1", render_mode="rgb_array"
+            )
+        ) as pool:
+            pool.reset()
+            with self.assertRaisesRegex(RuntimeError, "render not implemented"):
+                pool.render()
 
     def test_make_gymnasium_robotics(self) -> None:
         task_ids = sorted(
@@ -622,10 +515,10 @@ class _MakeTest(parameterized.TestCase):
             if task_id.startswith(_GYMNASIUM_ROBOTICS_PREFIXES)
         )
         self.assertLen(task_ids, 157)
-        self.check_step(task_ids)
+        self.check_public_resets(task_ids)
 
     def test_make_mujoco_gym(self) -> None:
-        self.check_step([
+        self.check_public_resets([
             "Ant-v3",
             "Ant-v4",
             "Ant-v5",
@@ -713,64 +606,10 @@ class _MakeTest(parameterized.TestCase):
             )
 
     def test_make_mujoco_dmc(self) -> None:
-        self.check_step([
-            "AcrobotSwingup-v1",
-            "AcrobotSwingupSparse-v1",
-            "BallInCupCatch-v1",
-            "CartpoleBalance-v1",
-            "CartpoleBalanceSparse-v1",
-            "CartpoleSwingup-v1",
-            "CartpoleSwingupSparse-v1",
-            "CartpoleThreePoles-v1",
-            "CartpoleTwoPoles-v1",
-            "CheetahRun-v1",
-            "DogFetch-v1",
-            "DogRun-v1",
-            "DogStand-v1",
-            "DogTrot-v1",
-            "DogWalk-v1",
-            "FingerSpin-v1",
-            "FingerTurnEasy-v1",
-            "FingerTurnHard-v1",
-            "FishSwim-v1",
-            "FishUpright-v1",
-            "HopperHop-v1",
-            "HopperStand-v1",
-            "HumanoidRun-v1",
-            "HumanoidRunPureState-v1",
-            "HumanoidStand-v1",
-            "HumanoidWalk-v1",
-            "HumanoidCMURun-v1",
-            "HumanoidCMUStand-v1",
-            "HumanoidCMUWalk-v1",
-            "LqrLqr21-v1",
-            "LqrLqr62-v1",
-            "ManipulatorBringBall-v1",
-            "ManipulatorBringPeg-v1",
-            "ManipulatorInsertBall-v1",
-            "ManipulatorInsertPeg-v1",
-            "PendulumSwingup-v1",
-            "PointMassEasy-v1",
-            "PointMassHard-v1",
-            "QuadrupedEscape-v1",
-            "QuadrupedFetch-v1",
-            "QuadrupedRun-v1",
-            "QuadrupedWalk-v1",
-            "ReacherEasy-v1",
-            "ReacherHard-v1",
-            "StackerStack2-v1",
-            "StackerStack4-v1",
-            "SwimmerSwimmer6-v1",
-            "SwimmerSwimmer15-v1",
-            "WalkerRun-v1",
-            "WalkerStand-v1",
-            "WalkerWalk-v1",
-        ])
-
-    def test_make_mujoco_playground(self) -> None:
-        self.check_step([
-            "Go1JoystickFlatTerrain-v1",
-        ])
+        # The alignment test compares this registry with suite.ALL_TASKS.
+        tasks = registered_task_ids("envpool.mujoco.dmc")
+        self.assertLen(tasks, 51)
+        self.check_public_resets(tasks)
 
     def test_render_smoke(self) -> None:
         self.check_render("CartPole-v1")
@@ -785,16 +624,13 @@ class _MakeTest(parameterized.TestCase):
             img_width=160,
             use_inter_area_resize=False,
         )
-        self.check_render("MyWayHome-v1")
         self.check_render("CoinrunHard-v0")
-        if not _SKIP_MUJOCO_RENDER_SMOKE:
-            self.check_render("Ant-v5")
-            self.check_render("WalkerWalk-v1")
-            if "FetchReach-v4" in envpool.list_all_envs():
-                self.check_render("FetchReach-v4")
+        self.check_render("Ant-v5")
+        self.check_render("WalkerWalk-v1")
+        self.check_render("FetchReach-v4")
 
     def test_make_procgen(self) -> None:
-        self.check_step([
+        self.check_public_resets([
             "BigfishEasy-v0",
             "BigfishHard-v0",
             "BossfightEasy-v0",

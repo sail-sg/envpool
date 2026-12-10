@@ -147,6 +147,7 @@ py_test(
     name = "highway_align_test",
     size = "enormous",
     srcs = ["highway_align_test.py"],
+    env = {"MPL_IGNORE_SYSTEM_FONTS": "1"},
     imports = ["../.."],
     deps = [
         ":highway",
@@ -161,6 +162,7 @@ py_test(
     name = "highway_render_test",
     size = "enormous",
     srcs = ["highway_render_test.py"],
+    env = {"MPL_IGNORE_SYSTEM_FONTS": "1"},
     imports = ["../.."],
     deps = [
         ":highway",
@@ -176,6 +178,7 @@ py_test(
     name = "highway_official_align_test",
     size = "enormous",
     srcs = ["highway_official_align_test.py"],
+    env = {"MPL_IGNORE_SYSTEM_FONTS": "1"},
     imports = ["../.."],
     deps = [
         ":highway",
@@ -190,6 +193,7 @@ py_test(
     name = "highway_official_coverage_test",
     size = "enormous",
     srcs = ["highway_official_coverage_test.py"],
+    env = {"MPL_IGNORE_SYSTEM_FONTS": "1"},
     imports = ["../.."],
     deps = [
         ":highway",

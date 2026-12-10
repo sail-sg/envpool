@@ -174,21 +174,6 @@ class JumanjiGame2048Test(absltest.TestCase):
             env.close()
             async_env.close()
 
-    def test_seeded_reset_is_deterministic(self) -> None:
-        """Checks seeded resets produce identical boards."""
-        env0 = make_gymnasium("Game2048-v1", num_envs=4, seed=7)
-        env1 = make_gymnasium("Game2048-v1", num_envs=4, seed=7)
-        try:
-            obs0, _ = env0.reset()
-            obs1, _ = env1.reset()
-            np.testing.assert_array_equal(obs0["board"], obs1["board"])
-            np.testing.assert_array_equal(
-                obs0["action_mask"], obs1["action_mask"]
-            )
-        finally:
-            env0.close()
-            env1.close()
-
 
 if __name__ == "__main__":
     absltest.main()

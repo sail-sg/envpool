@@ -103,7 +103,10 @@ py_test(
     name = "gymnax_test",
     size = "large",
     srcs = ["gymnax_test.py"],
-    env = {"MPLBACKEND": "Agg"},
+    env = {
+        "MPLBACKEND": "Agg",
+        "MPL_IGNORE_SYSTEM_FONTS": "1",
+    },
     deps = [
         ":oracle",
         ":registration",
@@ -127,7 +130,10 @@ py_binary(
     name = "generate_docs",
     testonly = True,
     srcs = ["generate_docs.py"],
-    env = {"MPLBACKEND": "Agg"},
+    env = {
+        "MPLBACKEND": "Agg",
+        "MPL_IGNORE_SYSTEM_FONTS": "1",
+    },
     deps = [
         ":oracle",
         ":registration",

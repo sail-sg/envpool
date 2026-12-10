@@ -15,7 +15,6 @@
 
 from __future__ import annotations
 
-import platform
 from typing import Any, NamedTuple, cast
 
 import gymnasium as gym
@@ -23,7 +22,11 @@ import numpy as np
 from absl.testing import absltest
 from gymnasium import spaces
 
-from envpool.highway.highway_oracle_util import _Case, sync_highway
+from envpool.highway.highway_oracle_util import (
+    _Case,
+    assert_render_matches,
+    sync_highway,
+)
 from envpool.registration import make_gymnasium
 
 _OFFICIAL_ALIGN_STEPS = 128
@@ -31,10 +34,6 @@ _EXIT_ALIGN_STEPS = 120
 _INTERSECTION_ALIGN_STEPS = 16
 _LANE_KEEPING_ALIGN_STEPS = 2
 _RACETRACK_ALIGN_STEPS = 120
-_IS_LINUX_ARM64 = (
-    platform.system() == "Linux"
-    and platform.machine().lower() in ("aarch64", "arm64")
-)
 
 
 class _Step(NamedTuple):
@@ -197,12 +196,6 @@ def _assert_tree_close(actual: Any, expected: Any) -> None:
         np.testing.assert_array_equal(actual_array, expected_array, strict=True)
 
 
-def _render_rgb(env: Any) -> np.ndarray:
-    frame = env.render()
-    assert frame is not None
-    return np.asarray(frame, dtype=np.uint8)
-
-
 def _official_idm_is_intersection_tuned(official_id: str) -> bool:
     return official_id in (
         "intersection-v0",
@@ -211,75 +204,6 @@ def _official_idm_is_intersection_tuned(official_id: str) -> bool:
         "intersection-multi-agent-v0",
         "intersection-multi-agent-v1",
         "intersection-multi-agent-v2",
-    )
-
-
-_RENDER_MISMATCH_PIXEL_LIMIT: dict[str, int] = {
-    "highway-v0": 0,
-    "highway-fast-v0": 0,
-    "merge-v0": 500,
-    "merge-v1": 500,
-    "merge-generic-v0": 500,
-    "merge-generic-v1": 500,
-    "two-way-v0": 300,
-    "u-turn-v0": 300,
-    "u-turn-v1": 300,
-    "exit-v0": 0,
-    "exit-v1": 0,
-    # These paths use pygame.transform.rotate / curved-lane rasterization
-    # upstream.  Keep the residual to sprite/line edge pixels only.
-    "intersection-v0": 1000,
-    "intersection-v1": 1000,
-    "intersection-v2": 1000,
-    "intersection-multi-agent-v0": 1200,
-    "intersection-multi-agent-v1": 1200,
-    "intersection-multi-agent-v2": 1200,
-    "lane-keeping-v0": 600,
-    "parking-v0": 1600,
-    "parking-ActionRepeat-v0": 1600,
-    "parking-parked-v0": 1800,
-    "racetrack-v0": 800,
-    "racetrack-v1": 800,
-    "racetrack-oval-v0": 800,
-    "racetrack-oval-v1": 800,
-    "racetrack-large-v0": 800,
-    "racetrack-large-v1": 800,
-    "roundabout-v0": 1200,
-    "roundabout-v1": 1200,
-    "roundabout-generic-v0": 1200,
-    "roundabout-generic-v1": 1200,
-}
-
-
-def _render_mismatch_pixel_limit(official_id: str) -> int:
-    if _IS_LINUX_ARM64 and official_id in ("exit-v0", "exit-v1"):
-        # The official pygame renderer leaves a handful of edge pixels
-        # platform-dependent on Linux/aarch64 after several steps.
-        return 20
-    return _RENDER_MISMATCH_PIXEL_LIMIT[official_id]
-
-
-def _assert_render_aligned(
-    case: _Case, envpool_env: Any, oracle: gym.Env, step_label: str
-) -> None:
-    actual = _render_rgb(envpool_env)[0]
-    expected = _render_rgb(oracle)
-    assert actual.shape == expected.shape, (
-        case.official_id,
-        step_label,
-        actual.shape,
-        expected.shape,
-    )
-    mismatch_mask = np.any(actual != expected, axis=2)
-    mismatch_pixels = int(mismatch_mask.sum())
-    if mismatch_pixels == 0:
-        return
-    mismatch_channels = int(np.count_nonzero(actual != expected))
-    limit = _render_mismatch_pixel_limit(case.official_id)
-    assert mismatch_pixels <= limit, (
-        f"{case.official_id} render mismatch at {step_label}: "
-        f"{mismatch_pixels} pixels / {mismatch_channels} channel values; "
-        f"limit={limit}"
     )
 
 
@@ -367,7 +291,7 @@ class _HighwayOfficialAlignTest(absltest.TestCase):
                 _envpool_reset_obs(env_obs, case),
                 oracle.unwrapped.observation_type.observe(),
             )
-            _assert_render_aligned(case, env, oracle, "reset")
+            assert_render_matches(env, oracle, "reset")
 
             for step in range(max_steps):
                 action = _repeat(actions, step)
@@ -388,7 +312,7 @@ class _HighwayOfficialAlignTest(absltest.TestCase):
                 _assert_exposed_info_matches_official(
                     actual.info, expected.info
                 )
-                _assert_render_aligned(case, env, oracle, f"step {step}")
+                assert_render_matches(env, oracle, f"step {step}")
                 if bool(expected.terminated) or bool(expected.truncated):
                     break
         finally:
@@ -420,7 +344,7 @@ class _HighwayOfficialAlignTest(absltest.TestCase):
                         _envpool_reset_obs(env_obs, case),
                         oracle.unwrapped.observation_type.observe(),
                     )
-                    _assert_render_aligned(case, env, oracle, "reset")
+                    assert_render_matches(env, oracle, "reset")
 
                     for step in range(_OFFICIAL_ALIGN_STEPS):
                         action = _official_action(oracle.action_space, step)
@@ -446,9 +370,7 @@ class _HighwayOfficialAlignTest(absltest.TestCase):
                         _assert_exposed_info_matches_official(
                             actual.info, expected.info
                         )
-                        _assert_render_aligned(
-                            case, env, oracle, f"step {step}"
-                        )
+                        assert_render_matches(env, oracle, f"step {step}")
                         if bool(expected.terminated) or bool(
                             expected.truncated
                         ):
@@ -573,7 +495,7 @@ class _HighwayOfficialAlignTest(absltest.TestCase):
                 _envpool_reset_obs(env_obs, case),
                 oracle.unwrapped.observation_type.observe(),
             )
-            _assert_render_aligned(case, env, oracle, "reset")
+            assert_render_matches(env, oracle, "reset")
 
             for step in range(max_steps):
                 action = actions[step % len(actions)]
@@ -598,7 +520,7 @@ class _HighwayOfficialAlignTest(absltest.TestCase):
                 np.testing.assert_array_equal(
                     _envpool_scalar(actual.truncated), expected.truncated
                 )
-                _assert_render_aligned(case, env, oracle, f"step {step}")
+                assert_render_matches(env, oracle, f"step {step}")
                 if _official_multi_agent_env_terminated(
                     expected.terminated
                 ) or bool(expected.truncated):
@@ -631,7 +553,7 @@ class _HighwayOfficialAlignTest(absltest.TestCase):
             sync_highway(oracle, env)
             oracle_obs = oracle.unwrapped.observation_type.observe()
             _assert_tree_close(_envpool_reset_obs(env_obs, case), oracle_obs)
-            _assert_render_aligned(case, env, oracle, "reset")
+            assert_render_matches(env, oracle, "reset")
 
             actions = (
                 np.asarray([0.0], dtype=np.float32),
@@ -651,7 +573,7 @@ class _HighwayOfficialAlignTest(absltest.TestCase):
                 np.testing.assert_array_equal(
                     _envpool_scalar(actual.truncated), expected.truncated
                 )
-                _assert_render_aligned(case, env, oracle, f"step {step}")
+                assert_render_matches(env, oracle, f"step {step}")
                 if bool(expected.terminated) or bool(expected.truncated):
                     break
         finally:
@@ -684,7 +606,7 @@ class _HighwayOfficialAlignTest(absltest.TestCase):
                         _envpool_reset_obs(env_obs, case),
                         oracle.unwrapped.observation_type.observe(),
                     )
-                    _assert_render_aligned(case, env, oracle, "reset")
+                    assert_render_matches(env, oracle, "reset")
 
                     for step in range(_RACETRACK_ALIGN_STEPS):
                         action = actions[step % len(actions)]
@@ -705,9 +627,7 @@ class _HighwayOfficialAlignTest(absltest.TestCase):
                             _envpool_scalar(actual.truncated),
                             expected.truncated,
                         )
-                        _assert_render_aligned(
-                            case, env, oracle, f"step {step}"
-                        )
+                        assert_render_matches(env, oracle, f"step {step}")
                         if bool(expected.terminated) or bool(
                             expected.truncated
                         ):

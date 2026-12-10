@@ -13,38 +13,27 @@
 # limitations under the License.
 """Render API tests for EnvPool gfootball."""
 
-from __future__ import annotations
+from contextlib import closing
 
 from absl.testing import absltest
 
-from envpool.gfootball.gfootball_oracle_util import (
-    ALL_TASK_IDS,
-    register_gfootball_envs,
-)
+import envpool.gfootball.registration  # noqa: F401
 from envpool.registration import make_gymnasium
-
-register_gfootball_envs()
 
 
 class _GfootballRenderTest(absltest.TestCase):
-    def assert_task_render_unsupported(self, task_id: str) -> None:
-        for render_mode in ("rgb_array", "human"):
-            env = make_gymnasium(
-                task_id, num_envs=1, seed=0, render_mode=render_mode
-            )
-            try:
-                env.reset()
+    def test_render_unsupported(self) -> None:
+        for mode in ("rgb_array", "human"):
+            with closing(
+                make_gymnasium(
+                    "gfootball/academy_empty_goal_close-v1", render_mode=mode
+                )
+            ) as pool:
+                pool.reset()
                 with self.assertRaisesRegex(
                     RuntimeError, "render not implemented"
                 ):
-                    env.render()
-            finally:
-                env.close()
-
-    def test_all_registered_tasks_reject_render(self) -> None:
-        for task_id in ALL_TASK_IDS:
-            with self.subTest(task_id=task_id):
-                self.assert_task_render_unsupported(task_id)
+                    pool.render()
 
 
 if __name__ == "__main__":

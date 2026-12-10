@@ -78,7 +78,10 @@ py_library(
         name = name,
         size = "large",
         srcs = [name + ".py"],
-        env = {"MPLBACKEND": "Agg"},
+        env = {
+            "MPLBACKEND": "Agg",
+            "MPL_IGNORE_SYSTEM_FONTS": "1",
+        },
         deps = [
             ":registration",
             "//envpool/python:render_test_utils",
