@@ -38,6 +38,7 @@
 - [x] [PettingZoo](https://envpool.readthedocs.io/en/latest/env/pettingzoo.html)
 - [x] [DeepMind Lab2D](https://envpool.readthedocs.io/en/latest/env/lab2d.html)
 - [x] [Melting Pot](https://envpool.readthedocs.io/en/latest/env/meltingpot.html)
+- [x] [JaxMARL](https://envpool.readthedocs.io/en/latest/env/jaxmarl.html)
 
 Here are EnvPool's several highlights:
 

@@ -26,12 +26,21 @@ namespace mpe2 {
 using Vec = std::array<double, 2>;
 using Color = std::array<double, 3>;
 
+enum class Variant : std::uint8_t {
+  kStandard,
+  kByteCrypto,
+  kFacmacSum,
+  kFacmacMin
+};
+inline constexpr int kCandidates = 100;
+
 struct Options {
   Task task;
   int n, good, adversaries, obstacles, food, forests, collectors, deposits,
       treasures;
   int agent_neighbors{-1}, landmark_neighbors{-1};
-  double local_ratio{0.5};
+  double local_ratio{0.5}, landmark_range{0.9};
+  Variant variant{Variant::kStandard};
   bool continuous{false}, rescaling{true}, curriculum{false},
       terminate_on_success{false}, benchmark{false};
 
@@ -43,6 +52,11 @@ struct Options {
   int MaxObservationSize() const;
   int MaxActionSize() const;
   int BenchmarkSize() const;
+  bool Facmac() const {
+    return variant == Variant::kFacmacSum || variant == Variant::kFacmacMin;
+  }
+  int Speaker() const { return variant == Variant::kByteCrypto ? 1 : 2; }
+  int MessageScale() const { return variant == Variant::kByteCrypto ? 255 : 1; }
   void Validate() const;
 };
 
@@ -78,6 +92,10 @@ class Model {
   std::vector<Vec> expected_;
   std::vector<double> assignment_;
   double events_{0};
+#ifdef ENVPOOL_TEST
+  std::vector<Vec> candidates_;
+#endif
+  void PreyForces(std::vector<Vec>* forces);
   void Physics(const std::vector<std::vector<double>>& actions);
   void TreasureEvents();
   void Assignment();

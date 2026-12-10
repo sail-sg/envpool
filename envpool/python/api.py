@@ -13,12 +13,15 @@
 # limitations under the License.
 """Api wrapper layer for EnvPool."""
 
+from collections.abc import Callable
 from typing import Any, cast
 
 from .dm_envpool import DMEnvPoolMeta
 from .env_spec import EnvSpecMeta
 from .gymnasium_envpool import GymnasiumEnvPoolMeta
 from .protocol import DMEnvPool, EnvPool, EnvSpec, GymnasiumEnvPool
+
+_Bindings = tuple[type[EnvSpec], type[DMEnvPool], type[GymnasiumEnvPool]]
 
 
 def py_env(
@@ -27,11 +30,7 @@ def py_env(
     *,
     spec_attrs: dict[str, Any] | None = None,
     pool_attrs: dict[str, Any] | None = None,
-) -> tuple[
-    type[EnvSpec],
-    type[DMEnvPool],
-    type[GymnasiumEnvPool],
-]:
+) -> _Bindings:
     """Build the spec and both pool classes with independent namespaces."""
     # remove the _ prefix added when registering cpp class via pybind
     spec_name = envspec.__name__[1:]
@@ -58,3 +57,28 @@ def py_env(
             ),
         ),
     )
+
+
+def action_modes(
+    field: str, modes: dict[str | bool, _Bindings]
+) -> tuple[
+    type, Callable[[EnvSpec], DMEnvPool], Callable[[EnvSpec], GymnasiumEnvPool]
+]:
+    """Select typed bindings by a config field, using the first mode's defaults."""
+
+    class Spec:
+        gen_config = next(iter(modes.values()))[0].gen_config
+
+        def __new__(cls, config: Any) -> Any:
+            mode = getattr(config, field)
+            if mode not in modes:
+                raise ValueError(f"{field} must be one of {tuple(modes)}")
+            return modes[mode][0](config)
+
+    def dm(spec: EnvSpec) -> DMEnvPool:
+        return modes[getattr(spec.config, field)][1](spec)
+
+    def gymnasium(spec: EnvSpec) -> GymnasiumEnvPool:
+        return modes[getattr(spec.config, field)][2](spec)
+
+    return Spec, dm, gymnasium

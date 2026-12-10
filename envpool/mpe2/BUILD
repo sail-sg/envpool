@@ -24,6 +24,7 @@ _COPTS = select({
 cc_library(
     name = "model",
     srcs = [
+        "facmac.cc",
         "model.cc",
         "render.cc",
     ],

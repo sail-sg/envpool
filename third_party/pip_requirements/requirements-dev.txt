@@ -41,6 +41,7 @@ rlcard==1.2.0
 shimmy==2.0.1
 pymunk==7.4.0
 chex==0.1.92
+jaxtyping==0.3.7
 immutabledict==4.3.1
 ml-collections==1.1.0
 networkx==3.6.1

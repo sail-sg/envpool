@@ -19,8 +19,8 @@ jobs:
       group: ${{ github.workflow }}-${{ github.ref }}-macos-${{ matrix.python-version }}
       cancel-in-progress: false
     runs-on: macos-15
-    # Cold builds plus the full installed-wheel render suite can exceed an hour.
-    timeout-minutes: 90
+    # Cold builds plus the installed-wheel render suite can exceed 90 minutes.
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:

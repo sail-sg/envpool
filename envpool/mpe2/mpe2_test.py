@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from contextlib import closing
 from itertools import product
 from pathlib import Path
 from typing import Any
@@ -33,11 +34,7 @@ from envpool.mpe2.oracle import (
     synchronize_reset,
 )
 from envpool.python.seed_test_utils import check_seeded_resets
-from envpool.registration import make_gymnasium, make_spec, registry
-
-
-def _player_order(info: dict[str, Any]) -> np.ndarray:
-    return np.lexsort((info["players"]["id"], info["players"]["env_id"]))
+from envpool.registration import make_dm, make_gymnasium, make_spec, registry
 
 
 class _MPE2Test(absltest.TestCase):
@@ -98,17 +95,16 @@ class _MPE2Test(absltest.TestCase):
         require_success: bool = False,
         **kwargs: Any,
     ) -> np.ndarray:
-        native_kwargs = {**kwargs, "max_episode_steps": steps}
-        oracle_kwargs = {**kwargs, "max_cycles": steps}
-        native = make_gymnasium(
-            task_id, continuous_actions=continuous, seed=seed, **native_kwargs
-        )
-        oracle = make_oracle(
-            name, continuous_actions=continuous, **oracle_kwargs
-        )
-        try:
+        options = {**kwargs, "continuous_actions": continuous}
+        native_kwargs = {**options, "seed": seed, "max_episode_steps": steps}
+        with (
+            closing(make_gymnasium(task_id, **native_kwargs)) as native,
+            closing(make_dm(task_id, **native_kwargs)) as dm,
+            closing(make_oracle(name, max_cycles=steps, **options)) as oracle,
+        ):
             oracle.reset(seed=seed)
             obs, info = native.reset()
+            dm.reset()
             synchronize_reset(oracle, info)
             snapshots = [info["snapshot"][0].copy()]
             self._assert_state(oracle, obs, info)
@@ -144,6 +140,9 @@ class _MPE2Test(absltest.TestCase):
                     )
                     self.assertEqual(bool(terminated[0]), all(term.values()))
                     self.assertEqual(bool(truncated[0]), all(trunc.values()))
+                    np.testing.assert_array_equal(
+                        dm.step(action).discount, [not term[a] for a in agents]
+                    )
                     if kwargs.get("benchmark_data"):
                         for i, a in enumerate(oracle.unwrapped.world.agents):
                             value = oracle.unwrapped.scenario.benchmark_data(
@@ -181,9 +180,6 @@ class _MPE2Test(absltest.TestCase):
                 self.assertTrue(terminated[0])
                 self.assertFalse(truncated[0])
             return np.stack(snapshots)
-        finally:
-            native.close()
-            oracle.close()
 
     def test_alignment(self) -> None:
         for name, task_id, _ in TASKS:
@@ -329,64 +325,36 @@ class _MPE2Test(absltest.TestCase):
             check_seeded_resets(self, task_id)
 
     def test_deterministic_rollouts(self) -> None:
+        """Synchronous matches preserve player order across worker counts."""
         for _, task_id, _ in TASKS:
             for continuous in (False, True):
-                a = make_gymnasium(
-                    task_id,
+                options = dict(
                     num_envs=3,
                     seed=31,
                     continuous_actions=continuous,
                     render_mode="rgb_array",
                 )
-                b = make_gymnasium(
-                    task_id,
-                    num_envs=3,
-                    seed=31,
-                    continuous_actions=continuous,
-                    render_mode="rgb_array",
-                )
-                try:
+                with (
+                    closing(
+                        make_gymnasium(task_id, num_threads=1, **options)
+                    ) as a,
+                    closing(
+                        make_gymnasium(task_id, num_threads=3, **options)
+                    ) as b,
+                ):
                     rng = np.random.default_rng(51)
                     for _ in range(2):
-                        x, info = a.reset()
-                        y, other_info = b.reset()
-                        np.testing.assert_array_equal(
-                            x[_player_order(info)], y[_player_order(other_info)]
-                        )
+                        obs, info = a.reset()
+                        np.testing.assert_equal((obs, info), b.reset())
                         for step in range(30):
                             actions = actions_for(a, info, rng)
-                            other_actions = np.empty_like(actions)
-                            other_actions[_player_order(other_info)] = actions[
-                                _player_order(info)
-                            ]
-                            left = a.step(player_actions(info, actions))
-                            right = b.step(
-                                player_actions(other_info, other_actions)
-                            )
-                            info, other_info = left[4], right[4]
-                            for index, (x, y) in enumerate(
-                                zip(left[:4], right[:4], strict=True)
-                            ):
-                                left_order = (
-                                    _player_order(info)
-                                    if index < 2
-                                    else np.argsort(info["env_id"])
-                                )
-                                right_order = (
-                                    _player_order(other_info)
-                                    if index < 2
-                                    else np.argsort(other_info["env_id"])
-                                )
-                                np.testing.assert_array_equal(
-                                    x[left_order], y[right_order]
-                                )
+                            result = a.step(actions)
+                            np.testing.assert_equal(result, b.step(actions))
+                            info = result[4]
                             if step in (0, 29):
                                 np.testing.assert_array_equal(
                                     a.render([2, 0]), b.render([2, 0])
                                 )
-                finally:
-                    a.close()
-                    b.close()
 
     def test_invalid_configuration(self) -> None:
         for kwargs in (
@@ -398,6 +366,17 @@ class _MPE2Test(absltest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 make_spec("MPE2/SimpleSpread-v3", **kwargs)
+
+    def test_invalid_actions(self) -> None:
+        with closing(make_gymnasium("MPE2/SimpleSpeakerListener-v4")) as pool:
+            _, info = pool.reset()
+            size = info["players"]["action_size"]
+            # A missing row or a listener-only action in the speaker row must
+            # fail before dispatch, leaving the match available to step.
+            for moves in ([0], [size[0], 0]):
+                with self.assertRaises(ValueError):
+                    pool.step(np.asarray(moves))
+            pool.step(np.array([0, size[1] - 1]))
 
     def test_independent_reset_components(self) -> None:
         """Check native semantic state, without the oracle reset synchronization."""

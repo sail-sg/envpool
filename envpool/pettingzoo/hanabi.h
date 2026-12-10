@@ -49,7 +49,8 @@ class Hanabi : public TurnBased {
     if (n < 2 || n > colors || colors > 5 || ranks < 2 || ranks > 5 ||
         hand < 2 || hand > 5 || n * hand > 2 * colors * ranks ||
         c["max_information_tokens"_] < 0 || c["max_life_tokens"_] < 1 ||
-        (kind != "minimal" && kind != "card_knowledge" && kind != "seer")) {
+        (kind != "minimal" && kind != "card_knowledge" && kind != "v0_belief" &&
+         kind != "seer")) {
       throw std::invalid_argument("Invalid Hanabi configuration");
     }
     return n;
@@ -77,6 +78,7 @@ class Hanabi : public TurnBased {
   template <class C>
   Hanabi(const C& c, int seed)
       : TurnBased(c["players"_], {980, 500 + 192 * c["players"_]}, Actions(c)),
+        kBelief(c["observation_type"_] == "v0_belief"),
         rules_(MakeRules(c, seed)),
         encoder_(&rules_),
         state_(&rules_, 0) {}
@@ -112,10 +114,12 @@ class Hanabi : public TurnBased {
   }
 
   void Deal();
+  void WeightKnowledge();
+  const bool kBelief;
   Rules rules_;
   hanabi_learning_env::CanonicalObservationEncoder encoder_;
   hanabi_learning_env::HanabiState state_;
-  std::vector<int> observation_;
+  std::vector<Obs> observation_;
 };
 
 }  // namespace pettingzoo

@@ -154,7 +154,8 @@ Chess, Go, Connect Four and Tic Tac Toe share board logic with
 PettingZoo game. Chess and Go return boolean planes. Go uses simple ko
 and ends after two passes. For Hanabi, ``players`` sets the number of
 hands and ``observation_type`` selects ``minimal``, ``card_knowledge``
-or ``seer``.
+or ``seer``. The additional ``v0_belief`` mode uses :doc:`jaxmarl`'s
+card probabilities.
 
 .. csv-table::
    :header: "Task ID", "Players", "Observation", "Actions"

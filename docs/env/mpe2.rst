@@ -80,6 +80,9 @@ Options
   The default is taken from the selected upstream scenario.
 * ``num_good``, ``num_adversaries``, and ``num_obstacles`` configure Tag and
   World Comm. World Comm also supports ``num_food`` and ``num_forests``.
+  Their initial landmark coordinates range from ``-landmark_range`` to
+  ``landmark_range``. The default is 0.9. See :doc:`jaxmarl` for alternative
+  settings and the FACMAC and ``Crypto`` variants.
 * ``num_collectors``, ``num_deposits``, and ``num_treasures`` configure Collect
   Treasure. There may be one to six deposit types.
 * ``num_agent_neighbors`` and ``num_landmark_neighbors`` configure partial
@@ -106,7 +109,8 @@ Player API
 Observations and rewards have a leading player dimension. Termination and
 truncation have a leading environment dimension because every player in an
 MPE2 world finishes together. A time limit takes precedence over success on
-the final step, matching the upstream API.
+the final step, matching the upstream API. With ``make_dm``, every player
+gets a discount of 1 at the time limit and 0 on early success.
 
 ``info["players"]`` contains ``env_id``, ``id``, ``obs_size``, ``action_size``,
 and ``action_mask``. The action size is the number of legal choices

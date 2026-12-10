@@ -29,14 +29,14 @@ _NUM_ENVS = 2
 _SEEDS = (11, 11, 43)
 
 
-def registered_task_ids(module: str) -> list[str]:
-    """Return a family's registered tasks, deduplicating identical aliases."""
+def registered_task_ids(module: str = "", *, prefix: str = "") -> list[str]:
+    """Find distinct tasks by binding module or public ID prefix."""
     tasks = []
     seen = set()
     for task_id, (owner, spec, config) in sorted(registry.specs.items()):
-        if owner != module:
+        if (module and owner != module) or not task_id.startswith(prefix):
             continue
-        key = (spec, json.dumps(config, sort_keys=True, default=str))
+        key = (owner, spec, json.dumps(config, sort_keys=True, default=str))
         if key not in seen:
             seen.add(key)
             tasks.append(task_id)
