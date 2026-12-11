@@ -88,14 +88,7 @@ class InvertedDoublePendulumEnvBase : public Env<EnvSpecT>, public MujocoEnv {
 
   InvertedDoublePendulumEnvBase(const Spec& spec, int env_id)
       : Env<EnvSpecT>(spec, env_id),
-        MujocoEnv(
-            std::string(spec.config["base_path"_]) + "/mujoco/assets_gym/" +
-                std::string(spec.config["xml_file"_]),
-            spec.config["frame_skip"_], spec.config["post_constraint"_],
-            spec.config["max_episode_steps"_], spec.config["frame_stack"_],
-            RenderWidthOrDefault<kFromPixels>(spec.config),
-            RenderHeightOrDefault<kFromPixels>(spec.config),
-            RenderCameraIdOrDefault<kFromPixels>(spec.config)),
+        MujocoEnv(spec.config),
         reward_if_not_terminated_(spec.config["reward_if_not_terminated"_]),
         constraint_obs_dim_(spec.config["constraint_obs_dim"_]),
         healthy_reward_(spec.config["healthy_reward"_]),

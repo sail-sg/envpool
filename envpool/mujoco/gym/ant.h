@@ -110,7 +110,6 @@ class AntEnvBase : public LocomotionEnv<EnvSpecT>, public MujocoEnv {
   int id_torso_;
   bool no_pos_, use_contact_force_;
   int contact_offset_;
-  bool gymnasium_v5_render_camera_;
   mjtNum contact_cost_weight_;
   mjtNum healthy_z_min_, healthy_z_max_;
   mjtNum contact_force_min_, contact_force_max_;
@@ -123,19 +122,11 @@ class AntEnvBase : public LocomotionEnv<EnvSpecT>, public MujocoEnv {
 
   AntEnvBase(const Spec& spec, int env_id)
       : LocomotionEnv<EnvSpecT>(spec, env_id),
-        MujocoEnv(
-            std::string(spec.config["base_path"_]) + "/mujoco/assets_gym/" +
-                std::string(spec.config["xml_file"_]),
-            spec.config["frame_skip"_], spec.config["post_constraint"_],
-            spec.config["max_episode_steps"_], spec.config["frame_stack"_],
-            RenderWidthOrDefault<kFromPixels>(spec.config),
-            RenderHeightOrDefault<kFromPixels>(spec.config),
-            RenderCameraIdOrDefault<kFromPixels>(spec.config)),
+        MujocoEnv(spec.config),
         id_torso_(mj_name2id(model_, mjOBJ_XBODY, "torso")),
         no_pos_(spec.config["exclude_current_positions_from_observation"_]),
         use_contact_force_(spec.config["use_contact_force"_]),
         contact_offset_(6 * spec.config["exclude_worldbody_contact_forces"_]),
-        gymnasium_v5_render_camera_(spec.config["gymnasium_v5_render_camera"_]),
         // MO-Ant v5 charges for contacts even when hidden from observations.
         contact_cost_weight_(use_contact_force_ ||
                                      (spec.config["multi_objective"_] &&
@@ -163,13 +154,8 @@ class AntEnvBase : public LocomotionEnv<EnvSpecT>, public MujocoEnv {
 #endif
   }
 
-  bool RenderCamera(mjvCamera* camera) override {
-    if (!gymnasium_v5_render_camera_) {
-      return false;
-    }
+  void ConfigureCamera(mjvCamera* camera) const override {
     camera->distance = 4.0;
-    ApplyGymnasiumDefaultCameraId(camera);
-    return true;
   }
 
   void Reset() override {

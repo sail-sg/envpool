@@ -116,28 +116,17 @@ def _assert_frames_close(
         )
 
 
-def _render_official_reset_frame(
-    task_id: str,
-    qpos: np.ndarray,
-    qvel: np.ndarray,
-    *,
-    width: int,
-    height: int,
-) -> tuple[np.ndarray, str]:
-    oracle = gym.make(
-        task_id,
-        render_mode="rgb_array",
-        width=width,
-        height=height,
-    )
+def _check_view(actual: np.ndarray, oracle: gym.Env[Any, Any]) -> None:
+    expected = _render_official_array(oracle)
     try:
-        oracle.reset(seed=0)
-        set_initial_state(oracle.unwrapped, qpos, qvel)
-        frame = _render_official_array(oracle)
-        frame_again = _render_official_array(oracle)
-        return frame, _official_viewer_debug(oracle, frame, frame_again)
-    finally:
-        close_oracle(oracle.unwrapped)
+        _assert_frames_close(
+            actual, expected, max_mean_abs_diff=8.0, max_mismatch_ratio=0.12
+        )
+    except AssertionError as exc:
+        debug = _official_viewer_debug(
+            oracle, expected, _render_official_array(oracle)
+        )
+        raise AssertionError(f"{exc}\n{debug}") from exc
 
 
 class MujocoRenderTest(absltest.TestCase):
@@ -191,44 +180,44 @@ class MujocoRenderTest(absltest.TestCase):
                 finally:
                     env.close()
 
-    def test_render_matches_official_reset_frame_for_all_available_tasks(
-        self,
-    ) -> None:
-        """Rendered reset frames should match Gymnasium after state sync."""
+    def test_gymnasium_camera(self) -> None:
+        """Compare default and explicitly selected views after state sync."""
         for task_id in _OFFICIAL_RENDER_TASK_IDS:
             with self.subTest(task_id=task_id):
                 env = make_gym(
                     task_id,
-                    num_envs=1,
                     seed=0,
                     render_mode="rgb_array",
                     render_width=96,
                     render_height=72,
                 )
+                oracle = gym.make(
+                    task_id, render_mode="rgb_array", width=96, height=72
+                )
                 try:
                     _, info = env.reset()
-                    qpos = info["qpos0"][0]
-                    qvel = info["qvel0"][0]
-                    frame = render_array(env)[0]
-                    expected, official_debug = _render_official_reset_frame(
-                        task_id,
-                        qpos,
-                        qvel,
-                        width=96,
-                        height=72,
+                    oracle.reset(seed=0)
+                    set_initial_state(
+                        oracle.unwrapped, info["qpos0"][0], info["qvel0"][0]
                     )
-                    try:
-                        _assert_frames_close(
-                            frame,
-                            expected,
-                            max_mean_abs_diff=8.0,
-                            max_mismatch_ratio=0.12,
-                        )
-                    except AssertionError as exc:
-                        raise AssertionError(
-                            f"{exc}; {official_debug}"
-                        ) from exc
+                    _check_view(render_array(env)[0], oracle)
+                    if task_id == "HalfCheetah-v5":
+                        # Move away from the initial camera center, then
+                        # switch to the XML camera and back.
+                        for t in range(15):
+                            action = np.sin(t + np.arange(6)).astype(np.float32)
+                            env.step(action[None])
+                            oracle.step(action)
+                        renderer = cast(Any, oracle.unwrapped).mujoco_renderer
+                        renderer.camera_id = 0
+                        tracked = cast(np.ndarray, env.render(camera_id=0))[0]
+                        _check_view(tracked, oracle)
+                        renderer.camera_id = -1
+                        free = render_array(env)[0]
+                        _check_view(free, oracle)
+                        self.assertFalse(np.array_equal(tracked, free))
                 finally:
+                    close_oracle(oracle.unwrapped)
                     env.close()
 
     def test_human_render_uses_python_viewer(self) -> None:

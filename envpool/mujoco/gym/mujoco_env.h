@@ -26,6 +26,7 @@
 #include <fstream>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -159,6 +160,8 @@ class MujocoEnv : public RenderableEnv {
   std::unique_ptr<envpool::mujoco::OffscreenRenderer> renderer_;
   envpool::mujoco::FrameStackBuffer frame_stack_buffer_;
   envpool::mujoco::PixelFrameStackBuffer pixel_frame_stack_buffer_;
+  const bool use_gym_camera_;
+  std::optional<mjvCamera> gym_camera_;
   int render_width_, render_height_, render_camera_id_;
   std::vector<uint8_t> cached_render_;
   bool has_cached_render_{false};
@@ -167,9 +170,23 @@ class MujocoEnv : public RenderableEnv {
   int cached_render_camera_id_{0};
 
  public:
+  template <typename Config,
+            bool kFromPixels = any_match<decltype("render_width"_),
+                                         typename Config::Keys>::value>
+  explicit MujocoEnv(const Config& config)
+      : MujocoEnv(
+            config["base_path"_] + "/mujoco/assets_gym/" + config["xml_file"_],
+            config["frame_skip"_], config["post_constraint"_],
+            config["max_episode_steps"_], config["frame_stack"_],
+            config["gymnasium_v5_render_camera"_],
+            RenderWidthOrDefault<kFromPixels>(config),
+            RenderHeightOrDefault<kFromPixels>(config),
+            RenderCameraIdOrDefault<kFromPixels>(config)) {}
+
   MujocoEnv(const std::string& xml, int frame_skip, bool post_constraint,
-            int max_episode_steps, int frame_stack, int render_width = 84,
-            int render_height = 84, int render_camera_id = -1)
+            int max_episode_steps, int frame_stack, bool use_gym_camera = false,
+            int render_width = 84, int render_height = 84,
+            int render_camera_id = -1)
       : xml_path_(ResolveXMLPath(xml)),
         model_(mj_loadXML(xml_path_.c_str(), nullptr, error_.data(), 1000)),
         frame_skip_(frame_skip),
@@ -179,6 +196,7 @@ class MujocoEnv : public RenderableEnv {
         elapsed_step_(max_episode_steps + 1),
         frame_stack_buffer_(frame_stack),
         pixel_frame_stack_buffer_(frame_stack),
+        use_gym_camera_(use_gym_camera),
         render_width_(render_width),
         render_height_(render_height),
         render_camera_id_(render_camera_id) {
@@ -251,13 +269,16 @@ class MujocoEnv : public RenderableEnv {
       int width, int height, int camera_id, unsigned char* rgb,
       const mjvOption* options = nullptr,
       const envpool::mujoco::OffscreenRenderer::DecorateScene& decorate = {}) {
-    mjvCamera camera;
     const mjvCamera* camera_override = nullptr;
-    if (camera_id == -1) {
-      envpool::mujoco::InitializeGymCamera(model_, data_, &camera);
-      if (RenderCamera(&camera)) {
-        camera_override = &camera;
+    if (camera_id == -1 && use_gym_camera_) {
+      // Gymnasium 1.4 initializes the free camera at the first render and
+      // keeps that view as the model moves.
+      if (!gym_camera_) {
+        envpool::mujoco::InitializeGymCamera(model_, data_,
+                                             &gym_camera_.emplace());
+        ConfigureCamera(&*gym_camera_);
       }
+      camera_override = &*gym_camera_;
     }
     if (renderer_ == nullptr) {
       // The owned WGL context moves between workers while its window stays
@@ -306,20 +327,15 @@ class MujocoEnv : public RenderableEnv {
   }
 
  protected:
-  virtual bool RenderCamera(mjvCamera* camera) {
-    (void)camera;
-    return false;
-  }
+  virtual void ConfigureCamera(mjvCamera*) const {}
 
-  void ApplyGymnasiumDefaultCameraId(mjvCamera* camera) const {
-    int track_camera_id = mj_name2id(model_, mjOBJ_CAMERA, "track");
-    if (track_camera_id >= 0) {
-      camera->type = mjCAMERA_FIXED;
-      camera->fixedcamid = track_camera_id;
-      return;
-    }
-    camera->type = mjCAMERA_FREE;
-    camera->fixedcamid = -1;
+  static void SetBodyCamera(mjvCamera* camera, int body, double distance,
+                            double height) {
+    camera->trackbodyid = body;
+    camera->distance = distance;
+    camera->lookat[0] = camera->lookat[1] = 0;
+    camera->lookat[2] = height;
+    camera->elevation = -20;
   }
 
   mjtNum* PrepareObservation(Array* target) {

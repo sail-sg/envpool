@@ -72,7 +72,6 @@ class InvertedPendulumEnvBase : public Env<EnvSpecT>, public MujocoEnv {
   using Base::spec_;
 
   bool reward_if_not_terminated_;
-  bool gymnasium_v5_render_camera_;
   mjtNum healthy_reward_, healthy_z_min_, healthy_z_max_;
   std::uniform_real_distribution<> dist_;
 
@@ -82,16 +81,8 @@ class InvertedPendulumEnvBase : public Env<EnvSpecT>, public MujocoEnv {
 
   InvertedPendulumEnvBase(const Spec& spec, int env_id)
       : Env<EnvSpecT>(spec, env_id),
-        MujocoEnv(
-            std::string(spec.config["base_path"_]) + "/mujoco/assets_gym/" +
-                std::string(spec.config["xml_file"_]),
-            spec.config["frame_skip"_], spec.config["post_constraint"_],
-            spec.config["max_episode_steps"_], spec.config["frame_stack"_],
-            RenderWidthOrDefault<kFromPixels>(spec.config),
-            RenderHeightOrDefault<kFromPixels>(spec.config),
-            RenderCameraIdOrDefault<kFromPixels>(spec.config)),
+        MujocoEnv(spec.config),
         reward_if_not_terminated_(spec.config["reward_if_not_terminated"_]),
-        gymnasium_v5_render_camera_(spec.config["gymnasium_v5_render_camera"_]),
         healthy_reward_(spec.config["healthy_reward"_]),
         healthy_z_min_(spec.config["healthy_z_min"_]),
         healthy_z_max_(spec.config["healthy_z_max"_]),
@@ -111,14 +102,9 @@ class InvertedPendulumEnvBase : public Env<EnvSpecT>, public MujocoEnv {
 #endif
   }
 
-  bool RenderCamera(mjvCamera* camera) override {
-    if (!gymnasium_v5_render_camera_) {
-      return false;
-    }
+  void ConfigureCamera(mjvCamera* camera) const override {
     camera->trackbodyid = 0;
     camera->distance = 2.04;
-    ApplyGymnasiumDefaultCameraId(camera);
-    return true;
   }
 
   bool IsDone() override { return done_; }
