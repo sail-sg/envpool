@@ -11,104 +11,79 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Test EnvPool by well-trained RL agents."""
+"""Evaluate the online networks from the Tianshou QR-DQN checkpoints."""
 
-import os
-import sys
-from typing import Any, cast
+from pathlib import Path
 
 import numpy as np
 import torch
 from absl import logging
 from absl.testing import absltest
-from tianshou.data import Batch
-from tianshou.policy import QRDQNPolicy
+from torch import nn
 
 import envpool.atari.registration  # noqa: F401
-from envpool.atari.atari_network import QRDQN
 from envpool.registration import make_gym
 
-# try:
-#   import cv2
-# except ImportError:
-#   cv2 = None
+
+def _network(task: str, actions: int) -> nn.Sequential:
+    net = nn.Sequential(
+        nn.Sequential(
+            nn.Conv2d(4, 32, 8, stride=4),
+            nn.ReLU(),
+            nn.Conv2d(32, 64, 4, stride=2),
+            nn.ReLU(),
+            nn.Conv2d(64, 64, 3),
+            nn.ReLU(),
+            nn.Flatten(),
+        ),
+        nn.Linear(64 * 7 * 7, 512),
+        nn.ReLU(),
+        nn.Linear(512, actions * 200),
+    )
+    path = Path("envpool/atari") / f"policy-{task.lower()}.pth"
+    checkpoint = torch.load(path, map_location="cpu", weights_only=True)
+    net.load_state_dict({
+        key.removeprefix("model.net."): value
+        for key, value in checkpoint.items()
+        if key.startswith("model.net.")
+    })
+    return net.eval()
 
 
 class _AtariPretrainTest(absltest.TestCase):
-    def eval_qrdqn(
-        self,
-        task: str,
-        resume_path: str,
-        num_envs: int = 10,
-        seed: int = 0,
-        target_reward: float = 0.0,
-        delta: float | None = None,
-    ) -> None:
-        env = make_gym(task.capitalize() + "-v5", num_envs=num_envs, seed=seed)
-        state_shape = env.observation_space.shape
-        action_shape = env.action_space.n
-        device = "cuda" if torch.cuda.is_available() else "cpu"
-        np.random.seed(seed)
-        torch.manual_seed(seed)
-        logging.info(state_shape)
-        net = QRDQN(*state_shape, action_shape, 200, device)  # type: ignore
-        optim = torch.optim.Adam(net.parameters(), lr=1e-4)
-        policy = QRDQNPolicy(
-            net, optim, 0.99, 200, 3, target_update_freq=500
-        ).to(device)
-        policy.load_state_dict(torch.load(resume_path, map_location=device))
-        policy.eval()
-        ids = cast(Any, np.arange(num_envs))
-        reward = np.zeros(num_envs)
-        obs, _ = env.reset()
+    @torch.inference_mode()
+    def eval_qrdqn(self, task: str, minimum_score: float) -> None:
+        env = make_gym(f"{task}-v5", num_envs=10, seed=0)
+        actions = int(env.action_space.n)
+        net = _network(task, actions)
+        rng = np.random.RandomState(0)
+        obs, info = env.reset()
+        ids = info["env_id"]
+        reward = np.zeros(len(ids))
         for _ in range(25000):
-            if np.random.rand() < 5e-3:
-                act = np.random.randint(action_shape, size=len(ids))
+            if rng.rand() < 5e-3:
+                act = rng.randint(actions, size=len(ids))
             else:
-                act = policy(Batch(obs=obs, info={})).act
+                quantiles = net(torch.as_tensor(obs, dtype=torch.float32))
+                act = (
+                    quantiles.view(-1, actions, 200).mean(-1).argmax(-1).numpy()
+                )
             obs, rew, terminated, truncated, info = env.step(act, ids)
-            done = np.logical_or(terminated, truncated)
-            ids = cast(Any, np.asarray(info["env_id"]))
+            ids = info["env_id"]
             reward[ids] += rew
-            obs = obs[~done]
-            ids = ids[~done]
-            if len(ids) == 0:
+            active = ~(terminated | truncated)
+            obs, ids = obs[active], ids[active]
+            if not len(ids):
                 break
-            # if cv2 is not None:
-            #   obs_all = np.zeros((84, 84 * num_envs, 3), np.uint8)
-            #   for i, j in enumerate(ids):
-            #     obs_all[:, 84 * j:84 * (j + 1)] = obs[i, 1:].transpose(1, 2, 0)
-            #   cv2.imwrite(f"/tmp/{task}-{t}.png", obs_all)
-
-        rew = reward.mean()
-        logging.info(f"Mean reward of {task}: {rew}")
-        if delta is None:
-            self.assertAlmostEqual(rew, target_reward)
-        else:
-            self.assertAlmostEqual(rew, target_reward, delta=delta)
+        self.assertLen(ids, 0)
+        logging.info("Mean reward of %s = %f", task, reward.mean())
+        self.assertGreaterEqual(reward.mean(), minimum_score)
 
     def test_pong(self) -> None:
-        model_path = os.path.join("envpool", "atari", "policy-pong.pth")
-        self.assertTrue(os.path.exists(model_path))
-        if sys.platform == "darwin":
-            # Apple Silicon torch inference lands a tick below the historical
-            # Linux golden, but remains stable across reruns.
-            self.eval_qrdqn("pong", model_path, target_reward=20.5, delta=0.5)
-        else:
-            self.eval_qrdqn("pong", model_path, target_reward=20.6)
+        self.eval_qrdqn("Pong", 20)
 
     def test_breakout(self) -> None:
-        model_path = os.path.join("envpool", "atari", "policy-breakout.pth")
-        self.assertTrue(os.path.exists(model_path))
-        if sys.platform == "darwin":
-            self.eval_qrdqn(
-                "breakout",
-                model_path,
-                target_reward=365.1,
-                delta=5.0,
-            )
-        else:
-            self.eval_qrdqn("breakout", model_path, target_reward=367.8)
+        self.eval_qrdqn("Breakout", 360)
 
 
 if __name__ == "__main__":

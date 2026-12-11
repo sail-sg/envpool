@@ -1,6 +1,6 @@
 module(name = "envpool")
 
-bazel_dep(name = "bazel_features", version = "1.51.0")
+bazel_dep(name = "bazel_features", version = "1.57.0")
 bazel_dep(name = "bazel_skylib", version = "1.9.2")
 bazel_dep(name = "bzip2", version = "1.0.8.bcr.4")
 bazel_dep(name = "eigen", version = "5.0.1.bcr.2")
@@ -9,9 +9,9 @@ bazel_dep(name = "platforms", version = "1.1.0")
 bazel_dep(name = "protobuf", version = "36.0.bcr.1", repo_name = "com_google_protobuf")
 bazel_dep(name = "rules_boost", repo_name = "com_github_nelhage_rules_boost")
 bazel_dep(name = "rules_cc", version = "0.2.22")
-bazel_dep(name = "rules_foreign_cc", version = "0.15.1")
+bazel_dep(name = "rules_foreign_cc", version = "0.17.0")
 bazel_dep(name = "rules_java", version = "9.9.0")
-bazel_dep(name = "rules_python", version = "2.3.2")
+bazel_dep(name = "rules_python", version = "2.5.2")
 bazel_dep(name = "rules_shell", version = "0.8.0")
 bazel_dep(name = "xz", version = "5.4.5.bcr.8")
 bazel_dep(name = "zlib", version = "1.3.2")
@@ -34,17 +34,11 @@ archive_override(
     ],
 )
 
-single_version_override(
-    module_name = "rules_foreign_cc",
-    patches = ["//third_party/rules_foreign_cc:bazel9_windows_cc_import.patch"],
-)
-
 register_toolchains("//third_party/rules_foreign_cc:linux_arm64_preinstalled_ninja")
 
 single_version_override(
     module_name = "rules_python",
     patches = [
-        "//third_party/rules_python:pip_repository_host_platform.patch",
         "//third_party/rules_python:windows_short_wheel_names.patch",
         "//third_party/rules_python:zipapp_explicit_init.patch",
     ],
@@ -64,7 +58,11 @@ python.toolchain(
     configure_coverage_tool = True,
     python_version = "3.14",
 )
-use_repo(python, "python_3_12", "python_3_13", "python_3_14", "python_versions")
+python.toolchain(
+    configure_coverage_tool = True,
+    python_version = "3.15",
+)
+use_repo(python, "python_3_12", "python_3_13", "python_3_14", "python_3_15", "python_versions")
 
 # Short internal hub names keep Windows DLL runfile paths below MAX_PATH.
 pip = use_extension("@rules_python//python/extensions:pip.bzl", "pip")
@@ -101,6 +99,11 @@ pip.parse(
 pip.parse(
     hub_name = "p",
     python_version = "3.14",
+    requirements_lock = "//third_party/pip_requirements:requirements.txt",
+)
+pip.parse(
+    hub_name = "p",
+    python_version = "3.15",
     requirements_lock = "//third_party/pip_requirements:requirements.txt",
 )
 pip.parse(

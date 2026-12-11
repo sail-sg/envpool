@@ -2,7 +2,7 @@ MJLab
 =====
 
 EnvPool implements the twelve built-in training tasks from
-`MJLab 1.6.0 <https://github.com/mujocolab/mjlab/tree/b517e0c489139e7fcee95702cfb2b01931264985>`_
+`MJLab 1.6.1 <https://github.com/mujocolab/mjlab/tree/11ffee9816e1d0644e538854bfb8dd8acb82ebba>`_
 in C++. Each upstream ID has a versioned EnvPool ID and an alias without the suffix:
 ``Mjlab-Cartpole-Balance-v0`` and ``Mjlab-Cartpole-Balance``, for example.
 
@@ -255,7 +255,7 @@ locally. Neither the archive nor the SDK is included in a released wheel.
 Validation
 ----------
 
-The CPU oracle uses pinned MJLab 1.6.0, Torch 2.9.0, MuJoCo-Warp 3.11.0, and
+The CPU oracle uses pinned MJLab 1.6.1, Torch 2.9.0, MuJoCo-Warp 3.11.0, and
 Warp 1.14.0. Native model and task state initialize the oracle after reset.
 Each transition then starts from the native position, velocity and solver
 warm-start state; the oracle computes the next transition from the same

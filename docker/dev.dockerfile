@@ -5,7 +5,6 @@ FROM nvidia/cuda:13.1.1-cudnn-devel-ubuntu24.04
 ARG DEBIAN_FRONTEND=noninteractive
 ARG HOME=/root
 ENV PATH=$HOME/go/bin:$PATH
-ENV USE_BAZEL_VERSION=9.2.0
 
 RUN apt-get update \
     && apt-get install -y python3-pip python3-dev python-is-python3 golang-go git wget curl zsh tmux vim \
@@ -21,7 +20,8 @@ RUN echo "export PATH=$PATH:$HOME/go/bin" >> .zshrc
 
 RUN go install github.com/bazelbuild/bazelisk@latest && ln -sf $HOME/go/bin/bazelisk $HOME/go/bin/bazel
 RUN go install github.com/bazelbuild/buildtools/buildifier@latest
-RUN $HOME/go/bin/bazel version
+COPY .bazelversion .
+RUN USE_BAZEL_VERSION=$(cat .bazelversion) bazel version
 
 RUN useradd -ms /bin/zsh github-action
 

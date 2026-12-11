@@ -3,7 +3,7 @@ MetaWorld
 
 EnvPool provides native C++ implementations for the MetaWorld v3 Sawyer
 manipulation benchmark. The implementation is pinned to
-``Farama-Foundation/Metaworld`` tag ``v3.1.1`` and exposes one EnvPool task ID
+``Farama-Foundation/Metaworld`` tag ``v3.1.2`` and exposes one EnvPool task ID
 for each official ``ALL_V3_ENVIRONMENTS`` entry.
 
 The public task IDs use the ``MetaWorld/`` namespace and CamelCase v3 task
@@ -95,7 +95,7 @@ Registered Task IDs
 Validation
 ----------
 
-The native implementation is checked against the official MetaWorld v3.1.1
+The native implementation is checked against the official MetaWorld v3.1.2
 Python oracle. The alignment test reset-syncs MuJoCo state once, then drives
 both implementations with the same 128-step external action sequence and
 compares observations, rewards, termination flags, truncation flags, and exposed

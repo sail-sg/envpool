@@ -602,11 +602,11 @@ perl -Iperllib -I. macros/macros.pl version.mac 'macros/*.mac' 'output/*.mac'
     maybe(
         http_archive,
         name = "metaworld_assets",
-        sha256 = "fbcfbb07eacec784f32c0efa5dcaa0ee361a39ada8780298aedde3ad7ef40417",
-        strip_prefix = "Metaworld-3.1.1",
+        sha256 = "c1d286cc62daf3154fa42f6bc498b299aa09c9dc277f4747aaf072f1feaa3801",
+        strip_prefix = "Metaworld-3.1.2",
         urls = [
-            "https://github.com/Farama-Foundation/Metaworld/archive/refs/tags/v3.1.1.tar.gz",
-            "https://codeload.github.com/Farama-Foundation/Metaworld/tar.gz/refs/tags/v3.1.1",
+            "https://github.com/Farama-Foundation/Metaworld/archive/refs/tags/v3.1.2.tar.gz",
+            "https://codeload.github.com/Farama-Foundation/Metaworld/tar.gz/refs/tags/v3.1.2",
         ],
         build_file = "//third_party/metaworld_assets:metaworld_assets.BUILD",
     )
