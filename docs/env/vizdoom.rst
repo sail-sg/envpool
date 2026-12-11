@@ -1,8 +1,12 @@
 ViZDoom
 =======
 
-We use ``vizdoom==1.3.0`` as the codebase. See
-https://github.com/Farama-Foundation/ViZDoom/tree/1.3.0
+EnvPool builds the engine and scenario configurations from
+`ViZDoom 1.3.3 <https://github.com/Farama-Foundation/ViZDoom/tree/1.3.3>`_.
+The wheel includes the matching ``.cfg`` files. Maps and Freedoom still come
+from ``envpool-assets``. Several scenarios now disable screen flashes.
+When ViZDoom ends an episode without producing another screen buffer, EnvPool
+keeps the last frame and uses the final game variables for rewards and info.
 
 
 Render Compare
@@ -66,10 +70,10 @@ Options
 * ``iwad_path (str)``: the rendering resource package path, default to
   ``vizdoom/bin/freedoom2``;
 * ``map_id (str)``: the vizdoom map id, see `setDoomMap
-  <https://github.com/Farama-Foundation/ViZDoom/blob/1.3.0/doc/DoomGame.md#setDoomMap>`_,
+  <https://github.com/Farama-Foundation/ViZDoom/blob/1.3.3/docs/api/cpp/doom_game.md#setdoommap>`_,
   available options are ``"map01", "map02", ...``, default to ``"map01"``;
 * ``game_args (str)``: the args string for vizdoom game, see `addGameArgs
-  <https://github.com/Farama-Foundation/ViZDoom/blob/1.3.0/doc/DoomGame.md#addGameArgs>`_,
+  <https://github.com/Farama-Foundation/ViZDoom/blob/1.3.3/docs/api/cpp/doom_game.md#addgameargs>`_,
   default to ``""``;
 * ``reward_config (Dict[str, Tuple[float, float]])``: how to calculate the
   reward (see below), default to ``{"FRAGCOUNT": [1, -1.5], "KILLCOUNT": [1, 0],

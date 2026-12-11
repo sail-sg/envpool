@@ -276,65 +276,38 @@ class _VizdoomEnvPoolBasicTest(parameterized.TestCase):
         assert action_spec.num_values == 6
         assert np.issubdtype(action_spec.dtype, np.integer)
 
-    def test_explicit_reset_with_episodic_life_gymnasium(self) -> None:
+    def test_death_and_explicit_reset_with_episodic_life(self) -> None:
         with self._managed_env(
             make_gym(
-                "D1Basic-v1",
-                num_envs=1,
-                seed=42,
+                "TakeCover-v1",
                 episodic_life=True,
-                use_combined_action=True,
+                reward_config={"DEATHCOUNT": (-1.0, 0.0)},
+                selected_weapon_reward_config={},
             )
         ) as env:
-            env.reset()
-            tracked_keys = [
-                "AMMO2",
-                "HEALTH",
-                "HITCOUNT",
-                "KILLCOUNT",
-                "SELECTED_WEAPON_AMMO",
-            ]
-
-            def scalar(info: dict, key: str) -> float:
-                return float(np.asarray(info[key]).reshape(-1)[0])
-
-            action_id = None
-            changed_key = None
-            baseline_value = None
-            changed_value = None
-
-            for candidate in range(env.action_space.n):
-                _, baseline_info = env.reset()
-                for _ in range(64):
-                    _, _, terminated, truncated, info = env.step(
-                        np.array([candidate], dtype=int)
-                    )
-                    for key in tracked_keys:
-                        current = scalar(info, key)
-                        baseline = scalar(baseline_info, key)
-                        if current != baseline:
-                            action_id = candidate
-                            changed_key = key
-                            baseline_value = baseline
-                            changed_value = current
-                            break
-                    if changed_key is not None or terminated[0] or truncated[0]:
-                        break
-                if changed_key is not None:
+            idle = np.zeros((1, 2))
+            _, start = env.reset()
+            for _ in range(525):
+                _, _, terminated, truncated, info = env.step(idle)
+                self.assertFalse(terminated[0] or truncated[0])
+                if info["HEALTH"][0] < start["HEALTH"][0]:
                     break
+            else:
+                self.fail("No damage while standing still")
+            _, reset = env.reset()
+            self.assertEqual(reset["HEALTH"][0], start["HEALTH"][0])
 
-            assert changed_key is not None
-            assert baseline_value is not None
-            assert changed_value is not None
-            _, reset_info = env.reset()
-            self.assertEqual(
-                scalar(reset_info, changed_key),
-                baseline_value,
-                msg=(
-                    f"action={action_id}, key={changed_key}, "
-                    f"changed={changed_value}, baseline={baseline_value}"
-                ),
-            )
+            for _ in range(525):
+                _, reward, terminated, truncated, info = env.step(idle)
+                self.assertFalse(truncated[0])
+                if terminated[0]:
+                    self.assertEqual(info["DEATHCOUNT"][0], 1)
+                    self.assertEqual(reward[0], -1)
+                    break
+                self.assertEqual(reward[0], 0)
+            else:
+                self.fail("Standing still never ended the episode")
+            self.assertEqual(env.reset()[1]["DEATHCOUNT"][0], 0)
 
 
 if __name__ == "__main__":

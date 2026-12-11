@@ -119,8 +119,8 @@ template_rule(
     src = "src/viz_version.h.in",
     out = "viz_version.h",
     substitutions = {
-        "@ViZDoom_VERSION_ID@": "1300",
-        "@ViZDoom_VERSION_STR@": "1.3.0",
+        "@ViZDoom_VERSION_ID@": VIZDOOM_VERSION.replace(".", ""),
+        "@ViZDoom_VERSION_STR@": VIZDOOM_VERSION,
     },
 )
 
