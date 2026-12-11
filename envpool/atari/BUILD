@@ -121,6 +121,7 @@ py_test(
     deps = [
         ":atari",
         ":atari_registration",
+        "//envpool/python:render_test_utils",
         requirement("numpy"),
         requirement("absl-py"),
     ],

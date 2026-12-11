@@ -14,12 +14,17 @@
 """Render tests for Atari environments."""
 
 from contextlib import closing
-from typing import Any, cast
+from typing import Any
 
 import numpy as np
 from absl.testing import absltest
 
 import envpool.atari.registration as reg
+from envpool.python.render_test_utils import (
+    check_render_batch,
+    render_array,
+    zero_action,
+)
 from envpool.registration import make_dm, make_gym
 
 _TASK_IDS = tuple(
@@ -27,20 +32,6 @@ _TASK_IDS = tuple(
     for game in reg.atari_game_list
 )
 _RENDER_STEPS = 3
-
-
-def _render_array(env: Any, env_ids: Any = None) -> np.ndarray:
-    frame = env.render(env_ids=env_ids)
-    assert frame is not None
-    return cast(np.ndarray, frame)
-
-
-def _zero_action(space: Any, num_envs: int) -> np.ndarray:
-    sample = np.asarray(space.sample())
-    zero = np.zeros_like(sample)
-    if sample.ndim == 0:
-        return np.full((num_envs,), zero.item(), dtype=sample.dtype)
-    return np.repeat(zero[np.newaxis, ...], num_envs, axis=0)
 
 
 class AtariRenderTest(absltest.TestCase):
@@ -63,14 +54,14 @@ class AtariRenderTest(absltest.TestCase):
                 try:
                     env.reset()
                     for step_idx in range(_RENDER_STEPS):
-                        frame = _render_array(env)
-                        frame_again = _render_array(env)
+                        frame = render_array(env)
+                        frame_again = render_array(env)
 
                         self.assertEqual(frame.shape, (1, 210, 160, 3))
                         self.assertEqual(frame.dtype, np.uint8)
                         np.testing.assert_array_equal(frame, frame_again)
                         if step_idx + 1 < _RENDER_STEPS:
-                            env.step(_zero_action(env.action_space, 1))
+                            env.step(zero_action(env.action_space, 1))
                 finally:
                     env.close()
 
@@ -113,7 +104,7 @@ class AtariRenderTest(absltest.TestCase):
                     self.assertEqual(ts.discount[0], float(not game_over))
                     self.assertEqual(ts.observation.terminated[0], game_over)
                     np.testing.assert_array_equal(
-                        obs.transpose(0, 2, 3, 1), _render_array(gym)
+                        obs.transpose(0, 2, 3, 1), render_array(gym)
                     )
                     _, _, terminated, truncated, info = gym.step(fire)
                     ts = dm.step(fire)
@@ -124,36 +115,10 @@ class AtariRenderTest(absltest.TestCase):
 
     def test_render_is_batch_consistent_for_representative_task(self) -> None:
         """Batch render output should match per-env renders for Pong."""
-        env = make_gym(
-            "Pong-v5",
-            num_envs=2,
-            render_mode="rgb_array",
-            gray_scale=False,
-            stack_num=1,
-            img_height=210,
-            img_width=160,
-            use_inter_area_resize=False,
-        )
-        try:
-            env.reset()
-            for step_idx in range(_RENDER_STEPS):
-                frame0 = _render_array(env)
-                frame1 = _render_array(env, env_ids=1)
-                frames = _render_array(env, env_ids=[0, 1])
-                frame0_again = _render_array(env)
-
-                self.assertEqual(frame0.shape, (1, 210, 160, 3))
-                self.assertEqual(frame1.shape, (1, 210, 160, 3))
-                self.assertEqual(frames.shape, (2, 210, 160, 3))
-                self.assertEqual(frame0.dtype, np.uint8)
-                self.assertEqual(frames.dtype, np.uint8)
-                np.testing.assert_array_equal(frame0[0], frames[0])
-                np.testing.assert_array_equal(frame1[0], frames[1])
-                np.testing.assert_array_equal(frame0, frame0_again)
-                if step_idx + 1 < _RENDER_STEPS:
-                    env.step(_zero_action(env.action_space, 2))
-        finally:
-            env.close()
+        with closing(
+            make_gym("Pong-v5", num_envs=2, render_mode="rgb_array")
+        ) as env:
+            check_render_batch(env, 210, 160)
 
 
 if __name__ == "__main__":
