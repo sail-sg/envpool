@@ -93,6 +93,7 @@ py_library(
         "cooking_test": [],
         "games_test": [],
         "jaxmarl_test": [
+            "//envpool/mpe2:registration",
             "//envpool/python:seed_test_utils",
         ],
         "jaxnav_test": [],

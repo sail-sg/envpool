@@ -21,7 +21,7 @@ from jaxmarl.environments.jaxnav.jaxnav_singletons import registered_singletons
 from jaxmarl.environments.smax.smax_env import MAP_NAME_TO_SCENARIO
 
 import envpool.jaxmarl.registration  # noqa: F401
-from envpool.mpe2 import TASKS
+import envpool.mpe2.registration  # noqa: F401
 from envpool.python.render_test_utils import check_render_batch, zero_action
 from envpool.python.seed_test_utils import (
     check_seeded_resets,
@@ -46,7 +46,11 @@ class _JaxMarlTest(parameterized.TestCase):
             for name in jaxmarl.registered_envs
             if not name.startswith("JaxRobotarium_")
         } - optional
-        reused = {alias.replace("mpe2/", "MPE_") for _, _, alias in TASKS}
+        reused = {
+            "MPE_" + task.removeprefix("mpe2/")
+            for task in registry.specs
+            if task.startswith("mpe2/")
+        }
         expected -= reused - {"MPE_simple_crypto_v3"}
         expected -= {"hanabi", "LearnedPolicyEnemySMAX"}
         for family, scenarios in (
