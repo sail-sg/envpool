@@ -44,9 +44,9 @@ def workspace():
         http_archive,
         name = "mpe2_upstream",
         type = "tar.gz",
-        sha256 = "319d1899d86a2ff8a88d322f55424a0ec95bc0ceea013d32686ca6ee9aeeeedb",
-        strip_prefix = "MPE2-1.1.1",
-        urls = ["https://codeload.github.com/Farama-Foundation/MPE2/tar.gz/refs/tags/v1.1.1"],
+        sha256 = "5244b02a4d8d106575440e417ced9b62491ea8be3079650406e9ad1e2396fe29",
+        strip_prefix = "MPE2-1.2.0",
+        urls = ["https://codeload.github.com/Farama-Foundation/MPE2/tar.gz/refs/tags/v1.2.0"],
         build_file = "//third_party/mpe2:mpe2.BUILD",
     )
     maybe(

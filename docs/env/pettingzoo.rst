@@ -5,7 +5,8 @@ EnvPool runs all 38 games in the
 `PettingZoo 1.28.0 registry <https://github.com/Farama-Foundation/PettingZoo/blob/1.28.0/pettingzoo/env_registry/__init__.py>`_
 in C++. Each game accepts its EnvPool ID and the original PettingZoo ID.
 For example, ``PettingZoo/Atari/Pong-v3`` and ``atari/pong-v3`` select
-the same two-player game. The single-player :doc:`Atari <atari>` tasks
+the same two-player game. The additional ``mpe/`` IDs registered by
+:doc:`MPE2 <mpe2>` use its existing EnvPool bindings. The single-player :doc:`Atari <atari>` tasks
 have their own IDs and image processing options. Both use the ROMs
 in ``envpool-assets``. The four multiplayer-only cartridges live in
 ``pettingzoo/roms`` so they stay out of the single-player registry.

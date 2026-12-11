@@ -8,13 +8,14 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
-// Scenario semantics adapted from Farama MPE2 v1.1.1 (MIT; see LICENSE).
+// Scenario semantics adapted from Farama MPE2 v1.2.0 (MIT; see LICENSE).
 
 #ifndef ENVPOOL_MPE2_MODEL_H_
 #define ENVPOOL_MPE2_MODEL_H_
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -28,6 +29,7 @@ using Color = std::array<double, 3>;
 
 enum class Variant : std::uint8_t {
   kStandard,
+  kSuccessFirst,
   kByteCrypto,
   kFacmacSum,
   kFacmacMin
@@ -39,6 +41,8 @@ struct Options {
   int n, good, adversaries, obstacles, food, forests, collectors, deposits,
       treasures;
   int agent_neighbors{-1}, landmark_neighbors{-1};
+  std::optional<double> radius{};
+  bool masked{false};
   double local_ratio{0.5}, landmark_range{0.9};
   Variant variant{Variant::kStandard};
   bool continuous{false}, rescaling{true}, curriculum{false},
@@ -47,6 +51,12 @@ struct Options {
   int Players() const;
   int Landmarks() const;
   int Communication() const;
+  bool Compact(int cap) const {
+    return !masked && (cap > 0 || radius.has_value());
+  }
+  int SlotCount(int size, int cap) const {
+    return !masked && cap > 0 ? cap : size;
+  }
   int ObservationSize(int player) const;
   int ActionSize(int player) const;
   int MaxObservationSize() const;

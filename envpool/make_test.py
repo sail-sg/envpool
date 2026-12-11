@@ -261,11 +261,14 @@ class _MakeTest(parameterized.TestCase):
                 check_seeded_resets(self, task, expected=(varies,) * 3)
 
     def test_mpe2_public_resets(self) -> None:
+        from envpool.mpe2 import TASKS
+
         tasks = registered_task_ids(prefix="MPE2/")
-        self.assertLen(tasks, 12)
+        self.assertLen(tasks, 16)
         self.check_public_resets(tasks)
         for task_id in tasks:
             check_seeded_resets(self, task_id)
+        for _, task_id, _ in TASKS:
             for continuous in (False, True):
                 env = envpool.make_gymnasium(
                     task_id,

@@ -8,7 +8,7 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
-// Scenario semantics adapted from Farama MPE2 v1.1.1 (MIT; see LICENSE).
+// Scenario semantics adapted from Farama MPE2 v1.2.0 (MIT; see LICENSE).
 
 #include "envpool/mpe2/model.h"
 
@@ -16,6 +16,7 @@
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace mpe2 {
@@ -140,8 +141,11 @@ int Options::ActionSize(int player) const {
   return (stationary ? 1 : 5) * (speaks ? Communication() : 1);
 }
 int Options::ObservationSize(int player) const {
-  int others = agent_neighbors < 0 ? Players() - 1 : agent_neighbors;
-  int landmarks = landmark_neighbors < 0 ? Landmarks() : landmark_neighbors;
+  int others = SlotCount(Players() - 1, agent_neighbors);
+  int landmarks = SlotCount(Landmarks(), landmark_neighbors);
+  int velocities = Compact(agent_neighbors)
+                       ? others
+                       : good - static_cast<int>(player >= adversaries);
   switch (task) {
     case Task::kSimple:
       return 4;
@@ -154,7 +158,8 @@ int Options::ObservationSize(int player) const {
     case Task::kSimpleLine:
       return 8;
     case Task::kSimplePush:
-      return player == 0 ? 8 : 19;
+      return 2 + 2 * (landmarks + others) +
+             (player == 0 ? 0 : 5 + 3 * landmarks);
     case Task::kSimpleReference:
       return 21;
     case Task::kSimpleSpeakerListener:
@@ -165,17 +170,14 @@ int Options::ObservationSize(int player) const {
       if (Facmac()) {
         return 6 + 2 * (landmarks + others);
       }
-      return 4 + 2 * landmarks + 2 * others +
-             2 * (agent_neighbors < 0
-                      ? good - static_cast<int>(player >= adversaries)
-                      : others);
+      return 4 + 2 * (landmarks + others + velocities);
     case Task::kSimpleWorldComm:
-      return 4 + 2 * Landmarks() + 2 * (Players() - 1) +
-             2 * (good - static_cast<int>(player >= adversaries)) + forests +
-             (player < adversaries ? 4 : 0);
+      return 4 + landmarks * (Compact(landmark_neighbors) ? 5 : 2) +
+             others * (Compact(agent_neighbors) ? 5 : 2) + 2 * velocities +
+             forests + (player < adversaries ? 4 : 0);
     case Task::kCollectTreasure:
       return 4 + (player < collectors ? deposits : 0) +
-             (Players() - 1) * (4 + 2 * deposits) + treasures * (2 + deposits);
+             others * (4 + 2 * deposits) + landmarks * (2 + deposits);
   }
   throw std::invalid_argument("Unknown MPE2 task");
 }
@@ -219,10 +221,13 @@ void Options::Validate() const {
       landmark_range > 1) {
     throw std::invalid_argument("landmark_range must be in (0, 1]");
   }
-  if (Facmac() &&
-      (!continuous || good < 1 || good > 3 || adversaries != 3 * good ||
-       obstacles != 2 * good || agent_neighbors != -1 ||
-       landmark_neighbors != -1 || curriculum || terminate_on_success)) {
+  if (radius && (!std::isfinite(*radius) || *radius <= 0)) {
+    throw std::invalid_argument("radius must be positive and finite");
+  }
+  if (Facmac() && (!continuous || good < 1 || good > 3 ||
+                   adversaries != 3 * good || obstacles != 2 * good ||
+                   agent_neighbors != -1 || landmark_neighbors != -1 ||
+                   radius || masked || curriculum || terminate_on_success)) {
     throw std::invalid_argument("Invalid FACMAC configuration");
   }
   if (Players() < 1 || Landmarks() < 0 || n < 0 || good < 0 ||
@@ -311,7 +316,7 @@ Model::Model(const Options& opts, std::uint32_t seed)
           e.name = "adversary_" + std::to_string(i - (world ? 1 : 0));
         }
         if (!adv && !world && kOptions.curriculum) {
-          // MPE2 1.1.1 inherits BaseScenario's no-op stage setter: stage is
+          // MPE2 1.2.0 inherits BaseScenario's no-op stage setter: stage is
           // always zero, including after
           // set_curriculum_stage/advance_curriculum.
           double factor = 0.5;
@@ -963,15 +968,6 @@ std::vector<double> Model::Observation(int player) const {
       out.push_back(i == index ? scale : 0);
     }
   };
-  auto nearest = [&](std::vector<int> ids, int count) {
-    if (count >= 0) {
-      std::stable_sort(ids.begin(), ids.end(), [&](int i, int j) {
-        return Distance(a, entities[i]) < Distance(a, entities[j]);
-      });
-      ids.resize(count, -1);
-    }
-    return ids;
-  };
   auto positions = [&](const std::vector<int>& ids) {
     for (int i : ids) {
       if (i < 0) {
@@ -1005,70 +1001,18 @@ std::vector<double> Model::Observation(int player) const {
     }
     return out;
   }
-  if (t == Task::kSimpleAdversary) {
-    if (player != 0) {
-      pos(p + goals[player]);
-    }
-    positions(nearest(all_landmarks, kOptions.landmark_neighbors));
-    positions(nearest(others, kOptions.agent_neighbors));
-    return out;
-  }
-  if (t == Task::kCollectTreasure) {
-    Append(&out, a.pos);
+  if (t == Task::kSimple || t == Task::kSimpleReference) {
     Append(&out, a.vel);
-    if (player < kOptions.collectors) {
-      onehot(a.holding, kOptions.deposits);
-    }
-    for (int i : nearest(others, p - 1)) {
-      pos(i);
-      Append(&out, entities[i].vel);
-      onehot(i < kOptions.collectors ? -1 : i - kOptions.collectors,
-             kOptions.deposits);
-      onehot(i < kOptions.collectors ? entities[i].holding : -1,
-             kOptions.deposits);
-    }
-    std::stable_sort(
-        all_landmarks.begin(), all_landmarks.end(), [&](int i, int j) {
-          return (entities[i].alive ? Distance(a, entities[i]) : 1e6) <
-                 (entities[j].alive ? Distance(a, entities[j]) : 1e6);
-        });
-    for (int i : all_landmarks) {
-      if (entities[i].alive) {
-        pos(i);
-      } else {
-        Append(&out, Vec{});
-      }
-      onehot(entities[i].alive ? entities[i].type : -1, kOptions.deposits);
-    }
-    return out;
-  }
-  Append(&out, a.vel);
-  if (t == Task::kSimple) {
     positions(all_landmarks);
-    return out;
-  }
-  if (t == Task::kSimplePush) {
-    if (player != 0) {
-      pos(p + goals[player]);
-      Append(&out, a.color);
+    if (t == Task::kSimpleReference) {
+      Append(&out, Landmark(goals[player]).color);
+      Append(&out, entities[1 - player].comm);
     }
-    positions(all_landmarks);
-    if (player != 0) {
-      for (int i : all_landmarks) {
-        Append(&out, entities[i].color);
-      }
-    }
-    positions(others);
     return out;
   }
-  if (t == Task::kSimpleReference) {
-    positions(all_landmarks);
-    Append(&out, Landmark(goals[player]).color);
-    Append(&out, entities[1 - player].comm);
-    return out;
-  }
-  Append(&out, a.pos);
   if (kOptions.Facmac()) {
+    Append(&out, a.vel);
+    Append(&out, a.pos);
     // The upstream view radius applies to each complete group of offsets.
     auto group = [&](const std::vector<int>& ids) {
       double squared = 0;
@@ -1089,65 +1033,139 @@ std::vector<double> Model::Observation(int player) const {
     return out;
   }
   if (t == Task::kSimpleFormation || t == Task::kSimpleLine) {
+    Append(&out, a.vel);
+    Append(&out, a.pos);
     positions(all_landmarks);
     return out;
   }
-  positions(nearest(all_landmarks, t == Task::kSimpleWorldComm
-                                       ? -1
-                                       : kOptions.landmark_neighbors));
-  if (t == Task::kSimpleSpread || t == Task::kSimpleTag) {
-    auto selected = nearest(others, kOptions.agent_neighbors);
-    positions(selected);
-    for (int i : selected) {
-      if (t == Task::kSimpleSpread) {
-        if (i < 0) {
-          Append(&out, Vec{});
-        } else {
-          Append(&out, entities[i].comm);
+
+  // Forest occlusion is applied before choosing the nearest neighbors.
+  std::vector<double> forest;
+  auto candidates = others;
+  if (t == Task::kSimpleWorldComm) {
+    int first = kOptions.obstacles + kOptions.food;
+    bool inside = false;
+    for (int f = first; f < kOptions.Landmarks(); ++f) {
+      bool in = Collision(a, Landmark(f));
+      forest.push_back(in ? 1 : -1);
+      inside |= in;
+    }
+    for (int& i : candidates) {
+      bool theirs = false;
+      bool shared = false;
+      for (int f = first; f < kOptions.Landmarks(); ++f) {
+        if (Collision(entities[i], Landmark(f))) {
+          theirs = true;
+          shared |= forest[f - first] > 0;
         }
-      } else if (i >= kOptions.adversaries) {
-        Append(&out, entities[i].vel);
-      } else if (kOptions.agent_neighbors >= 0) {
-        Append(&out, Vec{});
       }
+      if (player != 0 && !shared && (inside || theirs)) {
+        i = -1;
+      }
+    }
+  }
+  // Treasure always orders compact slots by distance. Other scenarios keep
+  // world order until a cap or radius is supplied.
+  auto slots = [&](std::vector<int> ids, int cap) {
+    if (cap < 0 && !kOptions.radius && t != Task::kCollectTreasure) {
+      return ids;
+    }
+    std::vector<std::pair<double, int>> visible;
+    for (int j = 0; j < static_cast<int>(ids.size()); ++j) {
+      int i = ids[j];
+      if (i < 0 || !entities[i].alive) continue;
+      double d = Distance(a, entities[i]);
+      if (!kOptions.radius || d <= *kOptions.radius) {
+        visible.emplace_back(d, j);
+      }
+    }
+    std::sort(visible.begin(), visible.end());
+    if (cap > 0 && static_cast<int>(visible.size()) > cap) {
+      visible.resize(cap);
+    }
+    std::vector<int> selected(kOptions.SlotCount(ids.size(), cap), -1);
+    for (int j = 0; j < static_cast<int>(visible.size()); ++j) {
+      int index = visible[j].second;
+      selected[kOptions.masked ? index : j] = ids[index];
+    }
+    return selected;
+  };
+  auto agents = slots(std::move(candidates), kOptions.agent_neighbors);
+  auto landmarks = slots(std::move(all_landmarks), kOptions.landmark_neighbors);
+  if (t == Task::kCollectTreasure) {
+    Append(&out, a.pos);
+    Append(&out, a.vel);
+    if (player < kOptions.collectors) {
+      onehot(a.holding, kOptions.deposits);
+    }
+    for (int i : agents) {
+      if (i < 0) {
+        out.insert(out.end(), 4 + 2 * kOptions.deposits, 0);
+        continue;
+      }
+      pos(i);
+      Append(&out, entities[i].vel);
+      onehot(i - kOptions.collectors, kOptions.deposits);
+      onehot(i < kOptions.collectors ? entities[i].holding : -1,
+             kOptions.deposits);
+    }
+    for (int i : landmarks) {
+      if (i < 0) {
+        out.insert(out.end(), 2 + kOptions.deposits, 0);
+        continue;
+      }
+      pos(i);
+      onehot(entities[i].type, kOptions.deposits);
     }
     return out;
   }
-  std::vector<double> velocities;
-  std::vector<double> forest;
-  for (int i : others) {
-    bool mine = false;
-    bool theirs = false;
-    bool shared = false;
-    for (int f = kOptions.obstacles + kOptions.food; f < kOptions.Landmarks();
-         ++f) {
-      bool x = Collision(a, Landmark(f));
-      bool y = Collision(entities[i], Landmark(f));
-      mine = mine || x;
-      theirs = theirs || y;
-      shared = shared || (x && y);
-    }
-    const bool visible = shared || (!mine && !theirs) || player == 0;
-    if (visible) {
-      pos(i);
-    } else {
-      Append(&out, Vec{});
-    }
-    if (i >= kOptions.adversaries) {
-      Append(&velocities, visible ? entities[i].vel : Vec{});
-    }
+  if (t != Task::kSimpleAdversary) {
+    Append(&out, a.vel);
   }
-  for (int f = kOptions.obstacles + kOptions.food; f < kOptions.Landmarks();
-       ++f) {
-    forest.push_back(Collision(a, Landmark(f)) ? 1 : -1);
-  }
-  if (player < kOptions.adversaries) {
-    Append(&out, velocities);
-    Append(&out, forest);
-    Append(&out, entities[0].comm);
+  if (t == Task::kSimpleAdversary || t == Task::kSimplePush) {
+    if (player != 0) {
+      pos(p + goals[player]);  // Private goal stays visible.
+      if (t == Task::kSimplePush) Append(&out, a.color);
+    }
   } else {
-    Append(&out, forest);
-    Append(&out, velocities);
+    Append(&out, a.pos);
+  }
+  positions(landmarks);
+  if ((t == Task::kSimplePush && player != 0) ||
+      (t == Task::kSimpleWorldComm &&
+       kOptions.Compact(kOptions.landmark_neighbors))) {
+    for (int i : landmarks) {
+      Append(&out, i < 0 ? Color{} : entities[i].color);
+    }
+  }
+  positions(agents);
+  if (t == Task::kSimpleSpread) {
+    for (int i : agents) {
+      if (i < 0) {
+        Append(&out, Vec{});
+      } else {
+        Append(&out, entities[i].comm);
+      }
+    }
+  }
+  if (t == Task::kSimpleTag || t == Task::kSimpleWorldComm) {
+    bool compact = kOptions.Compact(kOptions.agent_neighbors);
+    if (t == Task::kSimpleWorldComm && compact) {
+      for (int i : agents) {
+        onehot(i < 0 ? -1 : i == 0 ? 2 : i < kOptions.adversaries ? 1 : 0, 3);
+      }
+    }
+    if (player >= kOptions.adversaries) Append(&out, forest);
+    for (std::size_t j = 0; j < agents.size(); ++j) {
+      int i = agents[j];
+      if (compact || others[j] >= kOptions.adversaries) {
+        Append(&out, i >= kOptions.adversaries ? entities[i].vel : Vec{});
+      }
+    }
+    if (t == Task::kSimpleWorldComm && player < kOptions.adversaries) {
+      Append(&out, forest);
+      Append(&out, entities[0].comm);
+    }
   }
   return out;
 }
