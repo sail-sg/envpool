@@ -15,54 +15,16 @@
 
 from __future__ import annotations
 
-import ctypes
-import os
 import platform
-import subprocess
 import sys
 import warnings
 from typing import Any, cast
 
 from envpool.mujoco.oracle import configure_mujoco_package_shared_lib
+from envpool.mujoco.render_oracle import configure_gymnasium_renderer
 
 configure_mujoco_package_shared_lib()
-
-
-def _configure_linux_mujoco_gl() -> None:
-    if platform.system() != "Linux":
-        return
-    if os.environ.get("MUJOCO_GL"):
-        if os.environ["MUJOCO_GL"] == "egl":
-            os.environ.setdefault("EGL_PLATFORM", "surfaceless")
-        return
-    for backend in ("egl", "osmesa"):
-        env = dict(os.environ)
-        env["MUJOCO_GL"] = backend
-        if backend == "egl":
-            env.setdefault("EGL_PLATFORM", "surfaceless")
-        result = subprocess.run(
-            [
-                sys.executable,
-                "-c",
-                (
-                    "import mujoco; "
-                    "ctx = mujoco.GLContext(1, 1); "
-                    "ctx.make_current(); "
-                    "ctx.free()"
-                ),
-            ],
-            env=env,
-            check=False,
-            capture_output=True,
-        )
-        if result.returncode == 0:
-            os.environ["MUJOCO_GL"] = backend
-            if backend == "egl":
-                os.environ.setdefault("EGL_PLATFORM", "surfaceless")
-            return
-
-
-_configure_linux_mujoco_gl()
+configure_gymnasium_renderer()
 
 import dm_env
 import gymnasium as gym
@@ -70,98 +32,6 @@ import gymnasium_robotics
 import mujoco
 import numpy as np
 from absl.testing import absltest
-
-from envpool.python.glfw_context import preload_windows_gl_dlls
-
-preload_windows_gl_dlls(strict=True)
-
-
-def _configure_macos_official_renderer() -> None:
-    if platform.system() != "Darwin":
-        return
-
-    from gymnasium.envs.mujoco import mujoco_rendering
-
-    class _CglContext:
-        def __init__(self, width: int, height: int):
-            del width, height
-            from mujoco.cgl import cgl
-
-            attrib = cgl.CGLPixelFormatAttribute
-            profile = cgl.CGLOpenGLProfile
-            attrib_values = (
-                attrib.CGLPFAOpenGLProfile,
-                profile.CGLOGLPVersion_Legacy,
-                attrib.CGLPFAColorSize,
-                24,
-                attrib.CGLPFAAlphaSize,
-                8,
-                attrib.CGLPFADepthSize,
-                24,
-                attrib.CGLPFAStencilSize,
-                8,
-                attrib.CGLPFAAllowOfflineRenderers,
-                0,
-                0,  # terminator
-            )
-            attribs = (ctypes.c_int * len(attrib_values))(*attrib_values)
-            self._pixel_format = cgl.CGLPixelFormatObj()
-            num_pixel_formats = cgl.GLint()
-            cgl.CGLChoosePixelFormat(
-                attribs,
-                ctypes.byref(self._pixel_format),
-                ctypes.byref(num_pixel_formats),
-            )
-            if not self._pixel_format or num_pixel_formats.value == 0:
-                raise RuntimeError("failed to create CGL pixel format")
-
-            self._context = cgl.CGLContextObj()
-            cgl.CGLCreateContext(
-                self._pixel_format,
-                0,
-                ctypes.byref(self._context),
-            )
-            if not self._context:
-                cgl.CGLReleasePixelFormat(self._pixel_format)
-                self._pixel_format = None
-                raise RuntimeError("failed to create CGL context")
-            self._locked = False
-
-        def make_current(self) -> None:
-            from mujoco.cgl import cgl
-
-            cgl.CGLSetCurrentContext(self._context)
-            # Mirror mujoco.cgl.GLContext so the official renderer uses the
-            # same CGL lifecycle as EnvPool's native renderer.
-            if not self._locked:
-                cgl.CGLLockContext(self._context)
-                self._locked = True
-
-        def free(self) -> None:
-            from mujoco.cgl import cgl
-
-            if self._context:
-                if self._locked:
-                    cgl.CGLUnlockContext(self._context)
-                    self._locked = False
-                cgl.CGLSetCurrentContext(None)
-                cgl.CGLReleaseContext(self._context)
-                self._context = None
-            if self._pixel_format:
-                cgl.CGLReleasePixelFormat(self._pixel_format)
-                self._pixel_format = None
-
-        def __del__(self) -> None:
-            self.free()
-
-    def _import_cgl(width: int, height: int) -> Any:
-        return _CglContext(width, height)
-
-    mujoco_rendering._ALL_RENDERERS["cgl"] = _import_cgl
-    os.environ["MUJOCO_GL"] = "cgl"
-
-
-_configure_macos_official_renderer()
 
 import envpool.mujoco.robotics.registration as robotics_registration
 from envpool.registration import (

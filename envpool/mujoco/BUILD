@@ -82,6 +82,7 @@ py_library(
     testonly = True,
     srcs = ["render_oracle.py"],
     imports = ["../.."],
+    deps = ["//envpool/python:glfw_context"],
 )
 
 py_library(
@@ -849,7 +850,8 @@ py_test(
     deps = [
         ":metaworld",
         ":metaworld_registration",
-        "//envpool/python:glfw_context",
+        ":mujoco_render_oracle",
+        "//envpool/python:render_test_utils",
         "@metaworld_assets//:metaworld_oracle",
         requirement("absl-py"),
         requirement("gymnasium"),
@@ -916,9 +918,11 @@ py_library(
 
 py_library(
     name = "dmc_render_oracle",
+    testonly = True,
     srcs = ["dmc/render_oracle.py"],
     imports = ["../.."],
     deps = [
+        ":mujoco_render_oracle",
         requirement("dm-control"),
         requirement("mujoco"),
     ],
@@ -1108,6 +1112,7 @@ py_test(
     imports = ["../.."],
     deps = [
         ":mujoco_oracle",
+        ":mujoco_render_oracle",
         ":robotics",
         ":robotics_registration",
         requirement("dm-env"),
