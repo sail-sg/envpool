@@ -60,7 +60,7 @@ class _AtariPretrainTest(absltest.TestCase):
         obs, info = env.reset()
         ids = info["env_id"]
         reward = np.zeros(len(ids))
-        for _ in range(25000):
+        for _ in range(env.config["max_episode_steps"]):
             if rng.rand() < 5e-3:
                 act = rng.randint(actions, size=len(ids))
             else:

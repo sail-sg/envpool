@@ -1561,6 +1561,18 @@ class NativeTaskEnv : public TimeLimitEnv<SpecT>, public RenderableEnv {
     }
   }
 
+  [[nodiscard]] std::pair<int, int> OfficialOccupancyIndex(
+      official::Vec2 position) const {
+    const official::Vehicle& ego = OfficialEgo();
+    position = position - ego.position;
+    const double c = std::cos(ego.heading);
+    const double s = std::sin(ego.heading);
+    const double aligned_x = c * position.x + s * position.y;
+    const double aligned_y = -s * position.x + c * position.y;
+    return {static_cast<int>(std::floor((aligned_x + 18.0) / 3.0)),
+            static_cast<int>(std::floor((aligned_y + 18.0) / 3.0))};
+  }
+
   template <typename Obs>
   void SetOfficialOccupancy(Obs obs, int layer, official::Vec2 position,
                             float value) const {
