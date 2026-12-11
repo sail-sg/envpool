@@ -45,15 +45,13 @@ class InvertedDoublePendulumEnvFns {
   static decltype(auto) StateSpec(const Config& conf) {
     mjtNum inf = std::numeric_limits<mjtNum>::infinity();
     int obs_n = 1 + 2 + 2 + 3 + conf["constraint_obs_dim"_];
+    return MakeDict(TerminationSpec(conf),
 #ifdef ENVPOOL_TEST
-    return MakeDict("obs"_.Bind(StackSpec(Spec<mjtNum>({obs_n}, {-inf, inf}),
-                                          conf["frame_stack"_])),
                     "info:qpos0"_.Bind(Spec<mjtNum>({3})),
-                    "info:qvel0"_.Bind(Spec<mjtNum>({3})));
-#else
-    return MakeDict("obs"_.Bind(
-        StackSpec(Spec<mjtNum>({obs_n}, {-inf, inf}), conf["frame_stack"_])));
+                    "info:qvel0"_.Bind(Spec<mjtNum>({3})),
 #endif
+                    "obs"_.Bind(StackSpec(Spec<mjtNum>({obs_n}, {-inf, inf}),
+                                          conf["frame_stack"_])));
   }
   template <typename Config>
   static decltype(auto) ActionSpec(const Config& conf) {
@@ -68,10 +66,10 @@ using InvertedDoublePendulumPixelEnvSpec =
     EnvSpec<InvertedDoublePendulumPixelEnvFns>;  // NOLINT
 
 template <typename EnvSpecT, bool kFromPixels>
-class InvertedDoublePendulumEnvBase : public Env<EnvSpecT>, public MujocoEnv {
+class InvertedDoublePendulumEnvBase : public TimeLimitEnv<EnvSpecT>,
+                                      public MujocoEnv {
  protected:
-  using Base = Env<EnvSpecT>;
-  using Base::Allocate;
+  using Base = TimeLimitEnv<EnvSpecT>;
   using Base::gen_;
   using Base::spec_;
 
@@ -87,7 +85,7 @@ class InvertedDoublePendulumEnvBase : public Env<EnvSpecT>, public MujocoEnv {
   using Action = typename Base::Action;
 
   InvertedDoublePendulumEnvBase(const Spec& spec, int env_id)
-      : Env<EnvSpecT>(spec, env_id),
+      : Base(spec, env_id),
         MujocoEnv(spec.config),
         reward_if_not_terminated_(spec.config["reward_if_not_terminated"_]),
         constraint_obs_dim_(spec.config["constraint_obs_dim"_]),
@@ -112,13 +110,9 @@ class InvertedDoublePendulumEnvBase : public Env<EnvSpecT>, public MujocoEnv {
 #endif
   }
 
-  bool IsDone() override { return done_; }
-
   void Reset() override {
-    done_ = false;
-    elapsed_step_ = 0;
     MujocoReset();
-    WriteState(0.0, true);
+    WriteState(0.0, false);
   }
 
   void Step(const Action& action) override {
@@ -133,23 +127,20 @@ class InvertedDoublePendulumEnvBase : public Env<EnvSpecT>, public MujocoEnv {
     mjtNum v1 = data_->qvel[1];
     mjtNum v2 = data_->qvel[2];
     mjtNum vel_penalty = 1e-3 * v1 * v1 + 5e-3 * v2 * v2;
-    // reward and done
-    bool terminated = !IsHealthy();
+    const bool terminated = !IsHealthy();
     mjtNum alive_bonus = reward_if_not_terminated_
                              ? healthy_reward_ * static_cast<int>(!terminated)
                              : healthy_reward_;
     auto reward = static_cast<float>(alive_bonus - dist_penalty - vel_penalty);
-    ++elapsed_step_;
-    done_ = terminated || (elapsed_step_ >= max_episode_steps_);
-    WriteState(reward, false);
+    WriteState(reward, terminated);
   }
 
  private:
   bool IsHealthy() { return data_->site_xpos[2] > healthy_z_max_; }
 
-  void WriteState(float reward, bool reset) {
-    auto state = Allocate();
-    state["reward"_] = reward;
+  void WriteState(float reward, bool terminated) {
+    const bool reset = this->CurrentStep() == 0;
+    auto state = this->Transition(reward, terminated);
     // obs
     if constexpr (kFromPixels) {
       auto obs_pixels = state["obs:pixels"_];

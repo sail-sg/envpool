@@ -54,17 +54,17 @@ class HumanoidStandupEnvFns {
     if (conf["exclude_root_actuator_forces"_]) {
       obs_n -= 6;
     }
-    return MakeDict(
+    return MakeDict(TerminationSpec(conf),
 #ifdef ENVPOOL_TEST
-        "info:qpos0"_.Bind(Spec<mjtNum>({24})),
-        "info:qvel0"_.Bind(Spec<mjtNum>({23})),
+                    "info:qpos0"_.Bind(Spec<mjtNum>({24})),
+                    "info:qvel0"_.Bind(Spec<mjtNum>({23})),
 #endif
-        "obs"_.Bind(StackSpec(Spec<mjtNum>({obs_n}, {-inf, inf}),
-                              conf["frame_stack"_])),
-        "info:reward_linup"_.Bind(Spec<mjtNum>({-1})),
-        "info:reward_quadctrl"_.Bind(Spec<mjtNum>({-1})),
-        "info:reward_alive"_.Bind(Spec<mjtNum>({-1})),
-        "info:reward_impact"_.Bind(Spec<mjtNum>({-1})));
+                    "obs"_.Bind(StackSpec(Spec<mjtNum>({obs_n}, {-inf, inf}),
+                                          conf["frame_stack"_])),
+                    "info:reward_linup"_.Bind(Spec<mjtNum>({-1})),
+                    "info:reward_quadctrl"_.Bind(Spec<mjtNum>({-1})),
+                    "info:reward_alive"_.Bind(Spec<mjtNum>({-1})),
+                    "info:reward_impact"_.Bind(Spec<mjtNum>({-1})));
   }
   template <typename Config>
   static decltype(auto) ActionSpec(const Config& conf) {
@@ -78,10 +78,9 @@ using HumanoidStandupPixelEnvFns =
 using HumanoidStandupPixelEnvSpec = EnvSpec<HumanoidStandupPixelEnvFns>;
 
 template <typename EnvSpecT, bool kFromPixels>
-class HumanoidStandupEnvBase : public Env<EnvSpecT>, public MujocoEnv {
+class HumanoidStandupEnvBase : public TimeLimitEnv<EnvSpecT>, public MujocoEnv {
  protected:
-  using Base = Env<EnvSpecT>;
-  using Base::Allocate;
+  using Base = TimeLimitEnv<EnvSpecT>;
   using Base::gen_;
   using Base::spec_;
 
@@ -96,7 +95,7 @@ class HumanoidStandupEnvBase : public Env<EnvSpecT>, public MujocoEnv {
   using Action = typename Base::Action;
 
   HumanoidStandupEnvBase(const Spec& spec, int env_id)
-      : Env<EnvSpecT>(spec, env_id),
+      : Base(spec, env_id),
         MujocoEnv(spec.config),
         no_pos_(spec.config["exclude_current_positions_from_observation"_]),
         exclude_worldbody_observations_(
@@ -128,13 +127,9 @@ class HumanoidStandupEnvBase : public Env<EnvSpecT>, public MujocoEnv {
     SetBodyCamera(camera, 1, 4.0, 0.8925);
   }
 
-  bool IsDone() override { return done_; }
-
   void Reset() override {
-    done_ = false;
-    elapsed_step_ = 0;
     MujocoReset();
-    WriteState(0.0, 0.0, 0.0, 0.0, true);
+    WriteState(0.0, 0.0, 0.0, 0.0);
   }
 
   void Step(const Action& action) override {
@@ -157,19 +152,17 @@ class HumanoidStandupEnvBase : public Env<EnvSpecT>, public MujocoEnv {
     }
     contact_cost = std::min(contact_cost, contact_cost_max_);
 
-    // reward and done
     auto reward =
         static_cast<float>(xv * forward_reward_weight_ + healthy_reward_ -
                            ctrl_cost - contact_cost);
-    done_ = (++elapsed_step_ >= max_episode_steps_);
-    WriteState(reward, xv, ctrl_cost, contact_cost, false);
+    WriteState(reward, xv, ctrl_cost, contact_cost);
   }
 
  private:
   void WriteState(float reward, mjtNum xv, mjtNum ctrl_cost,
-                  mjtNum contact_cost, bool reset) {
-    auto state = Allocate();
-    state["reward"_] = reward;
+                  mjtNum contact_cost) {
+    const bool reset = this->CurrentStep() == 0;
+    auto state = this->Transition(reward, false);
     // obs
     if constexpr (kFromPixels) {
       auto obs_pixels = state["obs:pixels"_];

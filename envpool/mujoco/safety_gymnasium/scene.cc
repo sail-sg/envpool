@@ -82,7 +82,7 @@ int Scene::NumObjects() const {
 Simulation::Simulation(const Scene& scene, const std::string& root,
                        std::mt19937& gen, bool debug)
     : MujocoEnv(root + "/mujoco/safety_gymnasium/scenes/" + scene.xml,
-                kFrameSkip, false, 0, 1),
+                kFrameSkip, false, 1),
       scene_(scene),
       gen_(gen),
       debug_(debug),

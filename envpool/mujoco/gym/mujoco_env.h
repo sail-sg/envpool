@@ -155,8 +155,6 @@ class MujocoEnv : public RenderableEnv {
   int frame_skip_;
   int frame_stack_;
   bool post_constraint_;
-  int max_episode_steps_, elapsed_step_;
-  bool done_{true};
   std::unique_ptr<envpool::mujoco::OffscreenRenderer> renderer_;
   envpool::mujoco::FrameStackBuffer frame_stack_buffer_;
   envpool::mujoco::PixelFrameStackBuffer pixel_frame_stack_buffer_;
@@ -177,23 +175,19 @@ class MujocoEnv : public RenderableEnv {
       : MujocoEnv(
             config["base_path"_] + "/mujoco/assets_gym/" + config["xml_file"_],
             config["frame_skip"_], config["post_constraint"_],
-            config["max_episode_steps"_], config["frame_stack"_],
-            config["gymnasium_v5_render_camera"_],
+            config["frame_stack"_], config["gymnasium_v5_render_camera"_],
             RenderWidthOrDefault<kFromPixels>(config),
             RenderHeightOrDefault<kFromPixels>(config),
             RenderCameraIdOrDefault<kFromPixels>(config)) {}
 
   MujocoEnv(const std::string& xml, int frame_skip, bool post_constraint,
-            int max_episode_steps, int frame_stack, bool use_gym_camera = false,
-            int render_width = 84, int render_height = 84,
-            int render_camera_id = -1)
+            int frame_stack, bool use_gym_camera = false, int render_width = 84,
+            int render_height = 84, int render_camera_id = -1)
       : xml_path_(ResolveXMLPath(xml)),
         model_(mj_loadXML(xml_path_.c_str(), nullptr, error_.data(), 1000)),
         frame_skip_(frame_skip),
         frame_stack_(frame_stack),
         post_constraint_(post_constraint),
-        max_episode_steps_(max_episode_steps),
-        elapsed_step_(max_episode_steps),
         frame_stack_buffer_(frame_stack),
         pixel_frame_stack_buffer_(frame_stack),
         kUseGymCamera(use_gym_camera),

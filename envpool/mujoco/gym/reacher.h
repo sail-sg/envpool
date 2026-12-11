@@ -45,6 +45,7 @@ class ReacherEnvFns {
   static decltype(auto) StateSpec(const Config& conf) {
     mjtNum inf = std::numeric_limits<mjtNum>::infinity();
     return MakeDict(
+        TerminationSpec(conf),
         "obs"_.Bind(
             StackSpec(Spec<mjtNum>({conf["obs_include_z_distance"_] ? 11 : 10},
                                    {-inf, inf}),
@@ -67,10 +68,9 @@ using ReacherPixelEnvFns = PixelObservationEnvFns<ReacherEnvFns>;
 using ReacherPixelEnvSpec = EnvSpec<ReacherPixelEnvFns>;
 
 template <typename EnvSpecT, bool kFromPixels>
-class ReacherEnvBase : public Env<EnvSpecT>, public MujocoEnv {
+class ReacherEnvBase : public TimeLimitEnv<EnvSpecT>, public MujocoEnv {
  protected:
-  using Base = Env<EnvSpecT>;
-  using Base::Allocate;
+  using Base = TimeLimitEnv<EnvSpecT>;
   using Base::gen_;
   using Base::spec_;
 
@@ -84,7 +84,7 @@ class ReacherEnvBase : public Env<EnvSpecT>, public MujocoEnv {
   using Action = typename Base::Action;
 
   ReacherEnvBase(const Spec& spec, int env_id)
-      : Env<EnvSpecT>(spec, env_id),
+      : Base(spec, env_id),
         MujocoEnv(spec.config),
         id_fingertip_(mj_name2id(model_, mjOBJ_XBODY, "fingertip")),
         id_target_(mj_name2id(model_, mjOBJ_XBODY, "target")),
@@ -127,13 +127,9 @@ class ReacherEnvBase : public Env<EnvSpecT>, public MujocoEnv {
     camera->trackbodyid = 0;
   }
 
-  bool IsDone() override { return done_; }
-
   void Reset() override {
-    done_ = false;
-    elapsed_step_ = 0;
     MujocoReset();
-    WriteState(0.0, 0.0, 0.0, true);
+    WriteState(0.0, 0.0, 0.0);
   }
 
   void Step(const Action& action) override {
@@ -158,10 +154,8 @@ class ReacherEnvBase : public Env<EnvSpecT>, public MujocoEnv {
       ctrl_cost += ctrl_cost_weight_ * act[i] * act[i];
     }
 
-    // reward and done
     auto reward = static_cast<float>(-dist_cost - ctrl_cost);
-    done_ = (++elapsed_step_ >= max_episode_steps_);
-    WriteState(reward, ctrl_cost, dist_cost, false);
+    WriteState(reward, ctrl_cost, dist_cost);
   }
 
  private:
@@ -173,10 +167,9 @@ class ReacherEnvBase : public Env<EnvSpecT>, public MujocoEnv {
         data_->xpos[id_fingertip_ * 3 + 2] - data_->xpos[id_target_ * 3 + 2]};
   }
 
-  void WriteState(float reward, mjtNum ctrl_cost, mjtNum dist_cost,
-                  bool reset) {
-    auto state = Allocate();
-    state["reward"_] = reward;
+  void WriteState(float reward, mjtNum ctrl_cost, mjtNum dist_cost) {
+    const bool reset = this->CurrentStep() == 0;
+    auto state = this->Transition(reward, false);
     // obs
     if constexpr (kFromPixels) {
       auto obs_pixels = state["obs:pixels"_];

@@ -13,6 +13,10 @@ existed previously.
 Set ``post_constraint=False`` to match the pre-v5 observation behavior where
 applicable.
 
+All tasks report the time limit independently of termination. A fall on the
+last step can set both Gymnasium flags. In dm_env the discount is 1 for a
+time limit alone and 0 for a fall that ends the episode.
+
 
 Render Compare
 --------------
