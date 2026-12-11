@@ -114,7 +114,8 @@ std::vector<Vec2> RandomCenterline(std::mt19937* generator) {
   const auto turn_speed = field(0.01, 4);
   const auto fork = field(0, 0.7);
   Vec2 p;
-  double heading = 0, turn = 0;
+  double heading = 0;
+  double turn = 0;
   std::vector<Vec2> points;
   for (;;) {
     const double j = jitter(p);
@@ -835,7 +836,8 @@ Road MakeRandomRoad(std::mt19937* generator, int parking_seed) {
     for (int side = 0; side < 2; ++side) {
       const auto& curb = sides[side];
       for (std::size_t i = 0; i + 1 < curb.size(); ++i) {
-        const Vec2 a = curb[i], b = curb[i + 1];
+        const Vec2 a = curb[i];
+        const Vec2 b = curb[i + 1];
         road.curbs.emplace_back(a, b);
         const Vec2 edge = b - a;
         if (i == 0 || i + 2 == curb.size() || Norm(edge) < 6) {

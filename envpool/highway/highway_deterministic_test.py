@@ -22,6 +22,7 @@ import numpy as np
 from absl.testing import absltest
 
 import envpool.highway.registration  # noqa: F401
+from envpool.python.envpool import debug_states
 from envpool.python.seed_test_utils import (
     check_seeded_resets,
     registered_task_ids,
@@ -36,7 +37,7 @@ def _traffic_state(env: Any) -> np.ndarray:
     return np.array(
         [
             [(v.x, v.y, v.heading, v.speed) for v in state.vehicles]
-            for state in env.debug_states()
+            for state in debug_states(env)
         ],
         dtype=object,
     )
@@ -127,6 +128,14 @@ class _HighwayDeterministicTest(absltest.TestCase):
             vehicles_density=0.5,
         )
 
+    def test_render_requires_reset(self) -> None:
+        for task in ("Highway-v0", "RandomRoad-v0"):
+            with closing(make_gymnasium(task, render_mode="rgb_array")) as env:
+                with self.assertRaisesRegex(RuntimeError, "reset"):
+                    env.render()
+                with self.assertRaisesRegex(RuntimeError, "reset"):
+                    debug_states(env)
+
     def test_generated_layout_and_parking_seed(self) -> None:
         with (
             closing(make_gymnasium("RandomRoad-v0", num_envs=4)) as env,
@@ -141,7 +150,7 @@ class _HighwayDeterministicTest(absltest.TestCase):
                 env.reset()
                 other.reset()
                 for a, b in zip(
-                    env.debug_states(), other.debug_states(), strict=True
+                    debug_states(env), debug_states(other), strict=True
                 ):
                     path = [(s.end_x, s.end_y) for s in a.road_lanes]
                     self.assertEqual(
@@ -181,7 +190,7 @@ class _HighwayDeterministicTest(absltest.TestCase):
                 actions[1, -1] = 0
                 env.step(actions)
                 self.assertEqual(
-                    [s.elapsed_step for s in env.debug_states()], [1, 1]
+                    [s.elapsed_step for s in debug_states(env)], [1, 1]
                 )
 
     def test_all_registered_highway_tasks_are_deterministic(self) -> None:

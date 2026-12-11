@@ -193,7 +193,7 @@ class MujocoEnv : public RenderableEnv {
         frame_stack_(frame_stack),
         post_constraint_(post_constraint),
         max_episode_steps_(max_episode_steps),
-        elapsed_step_(max_episode_steps + 1),
+        elapsed_step_(max_episode_steps),
         frame_stack_buffer_(frame_stack),
         pixel_frame_stack_buffer_(frame_stack),
         kUseGymCamera(use_gym_camera),

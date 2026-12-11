@@ -222,14 +222,13 @@ bool IntersectsRegulationBox(PositionHeading lhs, PositionHeading rhs) {
 
 bool IntersectsCurb(const Road& road, const CollisionBox& box) {
   const auto corners = Corners(box);
-  for (const auto& [a, b] : road.curbs) {
-    // A segment is a zero-width polygon. CollidePolygons skips zero edges.
-    if (CollidePolygons(corners, {a, b, b, a}, {}, {}, box.center, a)
-            .intersecting) {
-      return true;
-    }
-  }
-  return false;
+  return std::any_of(
+      road.curbs.begin(), road.curbs.end(), [&](const auto& curb) {
+        const auto& [a, b] = curb;
+        // A segment is a zero-width polygon. CollidePolygons skips zero edges.
+        return CollidePolygons(corners, {a, b, b, a}, {}, {}, box.center, a)
+            .intersecting;
+      });
 }
 
 template <typename T, typename OtherT>

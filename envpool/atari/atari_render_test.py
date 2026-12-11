@@ -13,6 +13,7 @@
 # limitations under the License.
 """Render tests for Atari environments."""
 
+from contextlib import closing
 from typing import Any, cast
 
 import numpy as np
@@ -72,6 +73,26 @@ class AtariRenderTest(absltest.TestCase):
                             env.step(_zero_action(env.action_space, 1))
                 finally:
                     env.close()
+
+    def test_game_over_during_frame_skip_returns_final_screen(self) -> None:
+        """An early terminal step must include the actual last ALE frame."""
+        with closing(
+            make_gym(
+                "Pong-v5",
+                render_mode="rgb_array",
+                gray_scale=False,
+                stack_num=1,
+                img_height=210,
+                img_width=160,
+                frame_skip=25_000,
+            )
+        ) as env:
+            env.reset()
+            obs, _, terminated, _, _ = env.step(np.array([1]))
+            self.assertTrue(terminated[0])
+            np.testing.assert_array_equal(
+                obs.transpose(0, 2, 3, 1), _render_array(env)
+            )
 
     def test_render_is_batch_consistent_for_representative_task(self) -> None:
         """Batch render output should match per-env renders for Pong."""

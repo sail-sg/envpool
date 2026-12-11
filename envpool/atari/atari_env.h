@@ -168,7 +168,7 @@ class Atari : public Env<EnvSpec<AtariEnvFns<kContinuous>>>,
       : Base(spec, env_id),
         env_(new ale::ALEInterface()),
         max_episode_steps_(spec.config["max_episode_steps"_]),
-        elapsed_step_(max_episode_steps_ + 1),
+        elapsed_step_(max_episode_steps_),
         stack_num_(spec.config["stack_num"_]),
         frame_skip_(spec.config["frame_skip"_]),
         reward_clip_(spec.config["reward_clip"_]),
@@ -223,15 +223,7 @@ class Atari : public Env<EnvSpec<AtariEnvFns<kContinuous>>>,
     if (fire_reset_) {
       env_->act(ale::PLAYER_A_FIRE);
     }
-    uint8_t* ale_screen_data = env_->getScreen().getArray();
-    auto* ptr = static_cast<uint8_t*>(maxpool_buf_[0].Data());
-    if (gray_scale_) {
-      env_->theOSystem->colourPalette().applyPaletteGrayscale(
-          ptr, ale_screen_data, kRawSize);
-    } else {
-      env_->theOSystem->colourPalette().applyPaletteRGB(ptr, ale_screen_data,
-                                                        kRawSize);
-    }
+    ReadScreen(maxpool_buf_[0], gray_scale_);
     PushStack(push_all, false);
     done_ = false;
     lives_ = env_->lives();
@@ -252,21 +244,14 @@ class Atari : public Env<EnvSpec<AtariEnvFns<kContinuous>>>,
       act = action_set_[static_cast<int>(a)];
     }
     int skip_id = frame_skip_;
-    int pooled_frame_count = std::min(frame_skip_, 2);
     for (; skip_id > 0 && !done_; --skip_id) {
       reward += env_->act(act, strength);
       done_ = env_->game_over();
-      if (skip_id <= pooled_frame_count) {
-        uint8_t* ale_screen_data = env_->getScreen().getArray();
-        auto* ptr = static_cast<uint8_t*>(
-            maxpool_buf_[pooled_frame_count - skip_id].Data());
-        if (gray_scale_) {
-          env_->theOSystem->colourPalette().applyPaletteGrayscale(
-              ptr, ale_screen_data, kRawSize);
-        } else {
-          env_->theOSystem->colourPalette().applyPaletteRGB(
-              ptr, ale_screen_data, kRawSize);
-        }
+      if (skip_id <= 2 || done_) {
+        // Early game-over has just one terminal frame, even when neither
+        // of the planned pooling frames has been reached.
+        const int buffer = frame_skip_ > 1 && skip_id == 1 ? 1 : 0;
+        ReadScreen(maxpool_buf_[buffer], gray_scale_);
       }
     }
     // push the maxpool outcome to the stack_buf
@@ -302,10 +287,7 @@ class Atari : public Env<EnvSpec<AtariEnvFns<kContinuous>>>,
 
   void Render(int width, int height, int /*camera_id*/,
               unsigned char* rgb) override {
-    uint8_t* ale_screen_data = env_->getScreen().getArray();
-    auto* ptr = static_cast<uint8_t*>(render_img_.Data());
-    env_->theOSystem->colourPalette().applyPaletteRGB(ptr, ale_screen_data,
-                                                      kRawSize);
+    ReadScreen(render_img_, false);
     Array output(FrameSpec({height, width, 3}), reinterpret_cast<char*>(rgb));
     if (width == kRawWidth && height == kRawHeight) {
       output.Assign(render_img_);
@@ -315,6 +297,17 @@ class Atari : public Env<EnvSpec<AtariEnvFns<kContinuous>>>,
   }
 
  private:
+  void ReadScreen(Array& frame, bool grayscale) {
+    auto* pixels = static_cast<uint8_t*>(frame.Data());
+    auto* screen = env_->getScreen().getArray();
+    auto& palette = env_->theOSystem->colourPalette();
+    if (grayscale) {
+      palette.applyPaletteGrayscale(pixels, screen, kRawSize);
+    } else {
+      palette.applyPaletteRGB(pixels, screen, kRawSize);
+    }
+  }
+
   void WriteState(float reward, float discount, float info_reward) {
     auto state = this->Allocate();
     state["discount"_] = discount;

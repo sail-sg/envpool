@@ -184,7 +184,7 @@ class VizdoomEnv : public Env<VizdoomEnvSpec>, public RenderableEnv {
         use_combined_action_(spec.config["use_combined_action"_]),
         use_inter_area_resize_(spec.config["use_inter_area_resize"_]),
         max_episode_steps_(spec.config["max_episode_steps"_]),
-        elapsed_step_(max_episode_steps_ + 1),
+        elapsed_step_(max_episode_steps_),
         stack_num_(spec.config["stack_num"_]),
         frame_skip_(spec.config["frame_skip"_]),
         weapon_duration_(spec.config["weapon_duration"_]),
@@ -209,7 +209,8 @@ class VizdoomEnv : public Env<VizdoomEnvSpec>, public RenderableEnv {
     dg_->setWindowVisible(false);
     dg_->addGameArgs(spec.config["game_args"_]);
     dg_->setMode(PLAYER);
-    dg_->setEpisodeTimeout((max_episode_steps_ + 1) * frame_skip_);
+    // EnvPool applies the limit in policy steps and keeps the last frame.
+    dg_->setEpisodeTimeout(0);
     if (!spec.config["wad_path"_].empty()) {
       dg_->setDoomScenarioPath(spec.config["wad_path"_]);
     }

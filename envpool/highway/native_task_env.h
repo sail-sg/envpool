@@ -581,6 +581,9 @@ class NativeTaskEnv : public TimeLimitEnv<SpecT>, public RenderableEnv {
   void Render(int width, int height, int camera_id,
               unsigned char* rgb) override {
     (void)camera_id;
+    if (!official_road_) {
+      throw std::runtime_error("reset before rendering");
+    }
     Fill(rgb, width, height, 100, 100, 100);
     const auto transform = OfficialRenderCamera(width, height);
     DrawOfficialRoad(rgb, width, height, transform);
@@ -593,6 +596,9 @@ class NativeTaskEnv : public TimeLimitEnv<SpecT>, public RenderableEnv {
   }
 
   [[nodiscard]] HighwayDebugState DebugState() const {
+    if (!official_road_) {
+      throw std::runtime_error("reset before inspecting the road");
+    }
     HighwayDebugState state;
     state.scenario = scenario_;
     state.simulation_frequency = simulation_frequency_;
@@ -1862,7 +1868,7 @@ class NativeTaskPool : public AsyncEnvPool<EnvT> {
     std::vector<HighwayDebugState> states;
     states.reserve(env_ids.size());
     for (int env_id : env_ids) {
-      states.emplace_back(this->envs_[env_id]->DebugState());
+      states.emplace_back(this->envs_.at(env_id)->DebugState());
     }
     return states;
   }
