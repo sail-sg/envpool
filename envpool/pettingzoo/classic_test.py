@@ -11,6 +11,7 @@
 """PettingZoo board games and simultaneous rock-paper-scissors."""
 
 from collections import deque
+from contextlib import closing
 from typing import Any
 from unittest.mock import Mock, patch
 
@@ -23,6 +24,7 @@ from envpool.pettingzoo.oracle import (
     check_step,
     pair,
 )
+from envpool.registration import make_gymnasium
 
 
 def check_turn(obs: np.ndarray, info: dict[str, Any], oracle: Any) -> None:
@@ -52,7 +54,7 @@ def check_turn_step(result: tuple, oracle: Any, move: int) -> None:
 
 class _ClassicTest(parameterized.TestCase):
     def test_boards(self) -> None:
-        for task in ("chess-v6", "go-v5", "connect_four-v3", "tictactoe-v3"):
+        for task in ("chess-v6", "go-v6", "connect_four-v3", "tictactoe-v3"):
             with (
                 self.subTest(task=task),
                 pair("classic/" + task) as (native, oracle),
@@ -80,6 +82,18 @@ class _ClassicTest(parameterized.TestCase):
                         break
                 self.assertTrue(term[0])
                 self.assertFalse(trunc[0])
+
+    @parameterized.parameters((5, [-1, 1]), (6, [0, 0]))
+    def test_go_draw(self, version: int, scores: list[int]) -> None:
+        with closing(
+            make_gymnasium(f"classic/go-v{version}", board_size=9, komi=0)
+        ) as pool:
+            pool.reset()
+            for _ in range(2):
+                _, reward, term, trunc, _ = pool.step(np.array([81], np.int32))
+            self.assertTrue(term[0])
+            self.assertFalse(trunc[0])
+            np.testing.assert_array_equal(reward, scores)
 
     @parameterized.parameters(
         ("classic/tictactoe-v3", (1, 1)),

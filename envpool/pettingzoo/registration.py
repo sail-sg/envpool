@@ -12,7 +12,7 @@
 
 from envpool.registration import register
 
-from .catalog import TASKS
+from . import TASKS
 
 for alias, task_id in TASKS.items():
     register(

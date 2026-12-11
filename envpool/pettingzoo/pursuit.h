@@ -13,7 +13,9 @@
 #define ENVPOOL_PETTINGZOO_PURSUIT_H_
 
 #include <algorithm>
+#include <optional>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include "envpool/pettingzoo/game.h"
@@ -24,6 +26,7 @@ namespace pettingzoo {
 class Pursuit : public Game {
  public:
   using Obs = float;
+  using BoxSize = std::optional<std::pair<int, int>>;
   static constexpr bool kSnapshot = true;
   bool OnTimeLimit() override {
     std::fill(terminated.begin(), terminated.end(), false);
@@ -31,13 +34,13 @@ class Pursuit : public Game {
   }
 
   static auto DefaultConfig() {
-    return MakeDict("x_size"_.Bind(16), "y_size"_.Bind(16),
-                    "shared_reward"_.Bind(true), "n_evaders"_.Bind(30),
-                    "n_pursuers"_.Bind(8), "obs_range"_.Bind(7),
-                    "n_catch"_.Bind(2), "freeze_evaders"_.Bind(false),
-                    "tag_reward"_.Bind(0.01), "catch_reward"_.Bind(5.0),
-                    "urgency_reward"_.Bind(-0.1), "surround"_.Bind(true),
-                    "constraint_window"_.Bind(1.0));
+    return MakeDict(
+        "x_size"_.Bind(16), "y_size"_.Bind(16), "shared_reward"_.Bind(true),
+        "n_evaders"_.Bind(30), "n_pursuers"_.Bind(8), "obs_range"_.Bind(7),
+        "n_catch"_.Bind(2), "freeze_evaders"_.Bind(false),
+        "tag_reward"_.Bind(0.01), "catch_reward"_.Bind(5.0),
+        "urgency_reward"_.Bind(-0.1), "surround"_.Bind(true),
+        "constraint_window"_.Bind(1.0), "center_box_size"_.Bind(BoxSize{}));
   }
 
   template <class C>
@@ -51,7 +54,12 @@ class Pursuit : public Game {
         c["n_catch"_] < 1 || ratio <= 0 || ratio > 1) {
       throw std::invalid_argument("Invalid Pursuit configuration");
     }
-    auto building = Building(w, h);
+    const auto& size = c["center_box_size"_];
+    if (size && (size->first < 0 || size->first > w || size->second < 0 ||
+                 size->second > h)) {
+      throw std::invalid_argument("Invalid Pursuit center_box_size");
+    }
+    auto building = Building(w, h, size);
     int x = static_cast<int>(w * ratio);
     int y = static_cast<int>(h * ratio);
     int free =
@@ -83,7 +91,8 @@ class Pursuit : public Game {
       : Game(c["n_pursuers"_], {30 * c["x_size"_], 30 * c["y_size"_]}),
         rng_(seed),
         bounds_(0, 0, c["x_size"_], c["y_size"_]),
-        building_(Building(bounds_.width, bounds_.height)),
+        building_(
+            Building(bounds_.width, bounds_.height, c["center_box_size"_])),
         count_(c["n_evaders"_]),
         side_(c["obs_range"_]),
         needed_(c["n_catch"_]),
@@ -103,7 +112,7 @@ class Pursuit : public Game {
   cv::Mat Draw() const;
 
  private:
-  static cv::Rect Building(int w, int h);
+  static cv::Rect Building(int w, int h, const BoxSize& box);
   int Index(cv::Point p) const { return p.y * bounds_.width + p.x; }
   bool Open(cv::Point p) const {
     return bounds_.contains(p) && !building_.contains(p);

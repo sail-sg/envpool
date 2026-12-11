@@ -244,7 +244,7 @@ class _MakeTest(parameterized.TestCase):
                 )
 
     def test_pettingzoo_public_resets(self) -> None:
-        from envpool.pettingzoo.catalog import TASKS
+        from envpool.pettingzoo import TASKS
 
         # Some games have a random hidden state but a fixed first frame.
         # Their RAM, serves and spawn events are covered by the family tests.

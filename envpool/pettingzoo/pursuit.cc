@@ -26,7 +26,11 @@ namespace {
 const std::array<cv::Point, 4> kMoves{{{-1, 0}, {1, 0}, {0, 1}, {0, -1}}};
 }  // namespace
 
-cv::Rect Pursuit::Building(int w, int h) {
+cv::Rect Pursuit::Building(int w, int h, const BoxSize& box) {
+  if (box) {
+    auto [width, height] = *box;
+    return {(w - width) / 2, (h - height) / 2, width, height};
+  }
   // Open rectangle (30%, 70%) x (20%, 80%) in cell coordinates.
   int x = w * 3 / 10 + 1;
   int y = h / 5 + 1;

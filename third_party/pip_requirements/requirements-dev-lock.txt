@@ -48,7 +48,7 @@ opt-einsum==3.4.0
 optree==0.20.0
 packaging==26.3
 pandas==3.0.5
-pettingzoo==1.27.0
+pettingzoo==1.28.0
 pgx==2.6.0
 pillow==12.3.0
 protobuf==6.33.6
