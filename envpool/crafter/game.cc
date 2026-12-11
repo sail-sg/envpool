@@ -162,8 +162,9 @@ bool Game::Attack(Pos pos, const std::array<float, 3>& damage, bool can_eat) {
     }
     state.achievements[full::MOB_ACHIEVEMENT_MAP[g][mob->type_id]] = 1u;
   }
-  if (!params.classic && killed_monster)
+  if (!params.classic && killed_monster) {
     ++state.monsters_killed[state.player_level];
+  }
   return attacked;
 }
 

@@ -3,7 +3,7 @@ ViZDoom
 
 EnvPool builds the engine and scenario configurations from
 `ViZDoom 1.3.3 <https://github.com/Farama-Foundation/ViZDoom/tree/1.3.3>`_.
-The wheel includes the matching ``.cfg`` files. Maps and Freedoom still come
+The wheel includes the matching ``.cfg`` files. Maps and ``freedoom2.wad`` come
 from ``envpool-assets``. Several scenarios now disable screen flashes.
 When ViZDoom ends an episode without producing another screen buffer, EnvPool
 keeps the last frame and uses the final game variables for rewards and info.

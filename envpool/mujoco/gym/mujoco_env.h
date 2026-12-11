@@ -160,7 +160,7 @@ class MujocoEnv : public RenderableEnv {
   std::unique_ptr<envpool::mujoco::OffscreenRenderer> renderer_;
   envpool::mujoco::FrameStackBuffer frame_stack_buffer_;
   envpool::mujoco::PixelFrameStackBuffer pixel_frame_stack_buffer_;
-  const bool use_gym_camera_;
+  const bool kUseGymCamera;
   std::optional<mjvCamera> gym_camera_;
   int render_width_, render_height_, render_camera_id_;
   std::vector<uint8_t> cached_render_;
@@ -196,7 +196,7 @@ class MujocoEnv : public RenderableEnv {
         elapsed_step_(max_episode_steps + 1),
         frame_stack_buffer_(frame_stack),
         pixel_frame_stack_buffer_(frame_stack),
-        use_gym_camera_(use_gym_camera),
+        kUseGymCamera(use_gym_camera),
         render_width_(render_width),
         render_height_(render_height),
         render_camera_id_(render_camera_id) {
@@ -270,7 +270,7 @@ class MujocoEnv : public RenderableEnv {
       const mjvOption* options = nullptr,
       const envpool::mujoco::OffscreenRenderer::DecorateScene& decorate = {}) {
     const mjvCamera* camera_override = nullptr;
-    if (camera_id == -1 && use_gym_camera_) {
+    if (camera_id == -1 && kUseGymCamera) {
       // Gymnasium 1.4 initializes the free camera at the first render and
       // keeps that view as the model moves.
       if (!gym_camera_) {

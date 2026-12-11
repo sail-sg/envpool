@@ -168,7 +168,7 @@ terrain, ladders, lighting, and items. Both implementations step the same
 actions independently through episode end, with random spawns and loot
 covered in separate tests. Directed fixtures exercise combat and specific
 actions from a known initial state. In Classic, interacting with a live mob
-leaves despawned mobs inactive even if they still have positive health.
+leaves inactive mobs out of play even if they still have positive health.
 In the chest fixtures, the tests compare the opening, guaranteed rewards, and transition outputs
 before copying the separately checked random loot for the rest of the rollout.
 
