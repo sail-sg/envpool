@@ -87,7 +87,28 @@ resized inside the c++ code.
 Action Space
 ------------
 
-Each Atari games has its own discrete action space.
+By default each game uses its minimal set of discrete actions.
+Set ``full_action_space=True`` to use all 18 ALE actions.
+
+All single-player IDs also accept ``continuous=True``. The action is a
+``float32`` vector ``[radius, angle, fire]``. Radius and fire range from
+0 to 1. The angle ranges from :math:`-\pi` to :math:`\pi` radians,
+with zero pointing right and :math:`\pi/2` pointing up.
+
+As in `ALE <https://github.com/Farama-Foundation/Arcade-Learning-Environment/blob/v0.12.1/src/ale/python/env.py>`_,
+horizontal and vertical stick components select from all 18 actions.
+A component must exceed ``continuous_action_threshold`` in magnitude to
+engage. Fire must exceed the same threshold, which defaults to 0.5.
+Paddle games such as Breakout also use the radius to control movement speed.
+
+.. code-block:: python
+
+    import envpool
+    import numpy as np
+
+    env = envpool.make_gymnasium("Breakout-v5", continuous=True)
+    env.reset()
+    env.step(np.array([[0.7, 0.0, 1.0]], dtype=np.float32))
 
 
 Available Tasks
