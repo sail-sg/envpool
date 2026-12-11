@@ -53,16 +53,16 @@ Options
   game's built-in default mode;
 * ``difficulty (int)``: the ALE game difficulty to use, default to ``-1``
   which keeps the game's built-in default difficulty;
-* ``frame_skip (int)``: the number of frames to execute one repeated action,
-  only the last frame would be kept, default to ``4``;
+* ``frame_skip (int)`` repeats the action for up to this many frames
+  (default ``4``). The last two frames are max-pooled. With one frame or
+  an early game-over, the observation uses the final frame.
 * ``noop_max (int)``: the maximum number of no-op action being executed when
   calling a single ``env.reset``, default to ``30``;
-* ``episodic_life (bool)``: make end-of-life == end-of-episode, but only reset
-  on true game over. It helps the value estimation. Default to ``False``;
-* ``zero_discount_on_life_loss (bool)``: when the agent losses a life, the
-  ``discount`` in dm_env.TimeStep is set to 0. This option doesn't affect gym's
-  behavior (since there is no ``discount`` field in gym's API). Default to
-  ``False``;
+* ``episodic_life (bool)`` ends the episode on loss of a life. If the game
+  can continue, automatic reset keeps the remaining lives and the elapsed
+  game steps. Explicit reset starts a new game. Defaults to ``False``.
+* ``zero_discount_on_life_loss (bool)`` sets the dm_env discount to zero
+  even if a lost life does not end the episode. Defaults to ``False``.
 * ``reward_clip (bool)``: whether to change the reward to ``sign(reward)``,
   default to ``False``;
 * ``repeat_action_probability (float)``: the action repeat probability in ALE
@@ -74,6 +74,12 @@ Options
   ``True``.
 * ``full_action_space (bool)``: whether to use full action space of ALE of 18
   actions, default to ``False``.
+
+Gymnasium reports the step limit as ``truncated`` independently of
+``terminated``. Both are true when the episode ends on the last allowed
+step. ``info["terminated"]`` reports only an actual ALE game-over. In
+dm_env a time limit alone gives a LAST step with discount 1. Game-over and
+episodic life loss give a LAST step with discount 0.
 
 
 Observation Space

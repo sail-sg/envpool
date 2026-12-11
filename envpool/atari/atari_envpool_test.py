@@ -171,6 +171,45 @@ class _AtariEnvPoolTest(parameterized.TestCase):
                 np.testing.assert_array_equal(reward, ts.reward)
                 np.testing.assert_array_equal(term | trunc, ts.last())
 
+    def test_life_loss_keeps_the_game_clock(self) -> None:
+        """A life can cut the discount or end an episode within a game."""
+        fire = np.array([1], np.int32)
+        with closing(
+            make_dm("Breakout-v5", seed=0, zero_discount_on_life_loss=True)
+        ) as dm:
+            lives = dm.reset().observation.lives[0]
+            for step in range(1, 501):
+                ts = dm.step(fire)
+                self.assertTrue(ts.mid()[0], f"Breakout ended at step {step}")
+                if ts.observation.lives[0] < lives:
+                    self.assertEqual(ts.discount[0], 0)
+                    break
+                self.assertEqual(ts.discount[0], 1)
+            else:
+                self.fail("Breakout never lost a life")
+
+        with closing(
+            make_gym(
+                "Breakout-v5",
+                seed=0,
+                episodic_life=True,
+                max_episode_steps=step + 1,
+            )
+        ) as gym:
+            gym.reset()
+            for _ in range(step):
+                _, _, terminated, truncated, info = gym.step(fire)
+            self.assertTrue(terminated[0])
+            self.assertFalse(truncated[0] or info["terminated"][0])
+            _, _, terminated, truncated, info = gym.step(fire)
+            self.assertFalse(terminated[0] or truncated[0])
+            self.assertEqual(info["lives"][0], lives - 1)
+            self.assertEqual(info["elapsed_step"][0], step)
+            _, _, terminated, truncated, info = gym.step(fire)
+            self.assertFalse(terminated[0])
+            self.assertTrue(truncated[0])
+            self.assertEqual(info["elapsed_step"][0], step + 1)
+
     def test_reset_life(self) -> None:
         """Issue 171."""
         for env_id in [

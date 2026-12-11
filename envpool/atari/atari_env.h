@@ -101,7 +101,8 @@ class AtariEnvFns {
       throw std::invalid_argument(
           "noop_max must be nonnegative and stack_num and frame_skip positive");
     }
-    return MakeDict("obs"_.Bind(Spec<uint8_t>(
+    return MakeDict(TerminationSpec(conf),
+                    "obs"_.Bind(Spec<uint8_t>(
                         {conf["stack_num"_] * (conf["gray_scale"_] ? 1 : 3),
                          conf["img_height"_], conf["img_width"_]},
                         {0, 255})),
@@ -138,9 +139,9 @@ class AtariEnvFns {
 using FrameSpec = Spec<uint8_t>;
 
 template <bool kContinuous>
-class Atari : public Env<EnvSpec<AtariEnvFns<kContinuous>>>,
+class Atari : public TimeLimitEnv<EnvSpec<AtariEnvFns<kContinuous>>>,
               public RenderableEnv {
-  using Base = Env<EnvSpec<AtariEnvFns<kContinuous>>>;
+  using Base = TimeLimitEnv<EnvSpec<AtariEnvFns<kContinuous>>>;
 
  public:
   static constexpr bool kCheckFiniteActions = kContinuous;
@@ -151,11 +152,10 @@ class Atari : public Env<EnvSpec<AtariEnvFns<kContinuous>>>,
   const int kRawSize = kRawWidth * kRawHeight;
   std::unique_ptr<ale::ALEInterface> env_;
   ale::ActionVect action_set_;
-  int max_episode_steps_, elapsed_step_, stack_num_, frame_skip_;
+  int elapsed_step_, life_step_limit_{0}, stack_num_, frame_skip_;
   bool fire_reset_{false}, reward_clip_, zero_discount_on_life_loss_;
   bool gray_scale_, episodic_life_, use_inter_area_resize_;
-  bool done_{true};
-  int lives_;
+  int lives_{0};
   FrameSpec raw_spec_, resize_spec_, transpose_spec_;
   std::deque<Array> stack_buf_;
   std::vector<Array> maxpool_buf_;
@@ -167,8 +167,7 @@ class Atari : public Env<EnvSpec<AtariEnvFns<kContinuous>>>,
   Atari(const typename Base::Spec& spec, int env_id)
       : Base(spec, env_id),
         env_(new ale::ALEInterface()),
-        max_episode_steps_(spec.config["max_episode_steps"_]),
-        elapsed_step_(max_episode_steps_),
+        elapsed_step_(spec.config["max_episode_steps"_]),
         stack_num_(spec.config["stack_num"_]),
         frame_skip_(spec.config["frame_skip"_]),
         reward_clip_(spec.config["reward_clip"_]),
@@ -205,34 +204,35 @@ class Atari : public Env<EnvSpec<AtariEnvFns<kContinuous>>>,
   }
 
   void Reset() override {
-    int noop = dist_noop_(this->gen_) - static_cast<int>(fire_reset_);
+    const int limit = this->spec_.config["max_episode_steps"_];
     bool push_all = false;
     if (this->force_reset_ || !episodic_life_ || env_->game_over() ||
-        elapsed_step_ >= max_episode_steps_) {
+        elapsed_step_ >= limit) {
       env_->reset_game();
       elapsed_step_ = 0;
       push_all = true;
     }
-    while (noop-- > 0) {
-      env_->act(ale::PLAYER_A_NOOP);
+    int frames =
+        std::max(dist_noop_(this->gen_), static_cast<int>(fire_reset_));
+    for (; frames > 0; --frames) {
+      env_->act(fire_reset_ && frames == 1 ? ale::PLAYER_A_FIRE
+                                           : ale::PLAYER_A_NOOP);
       if (env_->game_over()) {
         env_->reset_game();
+        elapsed_step_ = 0;
         push_all = true;
       }
     }
-    if (fire_reset_) {
-      env_->act(ale::PLAYER_A_FIRE);
-    }
+    // CurrentStep restarts after each life. The time limit spans the game.
+    life_step_limit_ = limit - elapsed_step_;
     ReadScreen(maxpool_buf_[0], gray_scale_);
     PushStack(push_all, false);
-    done_ = false;
-    lives_ = env_->lives();
-    WriteState(0.0, 1.0, 0.0);
+    WriteState(0.0f, false);
   }
 
   void Step(const typename Base::Action& action) override {
     float reward = 0.0;
-    done_ = false;
+    bool game_over = false;
     const auto& a = action["action"_];
     ale::Action act;
     float strength = 1.0f;
@@ -244,10 +244,10 @@ class Atari : public Env<EnvSpec<AtariEnvFns<kContinuous>>>,
       act = action_set_[static_cast<int>(a)];
     }
     int skip_id = frame_skip_;
-    for (; skip_id > 0 && !done_; --skip_id) {
+    for (; skip_id > 0 && !game_over; --skip_id) {
       reward += env_->act(act, strength);
-      done_ = env_->game_over();
-      if (skip_id <= 2 || done_) {
+      game_over = env_->game_over();
+      if (skip_id <= 2 || game_over) {
         // Early game-over has just one terminal frame, even when neither
         // of the planned pooling frames has been reached.
         const int buffer = frame_skip_ > 1 && skip_id == 1 ? 1 : 0;
@@ -257,29 +257,8 @@ class Atari : public Env<EnvSpec<AtariEnvFns<kContinuous>>>,
     // push the maxpool outcome to the stack_buf
     PushStack(false, frame_skip_ > 1 && skip_id == 0);
     ++elapsed_step_;
-    done_ |= (elapsed_step_ >= max_episode_steps_);
-    if (episodic_life_ && 0 < env_->lives() && env_->lives() < lives_) {
-      done_ = true;
-    }
-    float discount;
-    if (zero_discount_on_life_loss_) {
-      discount = static_cast<float>(lives_ == env_->lives() && !done_);
-    } else {
-      discount = 1.0f - static_cast<float>(done_);
-    }
-    float info_reward = reward;
-    if (reward_clip_) {
-      if (reward > 0) {
-        reward = 1;
-      } else if (reward < 0) {
-        reward = -1;
-      }
-    }
-    lives_ = env_->lives();
-    WriteState(reward, discount, info_reward);
+    WriteState(reward, game_over);
   }
-
-  bool IsDone() override { return done_; }
 
   std::pair<int, int> RenderSize(int width, int height) const override {
     return {width > 0 ? width : kRawWidth, height > 0 ? height : kRawHeight};
@@ -297,6 +276,8 @@ class Atari : public Env<EnvSpec<AtariEnvFns<kContinuous>>>,
   }
 
  private:
+  int CurrentMaxEpisodeSteps() const override { return life_step_limit_; }
+
   void ReadScreen(Array& frame, bool grayscale) {
     auto* pixels = static_cast<uint8_t*>(frame.Data());
     auto* screen = env_->getScreen().getArray();
@@ -308,19 +289,22 @@ class Atari : public Env<EnvSpec<AtariEnvFns<kContinuous>>>,
     }
   }
 
-  void WriteState(float reward, float discount, float info_reward) {
-    auto state = this->Allocate();
-    state["discount"_] = discount;
-    state["trunc"_] = done_ && (elapsed_step_ >= max_episode_steps_);
-    state["reward"_] = reward;
+  void WriteState(float reward, bool game_over) {
+    const int lives = env_->lives();
+    const bool lost_life = this->CurrentStep() > 0 && lives < lives_;
+    lives_ = lives;
+    const bool terminated =
+        game_over || (episodic_life_ && lost_life && lives > 0);
+    auto state = this->Transition(
+        reward_clip_ ? std::clamp(reward, -1.0f, 1.0f) : reward, terminated);
+    if (zero_discount_on_life_loss_ && lost_life) {
+      state["discount"_] = 0.0f;
+    }
     state["info:lives"_] = lives_;
-    state["info:reward"_] = info_reward;
-    state["info:terminated"_] = env_->game_over();
+    state["info:reward"_] = reward;
+    state["info:terminated"_] = game_over;
     const auto& ram = env_->getRAM();
     state["info:ram"_].Assign(ram.array(), ram.size());
-    // overwrite current_step to make sure
-    // episodic_life == True behaves correctly
-    // see Issue #179
     state["elapsed_step"_] = elapsed_step_;
     for (int i = 0; i < stack_num_; ++i) {
       state["obs"_]

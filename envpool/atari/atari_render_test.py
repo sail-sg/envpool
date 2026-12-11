@@ -20,7 +20,7 @@ import numpy as np
 from absl.testing import absltest
 
 import envpool.atari.registration as reg
-from envpool.registration import make_gym
+from envpool.registration import make_dm, make_gym
 
 _TASK_IDS = tuple(
     f"{''.join(piece.capitalize() for piece in game.split('_'))}-v5"
@@ -74,25 +74,53 @@ class AtariRenderTest(absltest.TestCase):
                 finally:
                     env.close()
 
-    def test_game_over_during_frame_skip_returns_final_screen(self) -> None:
-        """An early terminal step must include the actual last ALE frame."""
-        with closing(
-            make_gym(
-                "Pong-v5",
-                render_mode="rgb_array",
-                gray_scale=False,
-                stack_num=1,
-                img_height=210,
-                img_width=160,
-                frame_skip=25_000,
-            )
-        ) as env:
-            env.reset()
-            obs, _, terminated, _, _ = env.step(np.array([1]))
-            self.assertTrue(terminated[0])
-            np.testing.assert_array_equal(
-                obs.transpose(0, 2, 3, 1), _render_array(env)
-            )
+    def test_final_screen_and_discount_at_the_time_limit(self) -> None:
+        """FIRE for one frame or until game-over on the last allowed step."""
+        for continuous, fire in (
+            (False, np.array([1], np.int32)),
+            (True, np.array([[0, 0, 1]], np.float32)),
+        ):
+            for skip, game_over in ((1, False), (25_000, True)):
+                options: dict[str, Any] = {
+                    "seed": 0,
+                    "continuous": continuous,
+                    "frame_skip": skip,
+                    "max_episode_steps": 1,
+                }
+                with (
+                    self.subTest(continuous=continuous, skip=skip),
+                    closing(make_dm("Pong-v5", **options)) as dm,
+                    closing(
+                        make_gym(
+                            "Pong-v5",
+                            render_mode="rgb_array",
+                            gray_scale=False,
+                            stack_num=1,
+                            img_height=210,
+                            img_width=160,
+                            **options,
+                        )
+                    ) as gym,
+                ):
+                    gym.reset()
+                    dm.reset()
+                    obs, _, terminated, truncated, info = gym.step(fire)
+                    ts = dm.step(fire)
+                    self.assertEqual(terminated[0], game_over)
+                    self.assertTrue(truncated[0])
+                    self.assertEqual(info["terminated"][0], game_over)
+                    self.assertTrue(ts.last()[0])
+                    self.assertEqual(ts.discount[0], float(not game_over))
+                    self.assertEqual(ts.observation.terminated[0], game_over)
+                    np.testing.assert_array_equal(
+                        obs.transpose(0, 2, 3, 1), _render_array(gym)
+                    )
+                    _, _, terminated, truncated, info = gym.step(fire)
+                    ts = dm.step(fire)
+                    self.assertFalse(terminated[0] or truncated[0])
+                    self.assertEqual(info["elapsed_step"][0], 0)
+                    self.assertTrue(ts.first()[0])
+                    self.assertEqual(ts.discount[0], 1)
 
     def test_render_is_batch_consistent_for_representative_task(self) -> None:
         """Batch render output should match per-env renders for Pong."""
