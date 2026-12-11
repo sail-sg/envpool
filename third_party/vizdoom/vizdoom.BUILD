@@ -13,6 +13,7 @@
 # limitations under the License.
 
 load("@envpool//third_party:common.bzl", "template_rule")
+load("@envpool//third_party/vizdoom:repo.bzl", "VIZDOOM_VERSION")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 
 config_setting(

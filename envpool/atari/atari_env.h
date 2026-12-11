@@ -18,6 +18,7 @@
 #define ENVPOOL_ATARI_ATARI_ENV_H_
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <deque>
 #include <memory>
@@ -44,8 +45,12 @@ static bool verbosity_off = TurnOffVerbosity();
 template <typename Config>
 void LoadRom(ale::ALEInterface* env, const Config& conf) {
   env->loadROM(conf["base_path"_] + "/atari/roms/" + conf["task"_] + ".bin");
-  if (conf["mode"_] >= 0) env->setMode(conf["mode"_]);
-  if (conf["difficulty"_] >= 0) env->setDifficulty(conf["difficulty"_]);
+  if (conf["mode"_] >= 0) {
+    env->setMode(conf["mode"_]);
+  }
+  if (conf["difficulty"_] >= 0) {
+    env->setDifficulty(conf["difficulty"_]);
+  }
 }
 
 inline ale::Action Joystick(float radius, float angle, float fire,
@@ -55,14 +60,19 @@ inline ale::Action Joystick(float radius, float angle, float fire,
   };
   const int x = axis(radius * std::cos(angle));
   const int y = axis(radius * std::sin(angle));
-  constexpr ale::Action directions[3][3] = {
-      {ale::PLAYER_A_DOWNLEFT, ale::PLAYER_A_DOWN, ale::PLAYER_A_DOWNRIGHT},
-      {ale::PLAYER_A_LEFT, ale::PLAYER_A_NOOP, ale::PLAYER_A_RIGHT},
-      {ale::PLAYER_A_UPLEFT, ale::PLAYER_A_UP, ale::PLAYER_A_UPRIGHT},
+  constexpr std::array directions{
+      std::array{ale::PLAYER_A_DOWNLEFT, ale::PLAYER_A_DOWN,
+                 ale::PLAYER_A_DOWNRIGHT},
+      std::array{ale::PLAYER_A_LEFT, ale::PLAYER_A_NOOP, ale::PLAYER_A_RIGHT},
+      std::array{ale::PLAYER_A_UPLEFT, ale::PLAYER_A_UP, ale::PLAYER_A_UPRIGHT},
   };
   auto direction = directions[y][x];
-  if (fire <= threshold) return direction;
-  if (direction == ale::PLAYER_A_NOOP) return ale::PLAYER_A_FIRE;
+  if (fire <= threshold) {
+    return direction;
+  }
+  if (direction == ale::PLAYER_A_NOOP) {
+    return ale::PLAYER_A_FIRE;
+  }
   // ALE lists the same eight directions again with the fire button held.
   return static_cast<ale::Action>(direction +
                                   (ale::PLAYER_A_UPFIRE - ale::PLAYER_A_UP));
@@ -107,7 +117,7 @@ class AtariEnvFns {
     }
     if constexpr (kContinuous) {
       const float threshold = conf["continuous_action_threshold"_];
-      if (!(threshold >= 0 && threshold <= 1)) {
+      if (!std::isfinite(threshold) || threshold < 0 || threshold > 1) {
         throw std::invalid_argument(
             "continuous_action_threshold must be in [0, 1]");
       }

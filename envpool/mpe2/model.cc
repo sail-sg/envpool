@@ -1073,7 +1073,9 @@ std::vector<double> Model::Observation(int player) const {
     std::vector<std::pair<double, int>> visible;
     for (int j = 0; j < static_cast<int>(ids.size()); ++j) {
       int i = ids[j];
-      if (i < 0 || !entities[i].alive) continue;
+      if (i < 0 || !entities[i].alive) {
+        continue;
+      }
       double d = Distance(a, entities[i]);
       if (!kOptions.radius || d <= *kOptions.radius) {
         visible.emplace_back(d, j);
@@ -1125,7 +1127,9 @@ std::vector<double> Model::Observation(int player) const {
   if (t == Task::kSimpleAdversary || t == Task::kSimplePush) {
     if (player != 0) {
       pos(p + goals[player]);  // Private goal stays visible.
-      if (t == Task::kSimplePush) Append(&out, a.color);
+      if (t == Task::kSimplePush) {
+        Append(&out, a.color);
+      }
     }
   } else {
     Append(&out, a.pos);
@@ -1152,10 +1156,13 @@ std::vector<double> Model::Observation(int player) const {
     bool compact = kOptions.Compact(kOptions.agent_neighbors);
     if (t == Task::kSimpleWorldComm && compact) {
       for (int i : agents) {
-        onehot(i < 0 ? -1 : i == 0 ? 2 : i < kOptions.adversaries ? 1 : 0, 3);
+        Append(&out, std::array{i >= kOptions.adversaries,
+                                i > 0 && i < kOptions.adversaries, i == 0});
       }
     }
-    if (player >= kOptions.adversaries) Append(&out, forest);
+    if (player >= kOptions.adversaries) {
+      Append(&out, forest);
+    }
     for (std::size_t j = 0; j < agents.size(); ++j) {
       int i = agents[j];
       if (compact || others[j] >= kOptions.adversaries) {

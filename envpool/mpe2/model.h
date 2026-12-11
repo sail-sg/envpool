@@ -41,7 +41,7 @@ struct Options {
   int n, good, adversaries, obstacles, food, forests, collectors, deposits,
       treasures;
   int agent_neighbors{-1}, landmark_neighbors{-1};
-  std::optional<double> radius{};
+  std::optional<double> radius = std::nullopt;
   bool masked{false};
   double local_ratio{0.5}, landmark_range{0.9};
   Variant variant{Variant::kStandard};

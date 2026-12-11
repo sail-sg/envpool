@@ -137,7 +137,9 @@ bool Game::Attack(Pos pos, const std::array<float, 3>& damage, bool can_eat) {
     auto mob = std::find_if(begin, end, [pos](const Mob& m) {
       return m.mask && m.position == pos;
     });
-    if (mob == end) continue;
+    if (mob == end) {
+      continue;
+    }
     attacked = true;
     float amount = 0;
     const auto& defense = full::MOB_TYPE_DEFENSE_MAPPING[mob->type_id][g];
@@ -145,11 +147,15 @@ bool Game::Attack(Pos pos, const std::array<float, 3>& damage, bool can_eat) {
       amount += (1.0f - defense[i]) * damage[i];
     }
     mob->health -= amount;
-    if (mob->health > 0) continue;
+    if (mob->health > 0) {
+      continue;
+    }
     mob->mask = false;
     SetMob(pos, false);
     if (g == 0) {
-      if (!can_eat) continue;
+      if (!can_eat) {
+        continue;
+      }
       state.EatCow(params.classic ? 9 : 7 + 2 * state.player_dexterity);
     } else {
       killed_monster = true;
