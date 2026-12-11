@@ -99,6 +99,7 @@ class Pursuit : public Game {
         freeze_(c["freeze_evaders"_]),
         share_(c["shared_reward"_]),
         surround_(c["surround"_]),
+        squares_(c["task"_] != "sisl/pursuit-v5"),
         window_(c["constraint_window"_]),
         tag_(c["tag_reward"_]),
         capture_(c["catch_reward"_]),
@@ -125,7 +126,7 @@ class Pursuit : public Game {
   envpool::Random rng_;
   cv::Rect bounds_, building_;
   int count_, side_, needed_;
-  bool freeze_, share_, surround_;
+  bool freeze_, share_, surround_, squares_;
   double window_, tag_, capture_, urgency_;
   std::vector<cv::Vec2i> cells_;
   std::vector<cv::Point> pursuers_, evaders_;

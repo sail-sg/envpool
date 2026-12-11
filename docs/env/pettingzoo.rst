@@ -187,6 +187,8 @@ package the team carries. In Pursuit, ``n_pursuers`` controls the team
 size and ``obs_range`` sets the side length of the local map.
 Pursuit v6 accepts ``center_box_size=(width, height)`` in grid cells.
 Use ``(0, 0)`` for an open map. Omitting it keeps the obstacle from v5.
+Pursuit v6 draws square agents with a count in the center of each cell.
+Pursuit v5 keeps the circular markers.
 Both ID spellings remain available for the previous versions of Go,
 Multiwalker and Pursuit.
 

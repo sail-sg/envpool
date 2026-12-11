@@ -220,18 +220,28 @@ cv::Mat Pursuit::Draw() const {
                     patch);
   }
   for (int layer : {1, 0}) {
+    const cv::Scalar color =
+        layer ? cv::Scalar(0, 0, 255) : cv::Scalar(255, 0, 0);
     for (auto p : layer != 0 ? evaders_ : pursuers_) {
-      cv::circle(frame, p * 30 + cv::Point(15, 15), 10,
-                 layer != 0 ? cv::Scalar(0, 0, 255) : cv::Scalar(255, 0, 0),
-                 -1);
+      if (squares_) {
+        frame(cv::Rect(p * 30 + cv::Point(3, 3), cv::Size(24, 24)))
+            .setTo(color);
+      } else {
+        cv::circle(frame, p * 30 + cv::Point(15, 15), 10, color, -1);
+      }
     }
   }
   for (int layer : {1, 0}) {
     for (auto p : layer != 0 ? evaders_ : pursuers_) {
       int count = cells_[Index(p)][layer];
-      Label(frame, 15, count < 10 ? std::to_string(count) : "+",
-            p * 30 + cv::Point(20, layer != 0 ? 23 : 8),
-            layer != 0 ? std::array{0, 255, 255} : std::array{255, 255, 0});
+      const auto text = count < 10 ? std::to_string(count) : "+";
+      if (squares_) {
+        // The digit ink covers 15 pixels of the 20-pixel font height.
+        Label(frame, 20, text, p * 30 + cv::Point(15, 18), {255, 255, 255});
+      } else {
+        Label(frame, 15, text, p * 30 + cv::Point(20, layer ? 23 : 8),
+              layer ? std::array{0, 255, 255} : std::array{255, 255, 0});
+      }
     }
   }
   return frame;
