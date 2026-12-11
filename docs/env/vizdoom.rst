@@ -7,6 +7,12 @@ The wheel includes the matching ``.cfg`` files. Maps and ``freedoom2.wad`` come
 from ``envpool-assets``. Several scenarios now disable screen flashes.
 When ViZDoom ends an episode without producing another screen buffer, EnvPool
 keeps the last frame and uses the final game variables for rewards and info.
+Fatal hits reduce health to zero. Deaths, lost frags and remaining health
+all contribute to the default reward on the last step.
+
+All scenarios, including ``BasicAudio-v1`` and ``BasicNotifications-v1``,
+return images and game variables. Audio and notification buffers are outside
+the observation space. Audio capture is disabled so the game can run headless.
 
 
 Render Compare
@@ -175,6 +181,8 @@ Available Tasks
 ---------------
 
 * ``Basic-v1``
+* ``BasicAudio-v1``
+* ``BasicNotifications-v1``
 * ``Cig-v1``
 * ``D1Basic-v1``
 * ``D2Navigation-v1``

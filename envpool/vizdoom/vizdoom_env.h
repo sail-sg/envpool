@@ -17,6 +17,7 @@
 #ifndef ENVPOOL_VIZDOOM_VIZDOOM_ENV_H_
 #define ENVPOOL_VIZDOOM_VIZDOOM_ENV_H_
 
+#include <algorithm>
 #include <array>
 #include <cctype>
 #include <deque>
@@ -205,6 +206,9 @@ class VizdoomEnv : public TimeLimitEnv<VizdoomEnvSpec>, public RenderableEnv {
       dg_->setScreenResolution(RES_320X240);
     }
     dg_->setWindowVisible(false);
+    // EnvPool exposes screen and game variables. Capturing unused audio
+    // would require an OpenAL device even on headless machines.
+    dg_->setAudioBufferEnabled(false);
     dg_->addGameArgs(spec.config["game_args"_]);
     dg_->setMode(PLAYER);
     // EnvPool applies the limit in policy steps and keeps the last frame.
@@ -353,7 +357,7 @@ class VizdoomEnv : public TimeLimitEnv<VizdoomEnvSpec>, public RenderableEnv {
       }
     }
     if (is_reset) {
-      last_gvs_ = initial_gvs_ = gvs_;
+      initial_gvs_ = gvs_;
       selected_weapon_ = -1;
       selected_weapon_count_ = 0;
     }
@@ -363,7 +367,12 @@ class VizdoomEnv : public TimeLimitEnv<VizdoomEnvSpec>, public RenderableEnv {
     float reward = 0.0;
 
     for (std::size_t i = 0; i < gvs_.size(); ++i) {
-      double delta = gvs_[i] - last_gvs_[i];
+      // A fatal hit can leave the actor with negative health. Charge
+      // only the health that was left and report zero on death.
+      if (gv_list_[i] == HEALTH) {
+        gvs_[i] = std::max(0.0, gvs_[i]);
+      }
+      double delta = is_reset ? 0.0 : gvs_[i] - last_gvs_[i];
       // without this we reward using BFG and shotguns too much
       if (gv_list_[i] == DAMAGECOUNT && delta >= 200) {
         delta = 200;
@@ -373,16 +382,6 @@ class VizdoomEnv : public TimeLimitEnv<VizdoomEnvSpec>, public RenderableEnv {
         curr_weapon = gvs_[i];
       } else if (gv_list_[i] == SELECTED_WEAPON_AMMO) {
         curr_weapon_ammo = gvs_[i];
-      } else if (gv_list_[i] == HEALTH) {
-        // HEALTH -999900: https://github.com/mwydmuch/ViZDoom/issues/202
-        if (last_gvs_[i] < 0 && gvs_[i] < 0) {
-          last_gvs_[i] = gvs_[i] = 100;
-        } else if (gvs_[i] < 0) {
-          gvs_[i] = last_gvs_[i];
-        } else if (last_gvs_[i] < 0) {
-          last_gvs_[i] = gvs_[i];
-        }
-        delta = gvs_[i] - last_gvs_[i];
       }
       if (delta >= 0) {
         reward += static_cast<float>(delta * pos_reward_[i]);

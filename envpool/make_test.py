@@ -346,7 +346,7 @@ class _MakeTest(parameterized.TestCase):
     def test_make_vizdoom(self) -> None:
         with tempfile.TemporaryDirectory() as directory, chdir(directory):
             self.check_render(
-                "MyWayHome-v1",
+                "BasicAudio-v1",
                 render_width=320,
                 render_height=240,
                 use_combined_action=True,

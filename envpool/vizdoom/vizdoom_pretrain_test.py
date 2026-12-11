@@ -13,11 +13,11 @@
 # limitations under the License.
 """VizDoom smoke tests driven by lightweight scripted CV policies."""
 
-import os
 import tempfile
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import chdir, contextmanager
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import cast
 
 import cv2
@@ -25,31 +25,23 @@ import numpy as np
 from absl.testing import absltest
 
 import envpool.vizdoom.registration  # noqa: F401
-from envpool.registration import make_gym
+from envpool.registration import make_gym, make_spec
 
-_PACKAGE_DIR = os.path.dirname(__file__)
 _D1_NUM_ENVS = 4
 _D1_MAX_STEPS = 800
 _D3_NUM_ENVS = 4
 _D3_MAX_STEPS = 600
 
 
-def _get_map_path(path: str) -> str:
-    return os.path.join(_PACKAGE_DIR, "maps", path)
-
-
 @contextmanager
 def _temporary_workdir() -> Iterator[None]:
-    prev_cwd = os.getcwd()
-    with tempfile.TemporaryDirectory(
-        prefix="vizdoom-runtime-", ignore_cleanup_errors=True
-    ) as tempdir:
-        os.mkdir(os.path.join(tempdir, "_vizdoom"))
-        os.chdir(tempdir)
-        try:
-            yield
-        finally:
-            os.chdir(prev_cwd)
+    with (
+        tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory,
+        chdir(directory),
+    ):
+        # Parallel instances share this directory at startup.
+        Path("_vizdoom").mkdir()
+        yield
 
 
 def _active_info(info: dict, keep: np.ndarray, done: np.ndarray) -> dict:
@@ -167,12 +159,14 @@ def _eval_d1() -> tuple[np.ndarray, np.ndarray]:
             "D1Basic-v1",
             num_envs=_D1_NUM_ENVS,
             seed=0,
-            wad_path=_get_map_path("D1_basic.wad"),
-            cfg_path=_get_map_path("D1_basic.cfg"),
             use_combined_action=True,
             stack_num=1,
             frame_skip=1,
             max_episode_steps=_D1_MAX_STEPS,
+            # Score the medikit policy in recovered health points. The
+            # default death and frag penalties are checked in vizdoom_test.
+            reward_config={"HEALTH": [1, 0]},
+            selected_weapon_reward_config={},
             render_mode="rgb_array",
             render_width=240,
             render_height=180,
@@ -509,8 +503,7 @@ def _d3_choose(
 
 
 def _d3_custom_cfg() -> str:
-    with open(_get_map_path("D3_battle.cfg")) as f:
-        cfg = f.read()
+    cfg = Path(make_spec("D3Battle-v1").config.cfg_path).read_text()
     cfg = cfg.replace(
         "screen_resolution = RES_160X120", "screen_resolution = RES_320X240"
     )
@@ -537,31 +530,18 @@ def _d3_custom_cfg() -> str:
     )
 
 
-@contextmanager
-def _d3_cfg_file(prefix: str = "") -> Iterator[str]:
-    fd, path = tempfile.mkstemp(prefix="d3-cv-", suffix=".cfg")
-    os.close(fd)
-    try:
-        with open(path, "w") as f:
-            f.write(prefix + _d3_custom_cfg())
-        yield path
-    finally:
-        if os.path.exists(path):
-            os.remove(path)
-
-
 def _eval_d3(
     num_envs: int = _D3_NUM_ENVS,
-    cfg_prefix: str = "",
     max_steps: int = _D3_MAX_STEPS,
 ) -> tuple[np.ndarray, np.ndarray]:
-    with _temporary_workdir(), _d3_cfg_file(cfg_prefix) as cfg_path:
+    with _temporary_workdir():
+        cfg_path = Path.cwd() / "d3-cv.cfg"
+        cfg_path.write_text(_d3_custom_cfg())
         env = make_gym(
             "D3Battle-v1",
             num_envs=num_envs,
             seed=0,
-            cfg_path=cfg_path,
-            wad_path=_get_map_path("D3_battle.wad"),
+            cfg_path=str(cfg_path),
             use_combined_action=False,
             stack_num=1,
             frame_skip=2,
@@ -617,9 +597,10 @@ class _VizdoomPretrainTest(absltest.TestCase):
         self.assertGreaterEqual(lengths.mean(), 500)
 
     def test_1_d1_basic_cv_policy(self) -> None:
-        rewards, lengths = _eval_d1()
-        self.assertGreaterEqual(rewards.mean(), 0.2)
-        self.assertGreaterEqual(rewards.min(), 0.0)
+        health, lengths = _eval_d1()
+        # Recover a full health bar on average and half a bar in every game.
+        self.assertGreaterEqual(health.mean(), 100.0, health)
+        self.assertGreaterEqual(health.min(), 50.0, health)
         self.assertGreaterEqual(lengths.mean(), 700)
 
 

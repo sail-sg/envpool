@@ -21,7 +21,7 @@ from typing import Any
 import numpy as np
 from absl.testing import absltest, parameterized
 
-import envpool.vizdoom.registration as vizdoom_registration
+import envpool.vizdoom.registration  # noqa: F401
 from envpool.python.seed_test_utils import (
     check_seeded_rollouts,
     registered_task_ids,
@@ -71,14 +71,8 @@ class _VizdoomEnvPoolBasicTest(parameterized.TestCase):
         kwargs: dict[str, Any] = {}
         if task_id == "VizdoomCustom-v1":
             # The custom factory requires caller-supplied scenario files.
-            kwargs = {
-                "cfg_path": os.path.join(
-                    vizdoom_registration.maps_path, "basic.cfg"
-                ),
-                "wad_path": os.path.join(
-                    vizdoom_registration.maps_path, "basic.wad"
-                ),
-            }
+            basic = make_spec("Basic-v1").config
+            kwargs = {"cfg_path": basic.cfg_path, "wad_path": basic.wad_path}
         # The engine writes _vizdoom in cwd, as in the render test harness.
         with (
             TemporaryDirectory(prefix="vizdoom-seed-") as directory,
@@ -101,9 +95,6 @@ class _VizdoomEnvPoolBasicTest(parameterized.TestCase):
             self.assertRaises(RuntimeError),
         ):
             make_gym("Cig-v1", num_envs=1, game_args="")
-
-    def get_path(self, path: str) -> str:
-        return os.path.join("envpool", "vizdoom", "maps", path)
 
     def test_timelimit(
         self, num_envs: int = 5, max_episode_steps: int = 10
@@ -285,6 +276,7 @@ class _VizdoomEnvPoolBasicTest(parameterized.TestCase):
                 self.assertFalse(truncated[0])
                 if terminated[0]:
                     self.assertEqual(info["DEATHCOUNT"][0], 1)
+                    self.assertEqual(info["HEALTH"][0], 0)
                     self.assertEqual(reward[0], -1)
                     break
                 self.assertEqual(reward[0], 0)
@@ -292,13 +284,18 @@ class _VizdoomEnvPoolBasicTest(parameterized.TestCase):
                 self.fail("Standing still never ended the episode")
             self.assertEqual(env.reset()[1]["DEATHCOUNT"][0], 0)
 
-        # Repeat the idle action until death on the only allowed decision.
+        # Dying on the damaging floor costs a frag, one death and all
+        # remaining health, even when it also ends the last decision.
         with closing(
-            make_gym("TakeCover-v1", frame_skip=2100, max_episode_steps=1)
+            make_gym("D1Basic-v1", frame_skip=2100, max_episode_steps=1)
         ) as env:
-            env.reset()
-            _, _, terminated, truncated, info = env.step(idle)
+            _, start = env.reset()
+            _, reward, terminated, truncated, info = env.step(np.zeros((1, 3)))
+            self.assertEqual(info["HEALTH"][0], 0)
             self.assertEqual(info["DEATHCOUNT"][0], 1)
+            self.assertEqual(info["FRAGCOUNT"][0], -1)
+            expected = -1.5 - 0.75 - 0.003 * start["HEALTH"][0]
+            self.assertAlmostEqual(reward[0], expected, places=6)
             self.assertTrue(terminated[0] and truncated[0])
 
 
