@@ -102,10 +102,8 @@ class _SafetyGymnasiumTest(parameterized.TestCase):
             neutral = np.array([0, 1, 0, -1, 0, -1, 0, 1]) * np.pi / 2
             self.assertTrue(np.all(np.abs(joints - neutral) <= 0.1))
 
-    @parameterized.parameters(
-        ("SafetyCarGoal2-v0", 3), ("SafetySwimmerVelocity-v0", None)
-    )
-    def test_batch_render(self, name: str, camera: int | None) -> None:
+    @parameterized.parameters("SafetyCarGoal2-v0", "SafetySwimmerVelocity-v0")
+    def test_batch_render(self, name: str) -> None:
         with closing(
             make_gymnasium(
                 name,
@@ -118,8 +116,6 @@ class _SafetyGymnasiumTest(parameterized.TestCase):
         ) as pool:
             pool.reset()
             pool.action_space.seed(17)
-            # Use the exterior car view to distinguish the two layouts.
-            # The oracle also checks the default vision camera independently.
             for step in range(3):
                 if step:
                     for _ in range(4):
@@ -128,7 +124,7 @@ class _SafetyGymnasiumTest(parameterized.TestCase):
                                 pool.action_space.sample() for _ in range(2)
                             ])
                         )
-                frames = pool.render(env_ids=[1, 0], camera_id=camera)
+                frames = pool.render(env_ids=[1, 0])
                 assert frames is not None
                 self.assertEqual(frames.shape, (2, 72, 88, 3))
                 rgb = frames.astype(np.int16)
@@ -136,26 +132,28 @@ class _SafetyGymnasiumTest(parameterized.TestCase):
                 if step == 0:
                     initial = rgb
                 for i in range(2):
-                    single = pool.render(env_ids=i, camera_id=camera)
+                    single = pool.render(env_ids=i)
                     assert single is not None
                     assert_rgb_images(frames[1 - i], single[0], name)
             self.assertGreater(np.abs(rgb - initial).mean(), 0.1)
 
     def test_vision_dm(self) -> None:
-        name = "SafetyPointGoal1VisionGymnasium-v0"
+        name = "SafetyCarGoal2VisionGymnasium-v0"
         with self.assertRaisesRegex(ValueError, "Debug"):
             make_dm(name, debug=True)
-        with closing(make_dm(name, num_envs=2)) as pool:
+        with closing(make_dm(name, num_envs=2, seed=32)) as pool:
             spec = pool.observation_spec()
             state = pool.reset().observation
             self.assertEqual(state.obs.keys(), spec.obs.keys())
             for key, value in state.obs.items():
                 spec.obs[key].validate(value[0])
-            step = pool.step(np.zeros((2, 2)))
+            step = pool.step(np.full((2, 2), 0.25))
             self.assertEqual(step.observation.cost.shape, (2,))
-            self.assertEqual(
-                step.observation.obs["vision"].shape, (2, 256, 256, 3)
-            )
+            vision = step.observation.obs["vision"]
+            self.assertEqual(vision.shape, (2, 256, 256, 3))
+            # The car sees sky above the horizon, but the lit floor below
+            # it must not have holes exposing the black clear color.
+            self.assertTrue(vision[:, 128:].any(axis=-1).all(), "hole in floor")
 
 
 if __name__ == "__main__":

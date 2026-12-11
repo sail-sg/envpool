@@ -31,11 +31,13 @@ Contact amplifies small initial differences in ``dog``, ``stacker`` and
 ``quadruped``, so these comparisons run for 16, 16 and 64 steps
 respectively. Separate native tests check seeded resets and full rollouts.
 
-``QuadrupedEscape-v1`` samples a smooth terrain on each reset. Since
-EnvPool 1.3.0, it interpolates a coarse grid like ``dm_control``, so the
-same seed can produce different terrain than in earlier releases. The tests
-check the height distribution and roughness along both axes before sharing
-the terrain with ``dm_control``.
+Since EnvPool 1.3.0, ``QuadrupedEscape-v1`` generates smooth terrain by
+interpolating a coarse grid as in ``dm_control``. This consumes fewer random
+draws before sampling the initial orientation. With the same seed as in
+1.2.9, the terrain, starting pose, subsequent resets and rewards can differ.
+Seeded rollouts remain reproducible within a build. The tests check the
+height distribution and roughness along both axes before sharing the terrain
+with ``dm_control``.
 
 
 Render Compare

@@ -14,7 +14,6 @@
 """Compare dm_control frames and batched native camera selection."""
 
 from contextlib import closing
-from typing import Any
 
 import numpy as np
 from absl.testing import absltest, parameterized
@@ -41,26 +40,22 @@ configure_macos_dm_control_renderer()
 _RENDER = dict(render_mode="rgb_array", render_width=96, render_height=72)
 
 
-def _assert_scene(
-    actual: np.ndarray, physics: Any, camera: int, label: str
-) -> None:
-    height, width, _ = actual.shape
-    view = dict(height=height, width=width, camera_id=camera)
-    expected = physics.render(**view)
-    # On hosted CGL a dark corner of the sky gave 1.04/255 mean
-    # error. Bound the whole frame and keep the usual 0.1/255 budget
-    # for geometry, including the ground, and any added bright marks.
-    assert_rgb_images(actual, expected, label, max_mean_error=2)
-    if np.abs(actual.astype(np.int16) - expected).mean() > 0.1:
-        objects = physics.render(**view, segmentation=True)[..., 1] >= 0
-        assert objects.any(), label
-        content = objects | (actual > expected).any(axis=-1)
-        assert_rgb_images(
-            actual[None, content], expected[None, content], f"{label}, scene"
-        )
-
-
 class _MujocoDmcRenderTest(parameterized.TestCase):
+    def test_swimmer_skybox_covers_pixel_view(self) -> None:
+        with closing(
+            make_gymnasium(
+                "SwimmerSwimmer15-v1",
+                seed=0,
+                from_pixels=True,
+                render_width=80,
+                render_height=64,
+            )
+        ) as env:
+            pixels, _ = env.reset()
+            # The skybox and lit scene fill the view. A shared GL backend
+            # can expose the black clear color in both native and oracle RGB.
+            self.assertTrue(pixels.any(axis=1).all(), "hole in Swimmer view")
+
     def test_rgb_array_render_is_batch_consistent(self) -> None:
         with closing(
             make_gymnasium("WalkerWalk-v1", num_envs=2, seed=0, **_RENDER)
@@ -103,9 +98,10 @@ class _MujocoDmcRenderTest(parameterized.TestCase):
                 self.assertEqual(frames.shape, (1, 72, 96, 3))
                 self.assertGreater(int(frames.max()), int(frames.min()))
                 activate_oracle_context(oracle)
-                _assert_scene(
-                    frames[0], oracle.physics, camera, f"{name}, step {step}"
+                expected = oracle.physics.render(
+                    height=72, width=96, camera_id=camera
                 )
+                assert_rgb_images(frames[0], expected, f"{name}, step {step}")
 
 
 if __name__ == "__main__":
