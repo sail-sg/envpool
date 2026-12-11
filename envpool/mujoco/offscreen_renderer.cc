@@ -805,8 +805,8 @@ void OffscreenRenderer::Render(const mjModel* model, mjData* data, int width,
 #if defined(ENVPOOL_HAS_CGL)
   // Software CGL can drop clipped polygons where the viewport touches the
   // framebuffer edge. Leave an even margin to preserve pixel sampling.
-  constexpr int kMargin = 2;
-  if (std::max(width, height) > std::numeric_limits<int>::max() - 2 * kMargin) {
+  constexpr int margin = 2;
+  if (std::max(width, height) > std::numeric_limits<int>::max() - 2 * margin) {
     throw std::out_of_range("render size exceeds framebuffer limits");
   }
   // Hosted software CGL can draw large incorrect shadows during startup, even
@@ -816,27 +816,24 @@ void OffscreenRenderer::Render(const mjModel* model, mjData* data, int width,
     render_passes = 17;
   }
 #else
-  constexpr int kMargin = 0;
+  constexpr int margin = 0;
 #endif
   if (!initialized_) {
     Initialize(model);
   }
   gl_context_->MakeCurrent();
-  int buffer_width = width + 2 * kMargin;
-  int buffer_height = height + 2 * kMargin;
+  int buffer_width = width + 2 * margin;
+  int buffer_height = height + 2 * margin;
   if (!resize_offscreen_) {
     // Keep DMC's larger framebuffer between egocentric and public views.
     buffer_width = std::max(buffer_width, context_.offWidth);
     buffer_height = std::max(buffer_height, context_.offHeight);
   }
-  if (context_.offWidth != buffer_width ||
-      context_.offHeight != buffer_height) {
-    mjr_resizeOffscreen(buffer_width, buffer_height, &context_);
-  }
+  mjr_resizeOffscreen(buffer_width, buffer_height, &context_);
   mjr_setBuffer(mjFB_OFFSCREEN, &context_);
   UpdateCamera(model, data, camera_id, camera_override);
 
-  const mjrRect viewport = {kMargin, kMargin, width, height};
+  const mjrRect viewport = {margin, margin, width, height};
 
   std::size_t frame_bytes =
       static_cast<std::size_t>(width) * height * 3 * sizeof(unsigned char);
