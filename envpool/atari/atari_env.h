@@ -237,7 +237,7 @@ class Atari : public Env<EnvSpec<AtariEnvFns<kContinuous>>>,
     ale::Action act;
     float strength = 1.0f;
     if constexpr (kContinuous) {
-      strength = a[0];
+      strength = std::clamp<float>(a[0], 0.0f, 1.0f);
       act = Joystick(strength, a[1], a[2],
                      this->spec_.config["continuous_action_threshold"_]);
     } else {

@@ -269,16 +269,12 @@ class MujocoEnv : public RenderableEnv {
       int width, int height, int camera_id, unsigned char* rgb,
       const mjvOption* options = nullptr,
       const envpool::mujoco::OffscreenRenderer::DecorateScene& decorate = {}) {
-    const mjvCamera* camera_override = nullptr;
-    if (camera_id == -1 && kUseGymCamera) {
-      // Gymnasium 1.4 initializes the free camera at the first render and
-      // keeps that view as the model moves.
-      if (!gym_camera_) {
-        envpool::mujoco::InitializeGymCamera(model_, data_,
-                                             &gym_camera_.emplace());
-        ConfigureCamera(&*gym_camera_);
-      }
-      camera_override = &*gym_camera_;
+    if (kUseGymCamera && !gym_camera_) {
+      // Like Gymnasium, initialize the free view on the first draw, even
+      // when that draw selects an explicit model camera.
+      envpool::mujoco::InitializeGymCamera(model_, data_,
+                                           &gym_camera_.emplace());
+      ConfigureCamera(&*gym_camera_);
     }
     if (renderer_ == nullptr) {
       // The owned WGL context moves between workers while its window stays
@@ -290,7 +286,8 @@ class MujocoEnv : public RenderableEnv {
           /*borrow_wgl_context=*/false);
     }
     renderer_->Render(model_, data_, width, height, camera_id, rgb,
-                      camera_override, options, false, decorate);
+                      gym_camera_ ? &*gym_camera_ : nullptr, options, false,
+                      decorate);
   }
 
   bool CopyCachedRender(int width, int height, int camera_id,

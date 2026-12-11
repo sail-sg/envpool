@@ -100,6 +100,8 @@ horizontal and vertical stick components select from all 18 actions.
 A component must exceed ``continuous_action_threshold`` in magnitude to
 engage. Fire must exceed the same threshold, which defaults to 0.5.
 Paddle games such as Breakout also use the radius to control movement speed.
+EnvPool clips the radius to the range from 0 to 1 and rejects non-finite
+actions before stepping any game in the batch.
 
 .. code-block:: python
 

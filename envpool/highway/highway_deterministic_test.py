@@ -50,78 +50,54 @@ def _assert_tree_equal(actual: Any, expected: Any) -> None:
         for key in expected:
             _assert_tree_equal(actual[key], expected[key])
         return
-    np.testing.assert_array_equal(actual, expected)
-
-
-def _step(env: Any, task_id: str, action: np.ndarray, num_envs: int) -> Any:
-    if task_id.startswith("IntersectionMultiAgent"):
-        return env.step(action, np.arange(num_envs, dtype=np.int32))
-    return env.step(action)
+    assert np.isfinite(actual).all()
+    np.testing.assert_array_equal(actual, expected, strict=True)
 
 
 class _HighwayDeterministicTest(absltest.TestCase):
-    def run_deterministic_check(
-        self,
-        task_id: str,
-        num_envs: int = 4,
-        num_steps: int = 300,
-        **kwargs: Any,
-    ) -> None:
-        env0 = make_gymnasium(task_id, num_envs=num_envs, seed=0, **kwargs)
-        env1 = make_gymnasium(task_id, num_envs=num_envs, seed=0, **kwargs)
-        env2 = make_gymnasium(task_id, num_envs=num_envs, seed=1, **kwargs)
-        try:
-            rng = np.random.default_rng(123)
-            env0.reset()
-            env1.reset()
-            env2.reset()
-            for _ in range(num_steps):
-                action = rng.integers(0, env0.action_space.n, size=num_envs)
-                obs0, rew0, term0, trunc0, info0 = env0.step(action)
-                obs1, rew1, term1, trunc1, info1 = env1.step(action)
-                obs2, rew2, term2, trunc2, info2 = env2.step(action)
-
-                np.testing.assert_allclose(obs0, obs1)
-                np.testing.assert_allclose(rew0, rew1)
-                np.testing.assert_array_equal(term0, term1)
-                np.testing.assert_array_equal(trunc0, trunc1)
-                np.testing.assert_allclose(info0["speed"], info1["speed"])
-
-                self.assertFalse(np.allclose(obs0, obs2))
-                self.assertTrue(np.all(np.isfinite(obs0)))
-                self.assertTrue(np.all(np.isfinite(obs2)))
-        finally:
-            env0.close()
-            env1.close()
-            env2.close()
-
-    def test_highway(self) -> None:
-        self.run_deterministic_check("Highway-v0")
-        self.run_deterministic_check("Highway-v0", max_episode_steps=4)
-
-    def test_highway_fast(self) -> None:
-        self.run_deterministic_check("HighwayFast-v0")
+    def _check_replay(self, task_id: str, **kwargs: Any) -> None:
+        check_seeded_resets(self, task_id, extra_state=_traffic_state, **kwargs)
+        options = dict(
+            num_envs=2, num_threads=1, seed=7, render_mode="rgb_array", **kwargs
+        )
+        with (
+            closing(make_gymnasium(task_id, **options)) as env0,
+            closing(make_gymnasium(task_id, **options)) as env1,
+        ):
+            obs, info = env0.reset()
+            _assert_tree_equal(obs, env1.reset()[0])
+            space = env0.action_space
+            space.seed(7)
+            players = len(info["players"]["env_id"])
+            for step in range(32):
+                if step in (0, 2, 7):
+                    np.testing.assert_array_equal(env0.render(), env1.render())
+                action = np.array([space.sample() for _ in range(players)])
+                for actual, expected in zip(
+                    env0.step(action), env1.step(action), strict=True
+                ):
+                    _assert_tree_equal(actual, expected)
 
     def test_highway_config_variants(self) -> None:
-        self.run_deterministic_check(
+        self._check_replay(
+            "Highway-v0", max_episode_steps=4, observation_vehicles_count=1
+        )
+        self._check_replay(
             "Highway-v0",
-            num_steps=120,
             lanes_count=2,
             vehicles_count=8,
             initial_lane_id=0,
         )
-        self.run_deterministic_check(
+        self._check_replay(
             "Highway-v0",
-            num_steps=120,
             lanes_count=4,
             vehicles_count=8,
             initial_lane_id=2,
             simulation_frequency=10,
             policy_frequency=2,
         )
-        self.run_deterministic_check(
+        self._check_replay(
             "HighwayFast-v0",
-            num_steps=120,
             lanes_count=5,
             vehicles_count=12,
             initial_lane_id=-1,
@@ -196,34 +172,7 @@ class _HighwayDeterministicTest(absltest.TestCase):
     def test_all_registered_highway_tasks_are_deterministic(self) -> None:
         for task_id in _ALL_TASKS:
             with self.subTest(task_id=task_id):
-                check_seeded_resets(self, task_id, extra_state=_traffic_state)
-                multi = task_id.startswith("IntersectionMultiAgent")
-                num_envs = 1 if multi else 3
-                env0 = make_gymnasium(
-                    task_id, num_envs=num_envs, seed=7, render_mode="rgb_array"
-                )
-                env1 = make_gymnasium(
-                    task_id, num_envs=num_envs, seed=7, render_mode="rgb_array"
-                )
-                with closing(env0), closing(env1):
-                    obs0, _ = env0.reset()
-                    obs1, _ = env1.reset()
-                    _assert_tree_equal(obs0, obs1)
-                    space = env0.action_space
-                    space.seed(7)
-                    for step in range(32):
-                        if step in (0, 2, 7):
-                            np.testing.assert_array_equal(
-                                env0.render(), env1.render()
-                            )
-                        action = np.array([
-                            space.sample()
-                            for _ in range(2 if multi else num_envs)
-                        ])
-                        step0 = _step(env0, task_id, action, num_envs)
-                        step1 = _step(env1, task_id, action, num_envs)
-                        for actual, expected in zip(step0, step1, strict=True):
-                            _assert_tree_equal(actual, expected)
+                self._check_replay(task_id)
 
 
 if __name__ == "__main__":

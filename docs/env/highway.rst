@@ -1,12 +1,9 @@
 Highway
 #######
 
-EnvPool supports the tasks registered by `highway-env 1.12.2
-<https://github.com/Farama-Foundation/HighwayEnv/tree/v1.12.2>`_. The implementation is
-native C++ inside EnvPool; it does not call back into the upstream Python
-environment at runtime. ``highway-v0`` and ``highway-fast-v0`` use the aligned
-straight-road C++ backend, and the remaining upstream IDs use native EnvPool
-task backends with matching public observation/action spaces.
+EnvPool runs all tasks registered by `highway-env 1.12.2
+<https://github.com/Farama-Foundation/HighwayEnv/tree/v1.12.2>`_ in C++.
+Each task accepts its upstream ID and the corresponding EnvPool ID below.
 
 
 Render Compare
@@ -81,9 +78,11 @@ the episode. The info fields ``parked`` and ``crashed`` distinguish the two.
 The task truncates strictly after ``max_timesteps`` seconds, or after
 ``max_episode_steps`` decisions if that comes first.
 
-The alignment test gives the official environment the native centerline
+The alignment test gives the official environment the native road center line
 and the choice of segments for the parking spots. It reconstructs the
-curbs and spots and simulates the rest of the episode independently.
+curbs and spots and simulates each drive until parking, collision or timeout.
+When a sensor ray is parallel to a curb, the upstream solver can report
+a hit at both origins. The test discards that hit if the origins differ.
 
 All Highway tasks honor shorter ``max_episode_steps`` limits. A pure timeout
 keeps the ``dm_env`` discount at 1. Continuous tasks reject non-finite

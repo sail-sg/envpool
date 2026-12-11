@@ -15,7 +15,9 @@
 
 from __future__ import annotations
 
+from contextlib import closing
 from typing import Any, NamedTuple, cast
+from unittest.mock import patch
 
 import gymnasium as gym
 import numpy as np
@@ -330,28 +332,62 @@ class _HighwayOfficialAlignTest(absltest.TestCase):
     def test_generated_road_matches_official_until_crash_park_or_timeout(
         self,
     ) -> None:
-        # Drive into the curb, park with a generous threshold, and let a
-        # low-speed maneuver expire. The oracle computes each end condition.
-        cases: tuple[
-            tuple[dict[str, Any], tuple[tuple[float, float], ...], str], ...
-        ] = (
-            ({}, ((0.3, 0.35), (0.1, -0.05)), "crashed"),
-            ({"parking_score_threshold": 100.0}, ((0.0, 0.0),), "parked"),
-            ({"max_timesteps": 8}, ((0.02, 0.04), (-0.02, -0.04)), "timeout"),
+        from highway_env.road.generation.engine.gen_utils import (
+            line_intersection_t,
         )
-        for seed, (config, actions, end) in enumerate(cases):
-            with self.subTest(end=end):
+
+        def intersection(
+            a: Any, av: Any, b: Any, bv: Any
+        ) -> tuple[float, float]:
+            t, u = line_intersection_t(a, av, b, bv)
+            # A singular solve returns (0, 0), a false hit on a parallel
+            # curb. Both parameters can be zero only if the origins coincide.
+            if t == u == 0 and not np.array_equal(a, b):
+                return np.inf, np.inf
+            return t, u
+
+        def drive(
+            end: str, seed: int, *actions: tuple[float, float], **config: int
+        ) -> None:
+            with (
+                self.subTest(end=end),
+                patch(
+                    "highway_env.envs.common.observation.line_intersection_t",
+                    intersection,
+                ),
+            ):
                 self._assert_native_single_agent_rollout(
                     _Case("random-road-v0"),
                     seed=seed,
                     oracle_config=config,
                     native_config=config,
                     actions=tuple(
-                        np.array(a, dtype=np.float32) for a in actions
+                        np.array(move, dtype=np.float32) for move in actions
                     ),
                     max_steps=32,
                     expected_end=end,
                 )
+
+        drive("crashed", 0, (0.3, 0.35), (0.1, -0.05))
+        drive("timeout", 2, (0.02, 0.04), (-0.02, -0.04), max_timesteps=8)
+
+        # Find adjacent spots that allow a straight approach on any platform.
+        for seed in range(128):
+            with closing(
+                make_gymnasium("RandomRoad-v0", seed=seed, parking_seed=seed)
+            ) as pool:
+                dx, dy, cosine, _ = pool.reset()[0]["relative_goal"][0]
+            if 0.08 < abs(dx) < 0.12 and abs(dy) < 0.003 and cosine > 0.998:
+                break
+        else:
+            self.fail("No adjacent parking spots on the generated roads")
+
+        # Two seconds accelerating and two braking travel 4*a meters.
+        # Goal offsets are in 100 m units and the acceleration range is ±5.
+        a = 5 * float(dx)
+        drive(
+            "parked", seed, (a, 0), (a, 0), (-a, 0), (-a, 0), parking_seed=seed
+        )
 
     def test_native_parking_steps_match_official_from_patched_state(
         self,

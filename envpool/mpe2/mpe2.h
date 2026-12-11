@@ -56,12 +56,12 @@ Options ReadOptions(const Config& c) {
             c["num_obstacles"_], c["num_food"_],
             c["num_forests"_],   c["num_collectors"_],
             c["num_deposits"_],  c["num_treasures"_]};
-  o.agent_neighbors = c["num_agent_neighbors"_];
+  o.agent_neighbors = c["num_agent_neighbors"_].value_or(-1);
+  o.landmark_neighbors = c["num_landmark_neighbors"_].value_or(-1);
   o.radius = c["radius"_];
   o.masked = c["knn_mode"_] == "masked";
   o.variant = variant;
   o.landmark_range = c["landmark_range"_];
-  o.landmark_neighbors = c["num_landmark_neighbors"_];
   o.local_ratio = c["local_ratio"_];
   o.continuous = c["continuous_actions"_];
   o.rescaling = c["dynamic_rescaling"_];
@@ -81,7 +81,8 @@ class MPE2EnvFns {
         "num_obstacles"_.Bind(-1), "num_food"_.Bind(-1),
         "num_forests"_.Bind(-1), "num_collectors"_.Bind(-1),
         "num_deposits"_.Bind(-1), "num_treasures"_.Bind(-1),
-        "num_agent_neighbors"_.Bind(-1), "num_landmark_neighbors"_.Bind(-1),
+        "num_agent_neighbors"_.Bind(std::optional<int>{-1}),
+        "num_landmark_neighbors"_.Bind(std::optional<int>{-1}),
         "radius"_.Bind(std::optional<double>{}),
         "knn_mode"_.Bind(std::string("compact")), "landmark_range"_.Bind(0.9),
         "local_ratio"_.Bind(0.5), "continuous_actions"_.Bind(Continuous),

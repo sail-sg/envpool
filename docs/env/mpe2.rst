@@ -90,7 +90,8 @@ Options
 * Adversary, Spread, Tag, Push, World Comm, and Collect Treasure support
   partial observations. A positive ``radius`` limits visibility by distance.
   ``num_agent_neighbors`` and ``num_landmark_neighbors`` cap the number of
-  nearest visible neighbors. The default ``-1`` leaves the count unrestricted.
+  nearest visible neighbors. Both ``None`` and the default ``-1`` leave the
+  count unrestricted.
   With a limit, ``knn_mode="compact"`` orders neighbors by distance and
   pads empty slots with zeros. ``knn_mode="masked"`` keeps the full layout
   in world order and zeros hidden entities. World Comm applies forest

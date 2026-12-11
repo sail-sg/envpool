@@ -245,7 +245,13 @@ class _MPE2Test(absltest.TestCase):
                     )
         # Radius alone in compact mode changes the role and velocity slots.
         self._alignment(
-            "simple_tag", "MPE2/SimpleTag-v4", False, 17, radius=0.9
+            "simple_tag",
+            "MPE2/SimpleTag-v4",
+            False,
+            17,
+            radius=0.9,
+            num_agent_neighbors=None,
+            num_landmark_neighbors=None,
         )
 
     def test_render_alignment(self) -> None:

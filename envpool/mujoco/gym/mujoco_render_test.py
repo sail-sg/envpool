@@ -200,22 +200,22 @@ class MujocoRenderTest(absltest.TestCase):
                     set_initial_state(
                         oracle.unwrapped, info["qpos0"][0], info["qvel0"][0]
                     )
-                    _check_view(render_array(env)[0], oracle)
                     if task_id == "HalfCheetah-v5":
-                        # Move away from the initial camera center, then
-                        # switch to the XML camera and back.
+                        # Open with an XML camera, then move away. The free
+                        # view must still be centered on the initial scene.
+                        renderer = cast(Any, oracle.unwrapped).mujoco_renderer
+                        renderer.camera_id = 0
+                        _check_view(
+                            cast(np.ndarray, env.render(camera_id=0))[0], oracle
+                        )
                         for t in range(15):
                             action = np.sin(t + np.arange(6)).astype(np.float32)
                             env.step(action[None])
                             oracle.step(action)
-                        renderer = cast(Any, oracle.unwrapped).mujoco_renderer
-                        renderer.camera_id = 0
                         tracked = cast(np.ndarray, env.render(camera_id=0))[0]
                         _check_view(tracked, oracle)
                         renderer.camera_id = -1
-                        free = render_array(env)[0]
-                        _check_view(free, oracle)
-                        self.assertFalse(np.array_equal(tracked, free))
+                    _check_view(render_array(env)[0], oracle)
                 finally:
                     close_oracle(oracle.unwrapped)
                     env.close()
