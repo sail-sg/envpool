@@ -1,8 +1,10 @@
 absl-py==2.5.0
+attrs==26.1.0 ; python_full_version < '3.13'
 cloudpickle==3.1.2
 contourpy==1.4.0
 cycler==0.12.1
 dm-env==2.0
+dm-tree==0.1.10 ; python_full_version < '3.13'
 etils[epath]==1.14.0 ; python_full_version < '3.13'
 farama-notifications==0.0.6
 fonttools==4.63.0
@@ -33,5 +35,6 @@ setuptools==84.0.0
 six==1.17.0
 typing-extensions==4.16.0
 wheel==0.48.0
+wrapt==2.3.0 ; python_full_version < '3.13'
 xmltodict==1.0.3
 zipp==4.1.0 ; python_full_version < '3.13'

@@ -75,6 +75,7 @@ def sync_walkers(native: Any, oracle: Any) -> tuple:
 
 class _SISLTest(absltest.TestCase):
     def test_pursuit(self) -> None:
+        kwargs: dict[str, Any]
         for kwargs in (
             {},
             dict(

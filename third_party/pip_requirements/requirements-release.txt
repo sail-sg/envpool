@@ -15,6 +15,7 @@ mujoco==3.11.0; python_version == "3.12"
 pyyaml==6.0.4
 xmltodict==1.0.3
 # Export Melting Pot game definitions at build time.
+dm-tree==0.1.10; python_version == "3.12"
 immutabledict==4.3.1
 ml-collections==1.1.0
 networkx==3.6.1

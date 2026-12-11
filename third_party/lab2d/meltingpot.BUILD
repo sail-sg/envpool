@@ -9,6 +9,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+load("@envpool//envpool:requirements.bzl", "requirement")
 load("@rules_python//python:defs.bzl", "py_library")
 
 package(default_visibility = ["//visibility:public"])
@@ -45,7 +46,10 @@ py_library(
         exclude = ["**/*_test.py"],
     ),
     imports = ["."],
-    deps = ["@lab2d//:oracle"],
+    deps = [
+        "@lab2d//:oracle",
+        requirement("dm-tree"),
+    ],
 )
 
 py_library(

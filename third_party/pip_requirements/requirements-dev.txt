@@ -4,6 +4,7 @@ setuptools==84.0.0
 wheel
 numpy>=2,<3
 dm-env==2.0
+dm-tree==0.1.10
 gymnasium==1.4.0
 gymnasium-robotics==1.4.2
 highway-env==1.12.1
