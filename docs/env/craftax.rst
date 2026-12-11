@@ -7,7 +7,7 @@ survival game. Full Craftax adds nine floors, dungeons, equipment, elemental
 combat, spells, potions, and a final boss.
 
 EnvPool implements both games and their renderers in C++. The reference is
-Craftax v1.6.1, commit ``c3c2e0d038c4e641f9481320c158f457f30c28f3``.
+Craftax v1.7.0, commit ``d8499d3da008f21c8b67404aae72551c9b1d636a``.
 Craftax, JAX, and Flax are not runtime dependencies. The extension embeds only
 PNG textures referenced by the official renderer; no Python game code or
 training assets are loaded at runtime. The upstream MIT license is included
@@ -167,9 +167,9 @@ Oracle rollouts start from the native world after checking the generated
 terrain, ladders, lighting, and items. Both implementations step the same
 actions independently through episode end, with random spawns and loot
 covered in separate tests. Directed fixtures exercise combat and specific
-actions from a known initial state, including Classic's activation of
-positive-health mob slots during interaction. In the chest fixtures, the
-tests compare the opening, guaranteed rewards, and transition outputs
+actions from a known initial state. In Classic, interacting with a live mob
+leaves despawned mobs inactive even if they still have positive health.
+In the chest fixtures, the tests compare the opening, guaranteed rewards, and transition outputs
 before copying the separately checked random loot for the rest of the rollout.
 
 The ``initial_state`` configuration accepts a diagnostic snapshot for the

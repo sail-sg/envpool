@@ -136,7 +136,7 @@ struct Player {
   int Collect(int* block, envpool::Random& rng);
   int Place(int action, int* block, Rules rules);
   int Damage(Rules rules) const;
-  void EatCow();
+  void EatCow(int max_food = 9);
   void UpdateLife();
 };
 

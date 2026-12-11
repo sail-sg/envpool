@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 //
-// Adapted from Craftax v1.6.1, copyright (c) 2024 Michael Matthews, MIT.
+// Adapted from Craftax v1.7.0, copyright (c) 2024 Michael Matthews, MIT.
 
 #include <algorithm>
 #include <vector>
@@ -83,12 +83,6 @@ void Game::ClassicWorld() {
   // The upstream empty-candidate fallback is the first cell.
   state.map[std::max(0, chosen)] =
       params.always_diamond ? b::DIAMOND : b::STONE;
-  for (auto& mob : state.melee_mobs) {
-    mob.health = 1;
-  }
-  for (auto& mob : state.passive_mobs) {
-    mob.health = static_cast<float>(params.cow_health);
-  }
   std::fill(state.mob_projectile_directions.begin(),
             state.mob_projectile_directions.end(), Pos{1, 1});
 }

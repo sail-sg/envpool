@@ -201,7 +201,7 @@ def world_metadata(path: Path, blocks: dict) -> list[str]:
 def generate(classic: Path, full: Path, world: Path | None = None) -> str:
     """Generate enums directly from the pinned source declarations."""
     out = [
-        "// Generated from Craftax v1.6.1; do not edit.",
+        "// Generated from Craftax; do not edit.",
         "// Upstream copyright (c) 2024 Michael Matthews, MIT license.",
         "#ifndef THIRD_PARTY_CRAFTAX_CONSTANTS_H_",
         "#define THIRD_PARTY_CRAFTAX_CONSTANTS_H_",
@@ -291,7 +291,7 @@ def generate(classic: Path, full: Path, world: Path | None = None) -> str:
 def info_metadata(classic: Path, full: Path) -> str:
     """Generate typed EnvPool information keys from upstream achievements."""
     lines = [
-        "// Generated from Craftax v1.6.1; MIT license.",
+        "// Generated from Craftax; MIT license.",
         "#ifndef THIRD_PARTY_CRAFTAX_INFO_H_",
         "#define THIRD_PARTY_CRAFTAX_INFO_H_",
         "namespace craftax {",
