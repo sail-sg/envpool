@@ -54,9 +54,9 @@ Options
   only the last frame would be kept, default to ``4``;
 * ``use_inter_area_resize (bool)``: whether to use ``cv::INTER_AREA`` for
   image resize, default to ``True``;
-* ``episodic_life (bool)`` ends the episode when the player dies. Automatic
-  reset after a respawn keeps the game clock. Explicit reset starts a new
-  game. Defaults to ``False``.
+* ``episodic_life (bool)`` ends the episode when the player dies. If the
+  game continues, automatic reset keeps the elapsed steps. Explicit reset
+  starts a new game. Defaults to ``False``.
 * ``use_combined_action (bool)``: whether to use a discrete action space as
   action input (for doom game engine), see :ref:`vizdoom_action_space`,
   default to ``False`` (use raw action space);

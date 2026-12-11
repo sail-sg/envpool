@@ -27,8 +27,8 @@ affects pixel observations. To select a model camera, pass its numeric ID as
 ``render_camera_id`` when creating the environment or ``camera_id`` to
 ``render()``. Older IDs retain their previous default view.
 
-These reset frames show EnvPool on the left and the Gymnasium 1.3 reference
-on the right, before the default camera changed.
+Each pair shows EnvPool on the left and Gymnasium 1.4 on the right after
+reset, with the same initial joint positions and velocities.
 
 .. image:: ../_static/render_samples/mujoco_gym_official_compare.png
     :width: 900px
