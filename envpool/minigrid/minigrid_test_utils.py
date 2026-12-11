@@ -92,7 +92,7 @@ def _load_layout(env: Any, state: Any) -> None:
 
 
 def _reset_wfc(oracle: gym.Env, state: Any, seed: int | None) -> None:
-    # MiniGrid 3.1.0 wheels omit the WFC pattern PNGs. Supply the native
+    # MiniGrid 3.3.0 wheels omit the WFC pattern PNGs. Supply the native
     # layout only during this reset. WFCEnv still computes the initial
     # observation, transitions, rewards and frames.
     env = cast(Any, oracle.unwrapped)

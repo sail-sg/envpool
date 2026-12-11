@@ -491,7 +491,7 @@ class _MakeTest(parameterized.TestCase):
             for task_id in envpool.list_all_envs()
             if task_id.startswith("BabyAI-")
         )
-        self.assertLen(task_ids, 96)
+        self.assertLen(task_ids, 103)
         self.check_public_resets(task_ids)
 
     def test_make_gfootball(self) -> None:

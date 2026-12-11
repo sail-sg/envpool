@@ -35,7 +35,7 @@ labmaze==1.0.6
 lxml==6.1.2
 markupsafe==3.0.3
 matplotlib==3.11.2
-minigrid[wfc]==3.1.0
+minigrid[wfc]==3.3.0
 ml-collections==1.1.0
 ml-dtypes==0.6.0
 mujoco==3.11.0
