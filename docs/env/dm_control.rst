@@ -23,11 +23,21 @@ converted into ``DomainNameTaskName-v1`` in envpool, e.g.,
   # equal to
   envpool.make_dm("BallInCupCatch-v1", num_envs=1)
 
-EnvPool implements the ``suite.ALL_TASKS`` task set from
-``dm_control==1.0.44``.
+EnvPool implements all 51 tasks in ``suite.ALL_TASKS``. Alignment tests
+copy the initial physics state, solver warm start and randomized model
+parameters into ``dm_control``. Both environments then step independently
+under the same actions. Most comparisons run for up to 1,000 steps.
+Contact amplifies small initial differences in ``dog``, ``stacker`` and
+``quadruped``, so these comparisons run for 16, 16 and 64 steps
+respectively. Separate native tests check seeded resets and full rollouts.
 
-Composer locomotion examples and Soccer are covered separately in
-:doc:`dm_control_locomotion`.
+Since EnvPool 1.3.0, ``QuadrupedEscape-v1`` generates smooth terrain by
+interpolating a coarse grid as in ``dm_control``. This consumes fewer random
+draws before sampling the initial orientation. With the same seed as in
+1.2.9, the terrain, starting pose, subsequent resets and rewards can differ.
+Seeded rollouts remain reproducible within a build. The tests check the
+height distribution and roughness along both axes before sharing the terrain
+with ``dm_control``.
 
 
 Render Compare
@@ -52,7 +62,7 @@ AcrobotSwingup-v1, AcrobotSwingupSparse-v1
   ``velocity (2)``;
 - Action spec: ``(1)``, with range ``[-1, 1]``;
 - ``frame_skip``: 1;
-- ``max_episode_stes``: 1000;
+- ``max_episode_steps``: 1000;
 
 
 BallInCupCatch-v1
@@ -79,7 +89,7 @@ CartpoleBalance-v1, CartpoleBalanceSparse-v1, CartpoleSwingup-v1, CartpoleSwingu
   three_poles, 2 for others)``;
 - Action spec: ``(1)``, with range ``[-1, 1]``;
 - ``frame_skip``: 1;
-- ``max_episode_stes``: 1000;
+- ``max_episode_steps``: 1000;
 
 
 CheetahRun-v1
@@ -241,7 +251,7 @@ PendulumSwingup-v1
   ``velocity (1)``;
 - Action spec: ``(1)``, with range ``[-1, 1]``;
 - ``frame_skip``: 1;
-- ``max_episode_stes``: 1000;
+- ``max_episode_steps``: 1000;
 
 
 PointMassEasy-v1, PointMassHard-v1
@@ -254,7 +264,7 @@ PointMassEasy-v1, PointMassHard-v1
   ``velocity (2)``;
 - Action spec: ``(1)``, with range ``[-1, 1]``;
 - ``frame_skip``: 1;
-- ``max_episode_stes``: 1000;
+- ``max_episode_steps``: 1000;
 
 
 QuadrupedEscape-v1, QuadrupedFetch-v1, QuadrupedRun-v1, QuadrupedWalk-v1

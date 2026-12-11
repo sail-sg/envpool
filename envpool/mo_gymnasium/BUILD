@@ -146,6 +146,7 @@ py_test(
     name = "mo_gymnasium_test",
     size = "enormous",
     srcs = ["mo_gymnasium_test.py"],
+    env = {"MPL_IGNORE_SYSTEM_FONTS": "1"},
     deps = [
         ":oracle",
         "//envpool/mujoco:render_test_utils",

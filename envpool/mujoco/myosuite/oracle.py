@@ -27,8 +27,29 @@ from typing import Any, cast
 import numpy as np
 
 
+def shard_slice(suite: str) -> slice:
+    """Assign tasks once across Bazel shards or a local suite override."""
+    prefix = f"MYOSUITE_{suite}"
+    size = int(
+        os.environ.get(
+            f"{prefix}_TOTAL_SHARDS", os.environ.get("TEST_TOTAL_SHARDS", "1")
+        )
+    )
+    index = int(
+        os.environ.get(
+            f"{prefix}_SHARD_INDEX", os.environ.get("TEST_SHARD_INDEX", "0")
+        )
+    )
+    if not 0 <= index < size:
+        raise ValueError(f"invalid shard {index} of {size}")
+    if status := os.environ.get("TEST_SHARD_STATUS_FILE"):
+        Path(status).touch()
+    return slice(index, None, size)
+
+
 def run_oracle_probe(
     args: list[str],
+    task_ids: tuple[str, ...] = (),
     *,
     sync_states: dict[str, dict[str, Any]] | None = None,
     trace_plan: dict[str, dict[str, Any]] | None = None,
@@ -37,6 +58,8 @@ def run_oracle_probe(
     with tempfile.TemporaryDirectory(prefix="envpool-myosuite-") as folder:
         out_path = Path(folder) / "out.json"
         cmd = oracle_probe_cmd() + args + ["--out", str(out_path)]
+        for task_id in task_ids:
+            cmd.extend(["--task_id", task_id])
         for flag, payload in (
             ("--sync_state", sync_states),
             ("--trace_plan", trace_plan),

@@ -17,10 +17,8 @@ from typing import Any, no_type_check
 
 import gymnasium as gym
 import numpy as np
-import pygame
 from absl import logging
 from absl.testing import absltest
-from pygame import gfxdraw
 
 import envpool.box2d.registration  # noqa: F401
 from envpool.box2d.oracle import prepare_box2d_import
@@ -93,35 +91,18 @@ class _Box2dEnvPoolCorrectnessTest(absltest.TestCase):
         self, num_envs: int, action: list[float], target_reward: float
     ) -> None:
         env = make_gym("CarRacing-v3", num_envs=num_envs)
-        max_episode_steps = 100
-
-        env_id = np.arange(num_envs)
-        done = np.array([False] * num_envs)
-        obs = env.reset(env_id)
+        self.addCleanup(env.close)
+        env.reset()
         rewards = np.zeros(num_envs)
-        action = np.tile(action, (num_envs, 1))
-        for _ in range(max_episode_steps):
-            obs, rew, terminated, truncated, info = env.step(action, env_id)
-            env_id = info["env_id"]
-            rewards[env_id] += rew
-            # cv2.imwrite("/tmp/car_racing-{}.jpg".format(i), obs[0])
-            if np.all(done):
-                break
-            obs = obs[~done]
-            env_id = env_id[~done]
-        mean_reward = np.mean(rewards)
-        logging.info(f"{np.mean(rewards):.6f} ± {np.std(rewards):.6f}")
+        actions = np.tile(action, (num_envs, 1))
+        for step in range(100):
+            _, rew, terminated, truncated, info = env.step(actions)
+            self.assertFalse((terminated | truncated).any(), (step, action))
+            rewards[info["env_id"]] += rew
+        logging.info(f"{rewards.mean():.6f} ± {rewards.std():.6f}")
+        self.assertLess(abs(target_reward - rewards.mean()), 1)
 
-        self.assertTrue(abs(target_reward - mean_reward) < 1, (mean_reward))
-
-    def test_car_racing_correctness(
-        self, num_envs: int = 100, render: bool = False
-    ) -> None:
-        if render:
-            pygame.init()
-            pygame.display.init()
-            self.screen = pygame.display.set_mode((600, 400))
-            self.clock = pygame.time.Clock()
+    def test_car_racing_correctness(self, num_envs: int = 100) -> None:
         self.solve_car_racing(num_envs, [0, 0.5, 0], 65)
         self.solve_car_racing(num_envs, [0.1, 0.3, 0], 18.5)
         self.solve_car_racing(num_envs, [0, 0.7, 0.1], 42.7)
@@ -199,9 +180,7 @@ class _Box2dEnvPoolCorrectnessTest(absltest.TestCase):
             "supporting_knee_angle": supporting_knee_angle,
         }
 
-    def solve_bipedal_walker(
-        self, num_envs: int, hardcore: bool, render: bool
-    ) -> None:
+    def solve_bipedal_walker(self, num_envs: int, hardcore: bool) -> None:
         if hardcore:
             env = make_gym("BipedalWalkerHardcore-v3", num_envs=num_envs)
         else:
@@ -217,15 +196,13 @@ class _Box2dEnvPoolCorrectnessTest(absltest.TestCase):
             for _ in range(num_envs)
         ])
         env_id = np.arange(num_envs)
-        done = np.array([False] * num_envs)
-        obs, _ = env.reset(env_id)
+        self.addCleanup(env.close)
+        env.reset(env_id)
         rewards = np.zeros(num_envs)
         action = np.zeros([num_envs, 4])
         for _ in range(max_episode_steps):
             obs, rew, terminated, truncated, info = env.step(action, env_id)
             done = np.logical_or(terminated, truncated)
-            if render:
-                self.render_bpw(info)
             env_id = info["env_id"]
             rewards[env_id] += rew
             if np.all(done):
@@ -256,60 +233,9 @@ class _Box2dEnvPoolCorrectnessTest(absltest.TestCase):
                 abs(mean_reward - 110) < 30, (hardcore, mean_reward)
             )
 
-    def render_bpw(self, info: dict) -> None:
-        SCALE = 30.0
-        VIEWPORT_W = 600
-        VIEWPORT_H = 400
-        scroll = info["scroll"][0]
-        surf = pygame.Surface((VIEWPORT_W + scroll * SCALE, VIEWPORT_H))
-        pygame.transform.scale(surf, (SCALE, SCALE))
-        pygame.draw.polygon(
-            surf,
-            color=(215, 215, 255),
-            points=[
-                (scroll * SCALE, 0),
-                (scroll * SCALE + VIEWPORT_W, 0),
-                (scroll * SCALE + VIEWPORT_W, VIEWPORT_H),
-                (scroll * SCALE, VIEWPORT_H),
-            ],
-        )
-        for p in info["path2"][0]:
-            c = (0, 255, 0)
-            pygame.draw.aaline(surf, start_pos=p[0], end_pos=p[1], color=c)
-        for p in info["path4"][0]:
-            c = (255, 255, 255)
-            p = p.tolist()
-            pygame.draw.polygon(surf, color=c, points=p)
-            gfxdraw.aapolygon(surf, p, c)
-            c = (153, 153, 153)
-            p.append(p[0])
-            pygame.draw.polygon(surf, color=c, points=p, width=1)
-            gfxdraw.aapolygon(surf, p, c)
-        for p in info["path5"][0]:
-            c = (127, 51, 229)
-            p = p.tolist()
-            pygame.draw.polygon(surf, color=c, points=p)
-            gfxdraw.aapolygon(surf, p, c)
-            c = (76, 76, 127)
-            p.append(p[0])
-            pygame.draw.polygon(surf, color=c, points=p, width=1)
-            gfxdraw.aapolygon(surf, p, c)
-        surf = pygame.transform.flip(surf, False, True)
-        self.screen.blit(surf, (-scroll * SCALE, 0))
-        pygame.event.pump()
-        self.clock.tick(50)
-        pygame.display.flip()
-
-    def test_bipedal_walker_correctness(
-        self, num_envs: int = 100, render: bool = False
-    ) -> None:
-        if render:
-            pygame.init()
-            pygame.display.init()
-            self.screen = pygame.display.set_mode((600, 400))
-            self.clock = pygame.time.Clock()
-        self.solve_bipedal_walker(num_envs, True, render)
-        self.solve_bipedal_walker(num_envs, False, render)
+    def test_bipedal_walker_correctness(self, num_envs: int = 100) -> None:
+        self.solve_bipedal_walker(num_envs, True)
+        self.solve_bipedal_walker(num_envs, False)
 
 
 if __name__ == "__main__":

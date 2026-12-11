@@ -18,7 +18,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Callable
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
 from typing import Any
 
 import numpy as np
@@ -27,6 +27,7 @@ from envpool.registration import make_gymnasium, registry
 
 _NUM_ENVS = 2
 _SEEDS = (11, 11, 43)
+_Variation = tuple[bool | None, bool | None, bool | None]
 
 
 def registered_task_ids(module: str = "", *, prefix: str = "") -> list[str]:
@@ -77,17 +78,12 @@ def _state(obs: Any, info: dict[str, Any], info_keys: tuple[str, ...]) -> Any:
     return {"obs": obs, **{key: info[key] for key in info_keys}}
 
 
-def _make_pools(
-    stack: ExitStack, task_id: str, kwargs: dict[str, Any]
-) -> list[Any]:
-    pools = []
-    for seed in _SEEDS:
-        pool = make_gymnasium(
+def _pool(task_id: str, seed: int, kwargs: dict[str, Any]) -> Any:
+    return closing(
+        make_gymnasium(
             task_id, num_envs=_NUM_ENVS, num_threads=1, seed=seed, **kwargs
         )
-        stack.callback(pool.close)
-        pools.append(pool)
-    return pools
+    )
 
 
 def check_seeded_resets(
@@ -95,83 +91,107 @@ def check_seeded_resets(
     task_id: str,
     *,
     info_keys: tuple[str, ...] = (),
-    expected: tuple[bool | None, bool | None, bool | None] = (True, True, True),
-    field_expectations: dict[str, tuple[bool | None, bool | None, bool | None]]
-    | None = None,
+    expected: _Variation = (True, True, True),
+    field_expectations: dict[str, _Variation] | None = None,
     extra_state: Callable[[Any], Any] | None = None,
+    min_resets: int = 8,
     **kwargs: Any,
 ) -> None:
-    """Check reproducibility and seed/reset/parallel state variation."""
-    sequences: list[list[bytes]] = [[], [], []]
-    parallel_differs = False
-    field_sequences: dict[str, list[list[bytes]]] = {
-        key: [[], [], []] for key in field_expectations or {}
-    }
-    field_parallel = dict.fromkeys(field_sequences, False)
-    # Keep the two parallel streams, but release each seed's native physics
-    # before constructing the next pool. Large MyoSuite arenas otherwise keep
-    # six environments alive just to compare their compact fingerprints.
-    for pool_index, seed in enumerate(_SEEDS):
-        pool = make_gymnasium(
-            task_id, num_envs=_NUM_ENVS, num_threads=1, seed=seed, **kwargs
-        )
-        try:
-            for reset_index in range(8):
-                obs, info = pool.reset()
-                state = _state(obs, info, info_keys)
-                if extra_state is not None:
-                    state["hidden_state"] = extra_state(pool)
-                sequences[pool_index].append(_fingerprint(state))
-                if pool_index == 1:
-                    test.assertEqual(
-                        sequences[0][reset_index],
-                        sequences[1][reset_index],
-                        f"{task_id}: same seed differs at reset {reset_index}",
-                    )
-                parallel_differs |= _fingerprint(state, 0) != _fingerprint(
-                    state, 1
-                )
-                for key, traces in field_sequences.items():
-                    traces[pool_index].append(_fingerprint(state[key]))
-                    field_parallel[key] |= _fingerprint(
-                        state[key], 0
-                    ) != _fingerprint(state[key], 1)
-        finally:
-            pool.close()
-            del pool
-    actual = (
-        sequences[0] != sequences[2],
-        any(len(set(sequence)) > 1 for sequence in sequences),
-        parallel_differs,
+    """Check seed, successive-reset and parallel variation for each field."""
+    fields = {"": expected, **(field_expectations or {})}
+    # Only shorten a positive check. A fixed component must stay fixed
+    # throughout the full sequence, and rare draws get the full budget.
+    budgets = (
+        (min_resets, 8)
+        if min_resets < 8 and all(all(wanted) for wanted in fields.values())
+        else (8,)
     )
-    for name, value, wanted in zip(
-        (
-            "different seeds change state",
-            "successive resets change state",
-            "parallel environments differ",
-        ),
-        actual,
-        expected,
-        strict=True,
+    for budget in budgets:
+        reference: dict[str, list[bytes]] = {k: [] for k in fields}
+        changes = {k: [0, 0, 0] for k in fields}
+        minimum = 2 if budget < 8 else 1
+        # Large models such as MyoSuite must release a pool before the next
+        # one is constructed. Only keep compact fingerprints of the first.
+        for index, seed in enumerate(_SEEDS):
+            previous: dict[str, bytes] = {}
+            with _pool(task_id, seed, kwargs) as pool:
+                for reset in range(budget):
+                    obs, info = pool.reset()
+                    state = _state(obs, info, info_keys)
+                    if extra_state is not None:
+                        state["hidden_state"] = extra_state(pool)
+                    if index == 1:
+                        test.assertEqual(
+                            reference[""][reset],
+                            _fingerprint(state),
+                            f"{task_id}: same seed differs at reset {reset}",
+                        )
+                        continue
+                    for key, counts in changes.items():
+                        value = state[key] if key else state
+                        current = _fingerprint(value)
+                        if index == 0:
+                            reference[key].append(current)
+                        else:
+                            counts[0] += reference[key][reset] != current
+                        counts[1] += reset > 0 and previous[key] != current
+                        previous[key] = current
+                        if counts[2] < minimum:
+                            counts[2] += _fingerprint(value, 0) != _fingerprint(
+                                value, 1
+                            )
+                    if index == 2 and all(
+                        wanted is None or (wanted and hits >= minimum)
+                        for k in fields
+                        for wanted, hits in zip(
+                            fields[k], changes[k], strict=True
+                        )
+                    ):
+                        return
+            del pool
+    for key, requirements in fields.items():
+        for label, count, wanted in zip(
+            ("seed", "successive resets", "parallel slots"),
+            changes[key],
+            requirements,
+            strict=True,
+        ):
+            if wanted is not None:
+                test.assertEqual(
+                    count > 0,
+                    wanted,
+                    f"{task_id}: {key or 'state'} variation across {label}",
+                )
+
+
+def check_action_replay(
+    test: Any, task_id: str, actions: np.ndarray, info_keys: set[str]
+) -> None:
+    """Check a batched Box task at reset, zero control and supplied controls."""
+    n = actions.shape[1]
+    with (
+        closing(make_gymnasium(task_id, num_envs=n, seed=42)) as left,
+        closing(make_gymnasium(task_id, num_envs=n, seed=42)) as right,
     ):
-        if wanted is not None:
-            with test.subTest(property=name):
-                test.assertEqual(value, wanted, f"{task_id}: {name}")
-    for key, wanted in (field_expectations or {}).items():
-        traces = field_sequences[key]
-        actual_field = (
-            traces[0] != traces[2],
-            any(len(set(trace)) > 1 for trace in traces),
-            field_parallel[key],
-        )
-        for index, requirement in enumerate(wanted):
-            if requirement is not None:
-                with test.subTest(field=key, property=index):
-                    test.assertEqual(
-                        actual_field[index],
-                        requirement,
-                        f"{task_id}: {key} seed/reset/parallel variation {index}",
-                    )
+        space = left.observation_space
+        for step, action in enumerate((
+            None,
+            np.zeros_like(actions[0]),
+            *actions,
+        )):
+            a = left.reset() if action is None else left.step(action)
+            b = right.reset() if action is None else right.step(action)
+            obs, *transition, info = a
+            test.assertEqual(obs.shape, (n, *space.shape))
+            test.assertEqual(obs.dtype, space.dtype)
+            test.assertTrue(np.isfinite(obs).all())
+            test.assertTrue(info_keys <= info.keys())
+            for value in transition:
+                test.assertEqual(value.shape, (n,))
+                test.assertTrue(np.isfinite(value).all())
+            test.assertEqual(
+                _fingerprint(a), _fingerprint(b), f"{task_id} step {step}"
+            )
 
 
 def _sample_action(pool: Any, obs: Any, info: dict[str, Any], rng: Any) -> Any:
@@ -214,34 +234,68 @@ def check_seeded_rollouts(
     *,
     info_keys: tuple[str, ...] = (),
     expect_different: bool = True,
+    different: Callable[[Any, Any, int], bool] | None = None,
+    extra_resets: int = 0,
     **kwargs: Any,
 ) -> None:
-    """Exercise randomness that is hidden until actions are taken."""
-    differs = False
+    """Replay identical actions and check both seed and parallel variation."""
+    seeded = parallel = False
     with ExitStack() as stack:
-        pools = _make_pools(stack, task_id, kwargs)
+        pools = [
+            stack.enter_context(_pool(task_id, seed, kwargs)) for seed in _SEEDS
+        ]
         pools[0].action_space.seed(123)
         rng = np.random.default_rng(123)
         for episode in range(3):
-            resets = [pool.reset() for pool in pools]
-            obs, info = resets[0]
+            # Preserve a fresh-pool rollout before stressing repeated resets.
+            for _ in range(1 + (extra_resets if episode == 1 else 0)):
+                resets = [pool.reset() for pool in pools]
+                obs, info = resets[0]
+                other_obs, other_info = resets[1]
+                test.assertEqual(
+                    _fingerprint(_state(obs, info, info_keys)),
+                    _fingerprint(_state(other_obs, other_info, info_keys)),
+                    f"{task_id}: same seed differs at reset",
+                )
             for step_index in range(64):
                 action = _sample_action(pools[0], obs, info, rng)
                 steps = [pool.step(action) for pool in pools]
-                fingerprints = [
-                    _fingerprint((
-                        _state(step[0], step[4], info_keys),
-                        step[1:4],
-                    ))
-                    for step in steps
+                states = [
+                    (_state(s[0], s[4], info_keys), s[1:4]) for s in steps
                 ]
+                first = _fingerprint(states[0])
                 test.assertEqual(
-                    fingerprints[0],
-                    fingerprints[1],
+                    first,
+                    _fingerprint(states[1]),
                     f"{task_id}: same seed differs in episode {episode}, step {step_index}",
                 )
-                differs |= fingerprints[0] != fingerprints[2]
+                if len(pools) == 3:
+                    # Small discrete choices can coincide for both slots of
+                    # one seed. Either pool can demonstrate independence.
+                    if not parallel:
+                        parallel = any(
+                            different(steps[i], steps[i], 1)
+                            if different
+                            else _fingerprint(states[i], 0)
+                            != _fingerprint(states[i], 1)
+                            for i in (0, 2)
+                        )
+                    if not seeded:
+                        seeded = (
+                            different(steps[0], steps[2], 0)
+                            if different
+                            else first != _fingerprint(states[2])
+                        )
+                    if expect_different and seeded and parallel:
+                        pools.pop()
                 obs, info = steps[0][0], steps[0][4]
-    test.assertEqual(
-        differs, expect_different, f"{task_id}: seed sensitivity during rollout"
-    )
+        test.assertEqual(
+            seeded,
+            expect_different,
+            f"{task_id}: seed sensitivity during rollout",
+        )
+        test.assertEqual(
+            parallel,
+            expect_different,
+            f"{task_id}: parallel slot sensitivity during rollout",
+        )

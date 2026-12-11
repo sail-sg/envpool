@@ -58,6 +58,8 @@ The following 25 IDs share the dynamics and renderers of EnvPool's
 :doc:`classic_control`, :doc:`box2d`, :doc:`highway` and
 :doc:`mujoco_gym` tasks. The LunarLander and Highway tasks also
 expose the original scalar reward in ``info["original_reward"]``.
+Both LunarLander IDs accept ``continuous=True`` or ``continuous=False``
+to switch action spaces while keeping the same four reward components.
 
 .. list-table::
    :header-rows: 1

@@ -21,11 +21,12 @@ import numpy as np
 from absl.testing import absltest
 
 from envpool.highway.highway_oracle_util import (
+    assert_render_matches,
     make_straight_road_oracle,
     straight_road_config,
     sync_highway,
 )
-from envpool.python.render_test_utils import check_render_batch, render_array
+from envpool.python.render_test_utils import check_render_batch
 from envpool.registration import make_gymnasium
 
 _RENDER_MATCH_ACTIONS = (1, 3, 3, 4)
@@ -83,7 +84,7 @@ class _HighwayRenderTest(absltest.TestCase):
         finally:
             env.close()
 
-    def assert_render_matches_upstream_bitwise(
+    def assert_render_matches_upstream(
         self,
         task_id: str,
         oracle_env_id: str,
@@ -109,15 +110,12 @@ class _HighwayRenderTest(absltest.TestCase):
                     env.step(np.asarray([action], dtype=np.int64))
                 sync_highway(oracle, env)
 
-                frame = render_array(env)[0]
-                expected = np.asarray(oracle.render(), dtype=np.uint8)
-                self.assertEqual(frame.shape, expected.shape)
-                np.testing.assert_array_equal(frame, expected)
+                assert_render_matches(env, oracle, f"{task_id} action {action}")
         finally:
             env.close()
             oracle.close()
 
-    def test_multi_step_render_matches_upstream_bitwise(self) -> None:
+    def test_multi_step_render_matches_upstream(self) -> None:
         for (
             name,
             task_id,
@@ -126,7 +124,7 @@ class _HighwayRenderTest(absltest.TestCase):
             actions,
         ) in _RENDER_MATCH_CASES:
             with self.subTest(name=name):
-                self.assert_render_matches_upstream_bitwise(
+                self.assert_render_matches_upstream(
                     task_id,
                     oracle_env_id,
                     straight_road_config(**overrides),

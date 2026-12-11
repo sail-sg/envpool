@@ -132,14 +132,15 @@ class MujocoEnv : public RenderableEnv {
     // Windows avoids cross-thread WGL resource lifetime issues.
     envpool::mujoco::OffscreenRenderer renderer(
         envpool::mujoco::CameraPolicy::kDmControl);
-    renderer.Render(model_, data_, width, height, camera_id, rgb);
 #else
     if (renderer_ == nullptr) {
       renderer_ = std::make_unique<envpool::mujoco::OffscreenRenderer>(
           envpool::mujoco::CameraPolicy::kDmControl);
     }
-    renderer_->Render(model_, data_, width, height, camera_id, rgb);
+    auto& renderer = *renderer_;
 #endif
+    renderer.Render(model_, data_, width, height, camera_id, rgb, nullptr,
+                    &DefaultRenderOptions());
   }
 
   bool CopyCachedRender(int width, int height, int camera_id,

@@ -17,6 +17,7 @@
 #ifndef ENVPOOL_VIZDOOM_VIZDOOM_ENV_H_
 #define ENVPOOL_VIZDOOM_VIZDOOM_ENV_H_
 
+#include <array>
 #include <cctype>
 #include <deque>
 #include <map>
@@ -119,6 +120,9 @@ class VizdoomEnvFns {
         "info:KILLCOUNT"_.Bind(Spec<double>({-1})),
         "info:SELECTED_WEAPON"_.Bind(Spec<double>({-1})),
         "info:SELECTED_WEAPON_AMMO"_.Bind(Spec<double>({-1})),
+#ifdef ENVPOOL_TEST
+        "info:POSITION_Y"_.Bind(Spec<double>({-1})),
+#endif
         "info:USER2"_.Bind(Spec<double>({-1})));
   }
   template <typename Config>
@@ -150,11 +154,6 @@ using FrameSpec = Spec<uint8_t>;
 
 class VizdoomEnv : public Env<VizdoomEnvSpec>, public RenderableEnv {
  protected:
-  std::vector<int> info_index_;
-  // ({19, 20, 21, 22, 23, 24, 10, 7, 4, 3, 9, 5, 0, 15, 16, 73});
-  // {"AMMO2", "AMMO3", "AMMO4", "AMMO5", "AMMO6", "AMMO7", "ARMOR",
-  //  "DAMAGECOUNT", "DEATHCOUNT", "FRAGCOUNT", "HEALTH", "HITCOUNT",
-  //  "KILLCOUNT", "SELECTED_WEAPON", "SELECTED_WEAPON_AMMO", "USER2"});
   std::unique_ptr<DoomGame> dg_;
   Array raw_buf_;
   Array native_buf_;
@@ -179,7 +178,6 @@ class VizdoomEnv : public Env<VizdoomEnvSpec>, public RenderableEnv {
  public:
   VizdoomEnv(const Spec& spec, int env_id)
       : Env<VizdoomEnvSpec>(spec, env_id),
-        info_index_({19, 20, 21, 22, 23, 24, 10, 7, 4, 3, 9, 5, 0, 15, 16, 73}),
         dg_(new DoomGame()),
         lmp_dir_(spec.config["lmp_save_dir"_]),
         save_lmp_(!lmp_dir_.empty()),
@@ -232,8 +230,18 @@ class VizdoomEnv : public Env<VizdoomEnvSpec>, public RenderableEnv {
       stack_buf_.emplace_back(FrameSpec(
           {channel_, spec.config["img_height"_], spec.config["img_width"_]}));
     }
-    for (auto i : info_index_) {
-      dg_->addAvailableGameVariable(static_cast<GameVariable>(i));
+    // Same order as the info fields in StateSpec.
+    constexpr std::array vars{AMMO2,      AMMO3,           AMMO4,
+                              AMMO5,      AMMO6,           AMMO7,
+                              ARMOR,      DAMAGECOUNT,     DEATHCOUNT,
+                              FRAGCOUNT,  HEALTH,          HITCOUNT,
+                              KILLCOUNT,  SELECTED_WEAPON, SELECTED_WEAPON_AMMO,
+#ifdef ENVPOOL_TEST
+                              POSITION_Y,
+#endif
+                              USER2};
+    for (auto variable : vars) {
+      dg_->addAvailableGameVariable(variable);
     }
 
     gv_list_ = dg_->getAvailableGameVariables();
@@ -256,7 +264,7 @@ class VizdoomEnv : public Env<VizdoomEnvSpec>, public RenderableEnv {
     } else {
       damagecount_idx_ = result - gv_list_.begin();
     }
-    for (auto i : info_index_) {
+    for (auto i : vars) {
       result = std::find(gv_list_.begin(), gv_list_.end(), i);
       if (result == gv_list_.end()) {
         gv_info_index_.emplace_back(-1);

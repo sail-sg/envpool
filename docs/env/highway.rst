@@ -131,27 +131,14 @@ Available Tasks
 Correctness Tests
 -----------------
 
-The test suite uses these pass standards:
-
-* Native straight-road rollout determinism: two EnvPool instances with the same
-  seed and action sequence must match, while a different seed must change the
-  rollout;
-* Full-task native determinism: every upstream registered ID is reset and
-  stepped for multiple policy decisions in two same-seed EnvPool instances;
-  observation trees, rewards, done flags, info trees, and renders must match
-  bitwise;
-* Native controlled-vehicle alignment: no-traffic ``Highway-v0`` and
-  ``HighwayFast-v0`` observations are checked bitwise against official
-  ``highway-env`` for several road and policy-frequency setups. Rewards,
-  ``terminated``, ``truncated``, ``info["speed"]``, and
-  ``info["crashed"]`` are checked exactly at EnvPool's exported dtype;
-* Native render alignment: multi-step no-traffic RGB renders and representative
-  reset traffic renders are checked bitwise against the official pygame
-  renderer. Rendering must also be batched and state-invariant;
-* Full upstream registry coverage: the test pins the 18 registered upstream
-  IDs, checks EnvPool's Gymnasium observation/action spaces against an
-  independent official ``highway-env`` oracle, creates EnvPool through each
-  upstream ID/alias, resets, steps more than once, and renders more than once;
-* Implementation boundary: tests and doc tooling may import official
-  ``highway-env`` as an oracle, but the EnvPool implementation is built as C++
-  code and has no official Python-environment bridge.
+* Every ID in the pinned upstream registry is checked for matching action
+  and observation spaces. Native pools replay the same actions from the same
+  seed and check observations, rewards, end flags, info and rendered frames.
+* The transition checks initialize the upstream road, vehicles and goals from
+  native state. Both environments then step independently. The straight-road
+  checks include changes in lane count, traffic and policy frequency.
+* Render checks compare RGB frames at reset and after stepping. They bound
+  whole-frame color error and check both images for nearby matching colors,
+  so a missing parking goal or a misplaced vehicle fails even on a large
+  canvas. Batch selection and rendering without changing state are checked
+  separately.

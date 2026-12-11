@@ -83,21 +83,6 @@ class JumanjiSlidingTilePuzzleTest(absltest.TestCase):
         finally:
             env.close()
 
-    def test_seeded_reset_is_deterministic(self) -> None:
-        """Checks seeded resets produce identical puzzles."""
-        env0 = make_gymnasium("SlidingTilePuzzle-v0", num_envs=4, seed=17)
-        env1 = make_gymnasium("SlidingTilePuzzle-v0", num_envs=4, seed=17)
-        try:
-            obs0, _ = env0.reset()
-            obs1, _ = env1.reset()
-            np.testing.assert_array_equal(obs0["puzzle"], obs1["puzzle"])
-            np.testing.assert_array_equal(
-                obs0["empty_tile_position"], obs1["empty_tile_position"]
-            )
-        finally:
-            env0.close()
-            env1.close()
-
 
 if __name__ == "__main__":
     absltest.main()

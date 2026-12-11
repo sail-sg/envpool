@@ -89,10 +89,7 @@ py_test(
 py_test(
     name = "gfootball_render_test",
     size = "enormous",
-    srcs = [
-        "gfootball_oracle_util.py",
-        "gfootball_render_test.py",
-    ],
+    srcs = ["gfootball_render_test.py"],
     imports = ["../.."],
     deps = [
         ":gfootball",

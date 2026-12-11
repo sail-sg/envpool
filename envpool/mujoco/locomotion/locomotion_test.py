@@ -22,7 +22,7 @@ from absl.testing import absltest, parameterized
 from envpool.mujoco.locomotion.locomotion_envpool import TASKS
 
 import envpool.mujoco.locomotion.registration  # noqa: F401
-from envpool.mujoco.render_test_utils import assert_rgb_images
+from envpool.mujoco.render_test_utils import assert_rgb_images, replay_schedule
 from envpool.registration import make_dm, make_gymnasium
 
 
@@ -186,10 +186,11 @@ class LocomotionTest(parameterized.TestCase):
     @parameterized.named_parameters((task, task) for task in TASKS)
     def test_deterministic_rollout(self, task: str) -> None:
         """Replay actions across worker counts and multiple episode resets."""
+        limit, render_steps = replay_schedule()
         kwargs = dict(
             num_envs=2,
             seed=[5, 9],
-            max_episode_steps=96,
+            max_episode_steps=limit,
             render_mode="rgb_array",
             render_width=96,
             render_height=80,
@@ -197,17 +198,20 @@ class LocomotionTest(parameterized.TestCase):
         left = make_gymnasium(
             f"dm_control/locomotion/{task}", num_threads=1, **kwargs
         )
+        self.addCleanup(left.close)
         if task.startswith("soccer_"):
             # Explicit unit scales must match the defaults across resets.
             kwargs.update(pitch_scale=1.0, goal_scale=1.0)
         right = make_gymnasium(
             f"dm_control/locomotion/{task}", num_threads=2, **kwargs
         )
+        self.addCleanup(right.close)
         random = np.random.RandomState(123)
         left_obs, left_info = left.reset()
         right_obs, right_info = right.reset()
-        saw_end = False
-        for step in range(195):
+        ended = np.zeros(2, bool)
+        resets = np.zeros(2, int)
+        for step in range(render_steps[-1] + 1):
             li = np.argsort(left_info["players"]["env_id"], kind="stable")
             ri = np.argsort(right_info["players"]["env_id"], kind="stable")
             with self.subTest(step=step):
@@ -221,7 +225,7 @@ class LocomotionTest(parameterized.TestCase):
                 self.assertTrue(
                     left.observation_space[key].contains(left_obs[key][0]), key
                 )
-            if step in (0, 32, 97, 194):
+            if step in render_steps:
                 a = left.render(env_ids=[1, 0])
                 b = right.render(env_ids=[1, 0])
                 assert a is not None and b is not None
@@ -252,10 +256,13 @@ class LocomotionTest(parameterized.TestCase):
                 lr[np.argsort(left_info["players"]["env_id"], kind="stable")],
                 rr[np.argsort(right_info["players"]["env_id"], kind="stable")],
             )
-            saw_end |= bool(np.any(lt | lx))
-        self.assertTrue(saw_end)
-        left.close()
-        right.close()
+            for info, order in ((left_info, le), (right_info, re)):
+                np.testing.assert_array_equal(
+                    info["elapsed_step"][order] == 0, ended
+                )
+            resets += ended
+            ended = (lt | lx)[le]
+        self.assertTrue(np.all(resets >= 2), resets)
 
     @parameterized.parameters(1, 3, 11)
     def test_soccer_player_batches(self, team: int) -> None:

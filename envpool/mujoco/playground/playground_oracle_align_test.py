@@ -11,7 +11,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Oracle alignment tests for MuJoCo Playground Go1."""
+"""Oracle alignment tests for MuJoCo Playground."""
 
 from __future__ import annotations
 
@@ -33,6 +33,7 @@ from envpool.mujoco.render_oracle import (
     configure_linux_mujoco_gl,
     configure_macos_mujoco_renderer,
 )
+from envpool.mujoco.render_test_utils import assert_rgb_images
 from envpool.python.glfw_context import preload_windows_gl_dlls
 
 preload_windows_gl_dlls(strict=True)
@@ -709,25 +710,6 @@ def _assert_mujoco_state_equal(
         )
 
 
-def _assert_frames_close(
-    actual: np.ndarray,
-    expected: np.ndarray,
-    *,
-    max_mean_abs_diff: float = 1.0,
-) -> None:
-    if actual.shape != expected.shape:
-        raise AssertionError(
-            f"frame shapes differ: {actual.shape} != {expected.shape}"
-        )
-    # Bound frame-wide visual error. Counting individual edge pixels made the
-    # test depend on rasterization details despite matching independent state.
-    diff = np.abs(actual.astype(np.int16) - expected.astype(np.int16))
-    if diff.size and diff.mean() > max_mean_abs_diff:
-        raise AssertionError(
-            f"mean render delta {diff.mean():.3f} exceeded {max_mean_abs_diff:.3f}"
-        )
-
-
 def _assert_rollout_outputs_close(
     test: absltest.TestCase,
     task_id: str,
@@ -837,38 +819,43 @@ class PlaygroundOracleAlignTest(absltest.TestCase):
                         width=_RENDER_WIDTH,
                         height=_RENDER_HEIGHT,
                     )
-                    rendered = env.render(env_ids=[0])
-                    assert rendered is not None
-                    _assert_frames_close(
-                        rendered[0],
-                        official_renderer.render(mujoco_data),
-                    )
-
-                    for step, action in enumerate(actions, start=1):
-                        state = _step_mujoco_oracle(
-                            oracle, state, action[0], mujoco_data
-                        )
-                        obs, reward, terminated, truncated, info = env.step(
-                            action
-                        )
+                    scene = None
+                    for step in range(len(actions) + 1):
                         with self.subTest(step=step):
-                            _assert_rollout_outputs_close(
-                                self,
-                                task_id,
-                                obs,
-                                reward,
-                                terminated,
-                                truncated,
-                                info,
-                                state,
-                                oracle,
+                            if step:
+                                action = actions[step - 1]
+                                state = _step_mujoco_oracle(
+                                    oracle, state, action[0], mujoco_data
+                                )
+                                _assert_rollout_outputs_close(
+                                    self,
+                                    task_id,
+                                    *env.step(action),
+                                    state,
+                                    oracle,
+                                )
+                            # All observations and physics are checked above.
+                            # Sample the extra RGB view, including changes of
+                            # contacting bodies or mocap targets and the last frame.
+                            previous = scene
+                            scene = (
+                                frozenset(map(tuple, mujoco_data.contact.geom)),
+                                mujoco_data.mocap_pos.tobytes(),
+                                mujoco_data.mocap_quat.tobytes(),
                             )
-                            rendered = env.render(env_ids=[0])
-                            assert rendered is not None
-                            _assert_frames_close(
-                                rendered[0],
-                                official_renderer.render(mujoco_data),
-                            )
+                            if (
+                                step in (0, 1, 8, 32, 64, len(actions))
+                                or scene != previous
+                                or bool(state.done)
+                            ):
+                                rendered = env.render(env_ids=[0])
+                                assert rendered is not None
+                                assert_rgb_images(
+                                    rendered[0],
+                                    official_renderer.render(mujoco_data),
+                                    f"{task_id} step {step}",
+                                    max_mean_error=1,
+                                )
                         if bool(state.done):
                             break
                 finally:

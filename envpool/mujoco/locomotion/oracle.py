@@ -28,6 +28,9 @@ from dm_control.locomotion.examples import (
 )
 from dm_control.locomotion.mocap import cmu_mocap_data
 
+from envpool.mujoco.dmc.oracle import sync_bowl
+from envpool.mujoco.dmc.render_oracle import activate_oracle_context
+
 EXAMPLE_MODULES = (basic_cmu_2019, basic_rodent_2020, cmu_2020_tracking)
 _ORACLE_ASSETS = (
     Path(__file__).absolute().parents[3] / "third_party/dmc_locomotion"
@@ -92,21 +95,6 @@ def make_oracle(task: str, seed: int = 0, **kwargs: Any) -> Any:
             module for module in EXAMPLE_MODULES if hasattr(module, task)
         )
         return getattr(module, task)(random_state=seed)
-
-
-def activate_oracle_context(official: Any) -> None:
-    """Restore GL state after another renderer ran on the same thread."""
-    # DMC caches the current context in Python, but EnvPool's C++ renderer can
-    # unbind it (CGL/WGL) or replace its framebuffer. Use DMC's executor so this
-    # also respects EGL's dedicated rendering thread.
-    gl = official.physics.contexts.gl
-    with gl.make_current() as context:
-        context.call(gl._platform_make_current)
-        context.call(
-            mujoco.mjr_setBuffer,
-            mujoco.mjtFramebuffer.mjFB_OFFSCREEN,
-            official.physics.contexts.mujoco.ptr,
-        )
 
 
 def oracle_observations(value: Any) -> dict[str, np.ndarray]:
@@ -424,37 +412,7 @@ def reset_from_native(official: Any, env: Any) -> dict:
         _bounds(position, [-1.5, -1.5, 0.14], [1.5, 1.5, 0.14])
         model.geom("target_0_0/geom").pos[:] = position
     elif task == "rodent_escape_bowl":
-        # Compare terrain distribution and spatial smoothness to an independent
-        # official sample. Copy the actual heightfield, not random-number inputs.
-        resolution = int(native.hfield_nrow[0])
-        y, x = np.ogrid[-1 : 1 : resolution * 1j, -1 : 1 : resolution * 1j]
-        radius = np.clip(np.sqrt(x * x + y * y), 0.1, 1)
-        shape = 0.5 - np.cos(2 * np.pi * radius) / 2
-        mask = shape > 0.01
-        statistics = []
-        for data in (native.hfield_data, model.hfield_data):
-            height = data.reshape(resolution, resolution)
-            np.testing.assert_allclose(height[~mask], 0, rtol=0, atol=0.02)
-            smooth = np.divide(
-                height, shape, out=np.zeros_like(shape), where=mask
-            )
-            difference = np.diff(smooth, axis=0)[mask[1:] & mask[:-1]]
-            statistics.append((
-                np.quantile(smooth[mask], [0.01, 0.1, 0.5, 0.9, 0.99]),
-                float(np.mean(difference**2)),
-            ))
-        np.testing.assert_allclose(
-            statistics[0][0], statistics[1][0], rtol=0, atol=0.05
-        )
-        _bounds(statistics[0][1] / statistics[1][1], 0.8, 1.2)
-        model.hfield_data[:] = native.hfield_data
-        with official.physics.contexts.gl.make_current() as context:
-            context.call(
-                mujoco.mjr_uploadHField,
-                model,
-                official.physics.contexts.mujoco.ptr,
-                0,
-            )
+        sync_bowl(official, native.hfield_data, min_radius=0.1, bumps=60)
     elif task.endswith("forage"):
         _maze_textures(official, native)
     # The walker, collision geometry and actuator model remain independent.

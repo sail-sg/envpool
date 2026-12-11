@@ -100,7 +100,6 @@ py_test(
         ":mpe2",
         ":oracle",
         ":registration",
-        "//envpool/python:seed_test_utils",
         "@mpe2_upstream//:oracle",
         requirement("absl-py"),
         requirement("numpy"),

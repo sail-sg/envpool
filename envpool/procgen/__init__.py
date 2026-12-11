@@ -14,40 +14,42 @@
 """Procgen env Init."""
 
 import os
+import re
 import sys
 
 from envpool.python.api import py_env
 
 _WINDOWS_DLL_DIR_HANDLES: list[object] = []
-_PROCGEN_EXPORTS = {
+__all__ = [
     "ProcgenEnvSpec",
     "ProcgenDMEnvPool",
     "ProcgenGymnasiumEnvPool",
-}
-_LINUX_QT_RUNTIME_ERROR = (
-    "EnvPool Procgen requires the system Qt runtime on Linux. "
-    "Install the Qt{major} Core/Gui shared libraries, for example via "
-    "`apt install {apt_package}` or `dnf install qt{major}-qtbase`."
-)
+]
 _PROCGEN_IMPORT_ERROR: ImportError | None = None
 
 
-def _is_linux_qt_import_error(exc: ImportError) -> bool:
-    return sys.platform.startswith("linux") and any(
-        f"libQt{major}{module}" in str(exc)
-        for major in (5, 6)
-        for module in ("Core", "Gui")
-    )
-
-
-def _raise_procgen_import_error() -> None:
-    assert _PROCGEN_IMPORT_ERROR is not None
-    major = "6" if "libQt6" in str(_PROCGEN_IMPORT_ERROR) else "5"
-    message = _LINUX_QT_RUNTIME_ERROR.format(
-        major=major,
-        apt_package="qt6-base-dev" if major == "6" else "qtbase5-dev",
-    )
-    raise ImportError(message) from _PROCGEN_IMPORT_ERROR
+def _qt_hint(message: str) -> str | None:
+    if sys.platform == "darwin":
+        tag = re.search(
+            r"Symbol not found: _qt_version_tag_(\d+)_(\d+)", message
+        )
+        if tag or re.search(
+            r"Library not loaded: [^\n]*Qt(?:Core|Gui)\.framework/", message
+        ):
+            version = f"{tag[1]}.{tag[2]} or later" if tag else "6"
+            return (
+                f"EnvPool Procgen requires Homebrew Qt {version} on macOS. "
+                "Run `brew install qtbase` or `brew upgrade qtbase`."
+            )
+    if sys.platform.startswith("linux"):
+        lib = re.search(r"libQt([56])(?:Core|Gui)\.so", message)
+        if lib:
+            apt_package = "qt6-base-dev" if lib[1] == "6" else "qtbase5-dev"
+            return (
+                "EnvPool Procgen requires the system Qt runtime on Linux. "
+                f"Run `apt install {apt_package}` or `dnf install qt{lib[1]}-qtbase`."
+            )
+    return None
 
 
 if sys.platform == "win32" and hasattr(os, "add_dll_directory"):
@@ -68,7 +70,8 @@ try:
         _ProcgenEnvSpec,
     )
 except ImportError as exc:
-    if not _is_linux_qt_import_error(exc):
+    _hint = _qt_hint(str(exc))
+    if _hint is None:
         raise
     _PROCGEN_IMPORT_ERROR = exc
 else:
@@ -80,13 +83,6 @@ else:
 
 
 def __getattr__(name: str) -> object:
-    if name in _PROCGEN_EXPORTS and _PROCGEN_IMPORT_ERROR is not None:
-        _raise_procgen_import_error()
+    if name in __all__ and _PROCGEN_IMPORT_ERROR is not None:
+        raise ImportError(_hint) from _PROCGEN_IMPORT_ERROR
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-
-
-__all__ = [
-    "ProcgenEnvSpec",
-    "ProcgenDMEnvPool",
-    "ProcgenGymnasiumEnvPool",
-]

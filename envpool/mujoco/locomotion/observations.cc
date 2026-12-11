@@ -26,6 +26,7 @@
 #include <utility>
 #include <vector>
 
+#include "envpool/mujoco/dmc/utils.h"
 #include "envpool/mujoco/locomotion/simulation.h"
 
 namespace mujoco_locomotion {
@@ -308,8 +309,7 @@ void Simulation::Observe() {
       const auto key =
           observation.name.substr(slash == std::string::npos ? 0 : slash + 1);
       if (observation.storage == 2) {
-        mjvOption option;
-        mjv_defaultOption(&option);
+        mjvOption option = mujoco_dmc::DefaultRenderOptions();
         if (task_.walker == Walker::kRodent) {
           option.geomgroup[1] = option.geomgroup[2] = 0;
         } else {

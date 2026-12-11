@@ -11,16 +11,14 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Unit test for atari envpool and speed benchmark."""
+"""Unit tests for Atari EnvPool."""
 
-import os
 import sys
-import time
+from contextlib import closing
 
 import cv2
 import jax.numpy as jnp
 import numpy as np
-from absl import logging
 from absl.testing import absltest, parameterized
 from envpool.atari.atari_envpool import _AtariEnvPool, _AtariEnvSpec
 from jax import jit, lax
@@ -51,31 +49,16 @@ class _AtariEnvPoolTest(parameterized.TestCase):
             )
         )
         conf["task"] = b"pong"
-        conf["num_envs"] = num_envs = 3
-        conf["batch_size"] = batch = 3
-        conf["num_threads"] = 3  # os.cpu_count()
-        # conf["episodic_life"] = True
-        # conf["zero_discount_on_life_loss"] = True
-        env_spec = _AtariEnvSpec(tuple(conf.values()))
-        env = _AtariEnvPool(env_spec)
-        env._reset(np.arange(num_envs, dtype=np.int32))
-        state_keys = env._state_keys
-        total = 2000
-        actions = np.random.randint(6, size=(total, batch))
-        t = time.time()
-        for i in range(total):
-            state = dict(zip(state_keys, env._recv(), strict=False))
-            # obs = state["obs"]
-            # cv2.imwrite(f"/tmp/log/raw{i}.png", obs[0, 1:].transpose(1, 2, 0))
-            action = {
-                "env_id": state["info:env_id"],
-                "players.env_id": state["info:players.env_id"],
-                "action": actions[i],
-            }
-            env._send(tuple(action.values()))
-        duration = time.time() - t
-        fps = total * batch / duration * 4
-        logging.info(f"Raw envpool FPS = {fps:.6f}")
+        conf["num_envs"] = conf["batch_size"] = 3
+        env = _AtariEnvPool(_AtariEnvSpec(tuple(conf.values())))
+        ids = np.arange(3, dtype=np.int32)
+        env._reset(ids)
+        for step in range(16):
+            state = dict(zip(env._state_keys, env._recv(), strict=True))
+            np.testing.assert_array_equal(state["info:env_id"], ids)
+            np.testing.assert_array_equal(state["info:players.env_id"], ids)
+            self.assertEqual(state["obs"].shape, (3, 4, 84, 84))
+            env._send((ids, ids, (ids + step) % 6))
 
     def test_full_action_space(self) -> None:
         env = make_gym("Pong-v5", full_action_space=True)
@@ -115,24 +98,24 @@ class _AtariEnvPoolTest(parameterized.TestCase):
         )
 
     def test_align(self) -> None:
-        """Make sure gym's envpool and dm_env's envpool generate the same data."""
-        num_envs = 4
-        env0 = make_gym("SpaceInvaders-v5", num_envs=num_envs)
-        env1 = make_dm("SpaceInvaders-v5", num_envs=num_envs)
-        env2 = make_gymnasium("SpaceInvaders-v5", num_envs=num_envs)
-        obs0, _ = env0.reset()
-        obs1 = env1.reset().observation.obs
-        obs2, _ = env2.reset()
-        np.testing.assert_allclose(obs0, obs1)
-        np.testing.assert_allclose(obs1, obs2)
-        for _ in range(1000):
-            action = np.random.randint(6, size=num_envs)
-            obs0 = env0.step(action)[0]
-            obs1 = env1.step(action).observation.obs
-            obs2 = env2.step(action)[0]
-            np.testing.assert_allclose(obs0, obs1)
-            np.testing.assert_allclose(obs1, obs2)
-            # cv2.imwrite(f"/tmp/log/align{i}.png", obs0[0, 1:].transpose(1, 2, 0))
+        """Both public wrappers must expose the same transitions."""
+        with (
+            closing(make_gymnasium("SpaceInvaders-v5", num_envs=4)) as gym,
+            closing(make_dm("SpaceInvaders-v5", num_envs=4)) as dm,
+        ):
+            np.testing.assert_array_equal(
+                gym.reset()[0], dm.reset().observation.obs
+            )
+            rng = np.random.default_rng(0)
+            for _ in range(1000):
+                action = rng.integers(
+                    gym.action_space.n, size=4, dtype=np.int32
+                )
+                obs, reward, term, trunc, _ = gym.step(action)
+                ts = dm.step(action)
+                np.testing.assert_array_equal(obs, ts.observation.obs)
+                np.testing.assert_array_equal(reward, ts.reward)
+                np.testing.assert_array_equal(term | trunc, ts.last())
 
     def test_reset_life(self) -> None:
         """Issue 171."""
@@ -237,7 +220,6 @@ class _AtariEnvPoolTest(parameterized.TestCase):
             max_episode_steps=max_episode_steps,
         )
         for _ in range(3):
-            print(env)
             env.reset()
             partial_ids = [np.arange(num_envs)[::2], np.arange(num_envs)[1::2]]
             env.step(
@@ -337,15 +319,15 @@ class _AtariEnvPoolTest(parameterized.TestCase):
         ref_shape = (12, 84, 84)
         raw_shape = (12, 210, 160)
         env = make_gym("Breakout-v5", gray_scale=False)
-        self.assertTrue(env.observation_space.shape, ref_shape)
+        self.assertEqual(env.observation_space.shape, ref_shape)
         obs, _ = env.reset()
-        self.assertTrue(obs.shape, ref_shape)
+        self.assertEqual(obs.shape, (1, *ref_shape))
         env = make_gym(
             "Breakout-v5", gray_scale=False, img_height=210, img_width=160
         )
-        self.assertTrue(env.observation_space.shape, raw_shape)
+        self.assertEqual(env.observation_space.shape, raw_shape)
         obs1, _ = env.reset()
-        self.assertTrue(obs1.shape, raw_shape)
+        self.assertEqual(obs1.shape, (1, *raw_shape))
         for i in range(0, 12, 3):
             obs_ = cv2.resize(
                 obs1[0, i : i + 3].transpose(1, 2, 0),
@@ -356,33 +338,21 @@ class _AtariEnvPoolTest(parameterized.TestCase):
                 obs_, obs[0, i : i + 3].transpose(1, 2, 0)
             )
 
-    def test_benchmark(self) -> None:
-        if os.cpu_count() == 256:
-            num_envs = 645
-            batch = 248
-            num_threads = 248
-            total = 50000
-        else:
-            num_envs = 8
-            batch = 3
-            num_threads = 3
-            total = 1000
-        env = make_gym(
-            "Pong-v5",
-            num_envs=num_envs,
-            batch_size=batch,
-            num_threads=num_threads,
-            thread_affinity_offset=0,
-        )
-        env.async_reset()
-        action = np.ones(batch, dtype=np.int32)
-        t = time.time()
-        for _ in range(total):
-            info = env.recv()[-1]
-            env.send(action, info["env_id"])
-        duration = time.time() - t
-        fps = total * batch / duration * 4
-        logging.info(f"Python envpool FPS = {fps:.6f}")
+    def test_async_step(self) -> None:
+        with closing(
+            make_gym("Pong-v5", num_envs=8, batch_size=3, num_threads=3)
+        ) as pool:
+            pool.async_reset()
+            steps = np.zeros(8, dtype=int)
+            for _ in range(16):
+                obs, _, _, _, info = pool.recv()
+                ids = info["env_id"]
+                self.assertEqual(obs.shape, (3, 4, 84, 84))
+                self.assertLen(set(ids), 3)
+                self.assertTrue(((0 <= ids) & (ids < 8)).all())
+                np.testing.assert_array_equal(info["elapsed_step"], steps[ids])
+                steps[ids] += 1
+                pool.send(ids % 6, ids)
 
 
 if __name__ == "__main__":

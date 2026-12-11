@@ -72,25 +72,33 @@ def actions(size: int, steps: int, seed: int = 31) -> np.ndarray:
     return result
 
 
+def assert_camera(
+    actual: np.ndarray, expected: np.ndarray, context: str
+) -> None:
+    """Compare normalized CHW camera observations using the RGB budget."""
+
+    def rgb(value: np.ndarray) -> np.ndarray:
+        assert value.dtype == np.float32 and value.shape[-3] == 3, context
+        assert np.all((value >= 0) & (value <= 1)), context
+        return np.moveaxis(np.rint(value * 255).astype(np.uint8), -3, -1)
+
+    assert_rgb_images(rgb(actual), rgb(expected), context)
+
+
 def assert_observations(
     actual: dict, expected: dict, context: str = ""
 ) -> None:
-    """Compare every observation group, including visual channels, exactly."""
+    """Compare deterministic state and rendered camera observations."""
     np.testing.assert_equal(sorted(actual), sorted(expected))
     for name in actual:
-        np.testing.assert_array_equal(
-            actual[name], expected[name], err_msg=f"{context}: {name}"
-        )
-
-
-def assert_render_images(
-    actual: np.ndarray | None,
-    expected: np.ndarray | None,
-    task: str,
-    context: str = "",
-) -> None:
-    """Compare every MJLab task with the shared RGB tolerances."""
-    assert_rgb_images(actual, expected, context or task)
+        # Only RGB comes from normalized bytes. Depth and segmentation
+        # must retain their precision and discrete values respectively.
+        if name == "camera" and actual[name].shape[-3] == 3:
+            assert_camera(actual[name], expected[name], context)
+        else:
+            np.testing.assert_array_equal(
+                actual[name], expected[name], err_msg=f"{context}: {name}"
+            )
 
 
 def public_components(task: str, obs: dict[str, np.ndarray], slot: int) -> dict:
@@ -108,8 +116,10 @@ def public_components(task: str, obs: dict[str, np.ndarray], slot: int) -> dict:
     if "Tracking" in task:
         return {"motion": critic[:58], "pose": critic[67:109]}
     # The Yam robot's reset is fixed; cubes and target positions are random.
-    if "camera" in obs:
-        return {"objects": obs["camera"][slot], "goal": obs["actor"][slot, -3:]}
+    if "Multi-Cube" in task:
+        depth, mask = obs["camera"][slot]
+        return {"depth": depth, "target_mask": mask, "goal": critic[-3:]}
+    # All single-cube critics expose the same distances, even for RGB/depth.
     # Both distances use the fixed robot frame. Adding them removes the
     # randomized object position, exposing the goal relative to the fixed
     # reset gripper. Object motion must not conceal a frozen target (#432).

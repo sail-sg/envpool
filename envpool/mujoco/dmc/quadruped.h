@@ -228,7 +228,10 @@ class QuadrupedEnvBase : public Env<EnvSpecT>, public MujocoEnv {
 
   void TaskInitializeEpisode() override {
     if (task_kind_ == TaskKind::kEscape) {
-      GenerateTerrain();
+      GenerateBowl(model_, 2, .04,
+                   [this] { return RandUniform(.15, 1)(gen_); });
+      // MuJoCo uploads the heightfield when it creates the render context.
+      renderer_.reset();
       std::array<mjtNum, 4> orientation = RandomUnitQuaternion();
       FindNonContactingHeight(orientation, 0.0, 0.0);
     } else if (task_kind_ == TaskKind::kFetch) {
@@ -341,24 +344,6 @@ class QuadrupedEnvBase : public Env<EnvSpecT>, public MujocoEnv {
     }
     throw std::runtime_error(
         "Failed to find a non-contacting quadruped configuration.");
-  }
-
-  void GenerateTerrain() {
-    if (model_->nhfield == 0) {
-      return;
-    }
-    int res = model_->hfield_nrow[0];
-    int start = model_->hfield_adr[0];
-    for (int row = 0; row < res; ++row) {
-      mjtNum y = -1.0 + 2.0 * row / (res - 1);
-      for (int col = 0; col < res; ++col) {
-        mjtNum x = -1.0 + 2.0 * col / (res - 1);
-        mjtNum radius = std::clamp(std::sqrt(x * x + y * y), 0.04, 1.0);
-        mjtNum bowl = 0.5 - std::cos(2 * M_PI * radius) / 2.0;
-        mjtNum bump = RandUniform(0.15, 1.0)(gen_);
-        model_->hfield_data[start + row * res + col] = bowl * bump;
-      }
-    }
   }
 
   std::array<mjtNum, 3> TransformToFrame(const std::array<mjtNum, 3>& vec,

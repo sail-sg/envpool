@@ -143,6 +143,7 @@ py_test(
         ":registration",
         ":test_support",
         "//envpool:registration",
+        "//envpool/mujoco:render_test_utils",
         requirement("absl-py"),
         requirement("numpy"),
     ],
@@ -165,6 +166,7 @@ py_binary_312(
 _ALIGN_DEPS = [
     ":registration",
     ":test_support",
+    "//envpool/mujoco:render_test_utils",
     "//envpool:registration",
     requirement("absl-py"),
     requirement("numpy"),

@@ -1,4 +1,5 @@
 // Copyright 2022 Garena Online Private Limited
+// Copyright 2020 The dm_control Authors.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -14,16 +15,136 @@
 
 #include "envpool/mujoco/dmc/utils.h"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <fstream>
+#include <functional>
 #include <random>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
 #include "pugixml.hpp"
 
 namespace mujoco_dmc {
+
+namespace {
+// Cubic B-spline prefilter with mirror boundaries, matching scipy.ndimage.zoom
+// (order=3, grid_mode=False). Equations from Unser et al., 1991, as used by
+// SciPy's ni_splines.c; its BSD notice is in
+// third_party/dmc_locomotion/LICENSE.scipy.
+void SplineFilter(std::vector<double>& c) {
+  const int last = static_cast<int>(c.size()) - 1;
+  constexpr double pole = -0.267949192431122706472553658494127633;
+  const double gain = (1 - pole) * (1 - 1 / pole);
+  for (double& value : c) {
+    value *= gain;
+  }
+  const double end = std::pow(pole, last);
+  c[0] += end * c[last];
+  double power = pole;
+  for (int i = 1; i < last; ++i) {
+    c[0] += power * (c[i] + end * c[last - i]);
+    power *= pole;
+  }
+  c[0] /= 1 - end * end;
+  for (int i = 1; i <= last; ++i) {
+    c[i] += pole * c[i - 1];
+  }
+  c[last] = (pole * c[last - 1] + c[last]) * pole / (pole * pole - 1);
+  for (int i = last - 1; i >= 0; --i) {
+    c[i] = pole * (c[i + 1] - c[i]);
+  }
+}
+
+std::array<double, 4> SplineWeights(double position) {
+  const double x = position - std::floor(position);
+  const double y = 1 - x;
+  std::array<double, 4> weights{y * y * y / 6, (x * x * (x - 2) * 3 + 4) / 6,
+                                (y * y * (y - 2) * 3 + 4) / 6, 1};
+  for (int i = 0; i < 3; ++i) {
+    weights[3] -= weights[i];
+  }
+  return weights;
+}
+
+}  // namespace
+
+// Both dm_control bowls multiply a radial profile by a zoomed grid of
+// random bumps. Spacing is in meters and bottom_radius is a fraction of
+// the terrain half-width. Each task supplies its own distribution.
+void GenerateBowl(mjModel* model, double spacing, double bottom_radius,
+                  const std::function<double()>& sample) {
+  const int res = model->hfield_nrow[0];
+  const int n = static_cast<int>(2 * model->hfield_size[0] / spacing);
+  if (model->hfield_ncol[0] != res || res < 2 || n < 3) {
+    throw std::invalid_argument("Invalid dm_control bowl dimensions");
+  }
+  std::vector<double> bumps(n * n);
+  for (double& value : bumps) {
+    value = sample();
+  }
+  std::vector<double> line(n);
+  for (int axis = 0; axis < 2; ++axis) {
+    for (int i = 0; i < n; ++i) {
+      for (int j = 0; j < n; ++j) {
+        line[j] = bumps[(axis != 0) ? i * n + j : j * n + i];
+      }
+      SplineFilter(line);
+      for (int j = 0; j < n; ++j) {
+        bumps[(axis != 0) ? i * n + j : j * n + i] = line[j];
+      }
+    }
+  }
+  std::vector<std::array<double, 4>> weights(res);
+  std::vector<std::array<int, 4>> indices(res);
+  for (int i = 0; i < res; ++i) {
+    const double coordinate = i * (static_cast<double>(n - 1) / (res - 1));
+    weights[i] = SplineWeights(coordinate);
+    for (int j = 0; j < 4; ++j) {
+      int index = static_cast<int>(std::floor(coordinate)) - 1 + j;
+      if (index < 0) {
+        index = -index;
+      }
+      if (index >= n) {
+        index = 2 * (n - 1) - index;
+      }
+      indices[i][j] = index;
+    }
+  }
+  for (int y = 0; y < res; ++y) {
+    for (int x = 0; x < res; ++x) {
+      double smooth = 0;
+      for (int dy = 0; dy < 4; ++dy) {
+        for (int dx = 0; dx < 4; ++dx) {
+          double value = bumps[indices[y][dy] * n + indices[x][dx]];
+          value *= weights[y][dy];
+          value *= weights[x][dx];
+          smooth += value;
+        }
+      }
+      const double px = x * (2.0 / (res - 1)) - 1;
+      const double py = y * (2.0 / (res - 1)) - 1;
+      const double radius =
+          std::clamp(std::sqrt(px * px + py * py), bottom_radius, 1.);
+      const double bowl = .5 - std::cos(2 * std::acos(-1) * radius) / 2;
+      model->hfield_data[model->hfield_adr[0] + y * res + x] = bowl * smooth;
+    }
+  }
+}
+
+const mjvOption& DefaultRenderOptions() {
+  static const auto defaults = [] {
+    mjvOption option;
+    mjv_defaultOption(&option);
+    // dm_control hides the sensor rays. Range measurements stay enabled.
+    option.flags[mjVIS_RANGEFINDER] = 0;
+    return option;
+  }();
+  return defaults;
+}
 
 std::string GetFileContent(const std::string& base_path,
                            const std::string& asset_name) {

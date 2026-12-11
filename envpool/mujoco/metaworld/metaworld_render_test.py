@@ -15,59 +15,26 @@
 
 from __future__ import annotations
 
-import ctypes
-import os
 import platform
-import subprocess
-import sys
-from typing import Any, cast
+from typing import Any
 
 import numpy as np
 from absl.testing import absltest
 
-from envpool.python.glfw_context import preload_windows_gl_dlls
+from envpool.mujoco.render_oracle import (
+    activate_viewer,
+    close_oracle,
+    configure_gymnasium_renderer,
+)
+from envpool.python.render_test_utils import (
+    check_render_batch,
+    render_array,
+    zero_action,
+)
 
-preload_windows_gl_dlls(strict=True)
-
-
-def _configure_linux_mujoco_gl() -> None:
-    if platform.system() != "Linux":
-        return
-    if os.environ.get("MUJOCO_GL"):
-        if os.environ["MUJOCO_GL"] == "egl":
-            os.environ.setdefault("EGL_PLATFORM", "surfaceless")
-        return
-    for backend in ("egl", "osmesa"):
-        env = dict(os.environ)
-        env["MUJOCO_GL"] = backend
-        if backend == "egl":
-            env.setdefault("EGL_PLATFORM", "surfaceless")
-        result = subprocess.run(
-            [
-                sys.executable,
-                "-c",
-                (
-                    "import mujoco; "
-                    "ctx = mujoco.GLContext(1, 1); "
-                    "ctx.make_current(); "
-                    "ctx.free()"
-                ),
-            ],
-            env=env,
-            check=False,
-            capture_output=True,
-        )
-        if result.returncode == 0:
-            os.environ["MUJOCO_GL"] = backend
-            if backend == "egl":
-                os.environ.setdefault("EGL_PLATFORM", "surfaceless")
-            return
-
-
-_configure_linux_mujoco_gl()
+configure_gymnasium_renderer()
 
 import mujoco  # noqa: E402
-from gymnasium.envs.mujoco import mujoco_rendering  # noqa: E402
 from metaworld.env_dict import ALL_V3_ENVIRONMENTS  # noqa: E402
 
 import envpool.mujoco.metaworld.registration as metaworld_registration  # noqa: E402
@@ -88,104 +55,6 @@ _TASK_NAMES = tuple(metaworld_registration.metaworld_v3_envs)
 _TASK_IDS = tuple(metaworld_registration.metaworld_v3_task_ids)
 _MACOS_RENDER_BATCH_PIXEL_ATOL = 10
 _MACOS_RENDER_BATCH_CHANNEL_BUDGET = 16
-
-
-def _configure_macos_official_renderer() -> None:
-    if platform.system() != "Darwin":
-        return
-
-    class _CglContext:
-        def __init__(self, width: int, height: int) -> None:
-            del width, height
-            from mujoco.cgl import cgl
-
-            attrib = cgl.CGLPixelFormatAttribute
-            profile = cgl.CGLOpenGLProfile
-            attrib_values = (
-                attrib.CGLPFAOpenGLProfile,
-                profile.CGLOGLPVersion_Legacy,
-                attrib.CGLPFAColorSize,
-                24,
-                attrib.CGLPFAAlphaSize,
-                8,
-                attrib.CGLPFADepthSize,
-                24,
-                attrib.CGLPFAStencilSize,
-                8,
-                attrib.CGLPFAAllowOfflineRenderers,
-                0,
-                0,  # terminator
-            )
-            attribs = (ctypes.c_int * len(attrib_values))(*attrib_values)
-            self._pixel_format = cgl.CGLPixelFormatObj()
-            num_pixel_formats = cgl.GLint()
-            cgl.CGLChoosePixelFormat(
-                attribs,
-                ctypes.byref(self._pixel_format),
-                ctypes.byref(num_pixel_formats),
-            )
-            if not self._pixel_format or num_pixel_formats.value == 0:
-                raise RuntimeError("failed to create CGL pixel format")
-
-            self._context = cgl.CGLContextObj()
-            cgl.CGLCreateContext(
-                self._pixel_format,
-                0,
-                ctypes.byref(self._context),
-            )
-            if not self._context:
-                cgl.CGLReleasePixelFormat(self._pixel_format)
-                self._pixel_format = None
-                raise RuntimeError("failed to create CGL context")
-            self._locked = False
-
-        def make_current(self) -> None:
-            from mujoco.cgl import cgl
-
-            cgl.CGLSetCurrentContext(self._context)
-            if not self._locked:
-                cgl.CGLLockContext(self._context)
-                self._locked = True
-
-        def free(self) -> None:
-            from mujoco.cgl import cgl
-
-            if self._context:
-                if self._locked:
-                    cgl.CGLUnlockContext(self._context)
-                    self._locked = False
-                cgl.CGLSetCurrentContext(None)
-                cgl.CGLReleaseContext(self._context)
-                self._context = None
-            if self._pixel_format:
-                cgl.CGLReleasePixelFormat(self._pixel_format)
-                self._pixel_format = None
-
-        def __del__(self) -> None:
-            self.free()
-
-    def _import_cgl(width: int, height: int) -> Any:
-        return _CglContext(width, height)
-
-    mujoco_rendering._ALL_RENDERERS["cgl"] = _import_cgl
-    os.environ["MUJOCO_GL"] = "cgl"
-
-
-_configure_macos_official_renderer()
-
-
-def _zero_action(space: Any, num_envs: int) -> np.ndarray:
-    sample = np.asarray(space.sample())
-    zero = np.zeros_like(sample)
-    if sample.ndim == 0:
-        return np.full((num_envs,), zero.item(), dtype=sample.dtype)
-    return np.repeat(zero[np.newaxis, ...], num_envs, axis=0)
-
-
-def _render_array(env: Any, env_ids: Any = None) -> np.ndarray:
-    frame = env.render(env_ids=env_ids)
-    assert frame is not None
-    return cast(np.ndarray, frame)
 
 
 def _make_oracle(task_name: str) -> Any:
@@ -243,13 +112,6 @@ def _sync_reset_state(oracle: Any, info: dict[str, Any]) -> None:
     oracle._last_stable_obs = obs.copy()
 
 
-def _render_official_array(oracle: Any) -> np.ndarray:
-    viewer = oracle.mujoco_renderer.viewer
-    if viewer is not None:
-        viewer.make_context_current()
-    return cast(np.ndarray, oracle.render())
-
-
 def _assert_frames_close_to_official(
     actual: np.ndarray, expected: np.ndarray, label: str
 ) -> None:
@@ -283,10 +145,10 @@ def _assert_frames_close_to_official(
 
 
 def _assert_batch_render_equal(
-    actual: np.ndarray, expected: np.ndarray, label: str
+    actual: np.ndarray, expected: np.ndarray
 ) -> None:
     if platform.system() != "Darwin":
-        np.testing.assert_array_equal(actual, expected, err_msg=label)
+        np.testing.assert_array_equal(actual, expected)
         return
 
     # macOS CGL can perturb a tiny number of antialiased edge channels when
@@ -301,7 +163,7 @@ def _assert_batch_render_equal(
     ):
         return
 
-    np.testing.assert_array_equal(actual, expected, err_msg=label)
+    np.testing.assert_array_equal(actual, expected)
 
 
 class MetaWorldRenderTest(absltest.TestCase):
@@ -321,9 +183,9 @@ class MetaWorldRenderTest(absltest.TestCase):
                 )
                 try:
                     env.reset()
-                    action = _zero_action(env.action_space, 1)
+                    action = zero_action(env.action_space, 1)
                     for step_idx in range(_RENDER_STEPS):
-                        frame = _render_array(env)
+                        frame = render_array(env)
                         self.assertEqual(
                             frame.shape,
                             (1, _RENDER_HEIGHT, _RENDER_WIDTH, 3),
@@ -350,40 +212,12 @@ class MetaWorldRenderTest(absltest.TestCase):
             render_height=_RENDER_HEIGHT,
         )
         try:
-            env.reset()
-            action = _zero_action(env.action_space, 2)
-            for step_idx in range(_RENDER_STEPS):
-                frame0 = _render_array(env)
-                frame1 = _render_array(env, env_ids=1)
-                frames = _render_array(env, env_ids=[0, 1])
-                frame0_again = _render_array(env)
-
-                self.assertEqual(
-                    frame0.shape,
-                    (1, _RENDER_HEIGHT, _RENDER_WIDTH, 3),
-                )
-                self.assertEqual(
-                    frame1.shape,
-                    (1, _RENDER_HEIGHT, _RENDER_WIDTH, 3),
-                )
-                self.assertEqual(
-                    frames.shape,
-                    (2, _RENDER_HEIGHT, _RENDER_WIDTH, 3),
-                )
-                self.assertEqual(frame0.dtype, np.uint8)
-                self.assertEqual(frame1.dtype, np.uint8)
-                self.assertEqual(frames.dtype, np.uint8)
-                _assert_batch_render_equal(
-                    frame0[0], frames[0], f"step {step_idx} env 0"
-                )
-                _assert_batch_render_equal(
-                    frame1[0], frames[1], f"step {step_idx} env 1"
-                )
-                _assert_batch_render_equal(
-                    frame0, frame0_again, f"step {step_idx} repeated env 0"
-                )
-                if step_idx + 1 < _RENDER_STEPS:
-                    env.step(action)
+            check_render_batch(
+                env,
+                _RENDER_HEIGHT,
+                _RENDER_WIDTH,
+                compare=_assert_batch_render_equal,
+            )
         finally:
             env.close()
 
@@ -406,14 +240,14 @@ class MetaWorldRenderTest(absltest.TestCase):
                 try:
                     _, info = env.reset()
                     _sync_reset_state(oracle, info)
+                    frame = render_array(env)[0]
+                    activate_viewer(oracle)
                     _assert_frames_close_to_official(
-                        _render_array(env)[0],
-                        _render_official_array(oracle),
-                        f"{task_id} reset",
+                        frame, oracle.render(), f"{task_id} reset"
                     )
                 finally:
                     env.close()
-                    oracle.close()
+                    close_oracle(oracle)
 
 
 if __name__ == "__main__":

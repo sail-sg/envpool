@@ -20,6 +20,7 @@ import os
 import platform
 import subprocess
 import sys
+from functools import cache
 from typing import Any, ClassVar
 
 
@@ -94,8 +95,9 @@ def configure_linux_mujoco_gl() -> None:
             return
 
 
+@cache
 def configure_macos_mujoco_renderer() -> None:
-    """Use MuJoCo's default CGL pixel format with EnvPool's lock lifecycle."""
+    """Set up CGL for the official offscreen renderers."""
     if platform.system() != "Darwin":
         return
 
@@ -104,6 +106,25 @@ def configure_macos_mujoco_renderer() -> None:
     from mujoco import gl_context
     from mujoco.cgl import cgl
     from mujoco.rendering.classic import renderer as classic_renderer
+
+    mjr_render = mujoco.mjr_render
+
+    def render(viewport: Any, scn: Any, con: Any) -> None:
+        # Software CGL drops clipped polygons at framebuffer edges. The
+        # pinned oracles pass the same rectangle to render and readPixels,
+        # including for observations computed inside reset() and step().
+        if (
+            con.currentBuffer == mujoco.mjtFramebuffer.mjFB_OFFSCREEN
+            and viewport.left == viewport.bottom == 0
+        ):
+            margin = 2
+            mujoco.mjr_resizeOffscreen(
+                max(con.offWidth, viewport.width + 2 * margin),
+                max(con.offHeight, viewport.height + 2 * margin),
+                con,
+            )
+            viewport.left = viewport.bottom = margin
+        mjr_render(viewport, scn, con)
 
     class _CglContext:
         def __init__(self, width: int, height: int) -> None:
@@ -209,6 +230,7 @@ def configure_macos_mujoco_renderer() -> None:
     mujoco.GLContext = _CglContext
     mujoco_cgl.GLContext = _CglContext
     classic_renderer.gl_context.GLContext = _CglContext
+    mujoco.mjr_render = render
 
 
 def configure_windows_mujoco_renderer() -> None:

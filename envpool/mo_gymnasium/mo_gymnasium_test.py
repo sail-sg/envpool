@@ -126,6 +126,10 @@ class _MOGymnasiumTest(parameterized.TestCase):
 
     @parameterized.parameters(
         ("mo-highway-v0", {"max_episode_steps": 1}),
+        (
+            "mo-lunar-lander-continuous-v3",
+            {"continuous": False, "max_episode_steps": 16},
+        ),
         ("mo-ant-v4", {"use_contact_force": True, "ctrl_cost_weight": 0.25}),
         ("mo-ant-2d-v4", {"use_contact_force": True, "ctrl_cost_weight": 0.0}),
         ("mo-ant-v5", {"use_contact_force": False}),

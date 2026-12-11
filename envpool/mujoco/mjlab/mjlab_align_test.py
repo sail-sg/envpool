@@ -20,6 +20,7 @@ import subprocess
 import sys
 from collections.abc import Iterator
 from contextlib import ExitStack
+from itertools import batched
 from pathlib import Path
 from typing import Any
 
@@ -30,10 +31,11 @@ import envpool.mujoco.mjlab.registration  # noqa: F401
 from envpool.mujoco.mjlab import TASKS
 from envpool.mujoco.mjlab.test_support import (
     actions,
-    assert_render_images,
+    assert_camera,
     motion_file,
     task_options,
 )
+from envpool.mujoco.render_test_utils import assert_rgb_images
 from envpool.registration import make_gymnasium, make_spec
 
 
@@ -267,31 +269,27 @@ def native_components(
     return reset, startup, fixed
 
 
-def _terrain_cases() -> Iterator[tuple[str, str, int, int]]:
-    for task, info in TASKS.items():
-        if "Rough" not in task:
-            continue
-        base = Path(make_spec(task).config.base_path)
-        metadata = json.loads(
-            (
-                base / "mujoco/mjlab/assets" / info["asset"] / "task.json"
-            ).read_text()
-        )
-        columns = len(metadata["terrain_state"]["origins"][0])
-        for column in range(columns):
-            yield f"{task}_column{column}", task, columns, column
+def _metadata(task: str) -> dict[str, Any]:
+    base = Path(make_spec(task).config.base_path)
+    return json.loads(
+        (
+            base / "mujoco/mjlab/assets" / TASKS[task]["asset"] / "task.json"
+        ).read_text()
+    )
+
+
+TERRAIN_COLUMNS = {
+    task: len(_metadata(task)["terrain_state"]["origins"][0])
+    for task in TASKS
+    if "Rough" in task
+}
 
 
 def _curriculum_cases() -> Iterator[tuple[str, str, int, bool]]:
-    for task, info in TASKS.items():
+    for task in TASKS:
         if "Velocity" not in task:
             continue
-        base = Path(make_spec(task).config.base_path)
-        metadata = json.loads(
-            (
-                base / "mujoco/mjlab/assets" / info["asset"] / "task.json"
-            ).read_text()
-        )
+        metadata = _metadata(task)
         stages = metadata["curriculum"]["command_vel"]["params"][
             "velocity_stages"
         ]
@@ -414,9 +412,11 @@ class MjlabAlignTest(parameterized.TestCase):
                                     sequences[0][0][0][group][field],
                                 )
 
-    def run_oracle(self, folder: Path, source: Path | None = None) -> Path:
-        """Run the official registry query or checked transitions of a full episode."""
-        output = folder / ("oracle.npz" if source else "registry.json")
+    def run_oracle(self, folder: Path, sources: list[Path]) -> list[Path]:
+        """Run a registry query or isolated replays of the same task."""
+        outputs = [folder / f"oracle{i}.npz" for i in range(len(sources))]
+        if not sources:
+            outputs = [folder / "registry.json"]
         cache = (
             Path(
                 os.environ.get("MJLAB_ORACLE_CACHE", os.environ["TEST_TMPDIR"])
@@ -425,11 +425,11 @@ class MjlabAlignTest(parameterized.TestCase):
         )
         cmd = oracle_command() + [
             "--output",
-            str(output),
+            *map(str, outputs),
             "--cache",
             str(cache),
         ]
-        cmd += ["--input", str(source)] if source else ["--registry"]
+        cmd += ["--input", *map(str, sources)] if sources else ["--registry"]
         env = os.environ.copy()
         env.pop("OPENAI_API_KEY", None)
         env.pop("WANDB_API_KEY", None)
@@ -444,53 +444,61 @@ class MjlabAlignTest(parameterized.TestCase):
         )
         (folder / "oracle.log").write_text(result.stdout)
         self.assertEqual(result.returncode, 0, result.stdout[-12000:])
-        return output
+        return outputs
 
     def test_registry(self) -> None:
         """Fail when a builtin upstream task has no native registration."""
         folder = Path(self.create_tempdir().full_path)
         self.assertEqual(
-            sorted(TASKS), json.loads(self.run_oracle(folder).read_text())
+            sorted(TASKS),
+            json.loads(self.run_oracle(folder, [])[0].read_text()),
         )
 
     @parameterized.named_parameters(
-        (f"{task}_seed{seed}", task, seed, False)
+        (f"{task}_seed{seed}", task, seed)
         for task in TASKS
         for seed in (17, 43)
+        # Column zero exercises exactly this single-slot trajectory.
+        if seed != 17 or task not in TERRAIN_COLUMNS
     )
-    def test_complete_episode(
-        self, task: str, seed: int, short_motion: bool
-    ) -> None:
+    def test_complete_episode(self, task: str, seed: int) -> None:
         """Compare through termination or the preset time limit."""
-        self.compare_episode(task, seed, short_motion)
+        self.compare_episodes(task, seed)
 
     @parameterized.named_parameters(
         (task, task) for task in TASKS if "Tracking" in task
     )
     def test_motion_wrap(self, task: str) -> None:
         """Keep both implementations aligned across reference resampling."""
-        self.compare_episode(task, 17, True)
+        self.compare_episodes(task, 17, short_motion=True)
 
-    @parameterized.named_parameters(_terrain_cases())
-    def test_terrain_column(self, task: str, columns: int, column: int) -> None:
-        """Exercise each generated terrain, including the nonflat height scans."""
-        self.compare_episode(task, 17, False, columns, column)
+    @parameterized.named_parameters(
+        (f"{task}_{slots[0]}_{slots[-1]}", task, columns, slots)
+        for task, columns in TERRAIN_COLUMNS.items()
+        for slots in batched(range(columns), 4)
+    )
+    def test_terrain_columns(
+        self, task: str, columns: int, slots: tuple[int, ...]
+    ) -> None:
+        """Share model setup across adjacent columns, checking each spawn and episode."""
+        self.compare_episodes(task, 17, num_envs=columns, slots=slots)
 
     @parameterized.named_parameters(_curriculum_cases())
     def test_curriculum(self, task: str, step: int, promote: bool) -> None:
         """Compare real resets and rollouts at each command-stage boundary."""
-        self.compare_episode(task, 17, False, curriculum=(step, promote))
+        self.compare_episodes(task, 17, curriculum=(step, promote))
 
-    def compare_episode(
+    def compare_episodes(
         self,
         task: str,
         seed: int,
-        short_motion: bool,
+        *,
+        short_motion: bool = False,
         num_envs: int = 1,
-        env_slot: int = 0,
+        slots: tuple[int, ...] = (0,),
         curriculum: tuple[int, bool] | None = None,
         render_size: tuple[int, int] = (96, 80),
-    ) -> tuple[np.ndarray, np.ndarray]:
+    ) -> list[tuple[np.ndarray, np.ndarray]]:
         """Compare independent transitions from native physics and checked event state."""
         folder = Path(self.create_tempdir().full_path)
         options = task_options(task)
@@ -518,179 +526,37 @@ class MjlabAlignTest(parameterized.TestCase):
                 **options,
             )
             stack.callback(native.close)
-            env_ids = np.array([env_slot], dtype=np.int32)
-            obs, info = native.reset(env_id=env_ids)
-            if curriculum is not None:
-                native._prepare_reset(*curriculum)
-            snapshot = native._snapshot(env_id=env_slot, include_model=True)
-            if curriculum is not None:
-                before = json.loads(snapshot["task"])
-                obs, info = native.reset(env_id=env_ids)
-                if "Rough" in task:
-                    after = json.loads(native._snapshot()["task"])
-                    # A real change of spawn position must accompany the level;
-                    # checking only curriculum counters would miss a frozen map.
-                    self.assertNotEqual(before["origin"], after["origin"])
-                snapshot = native._snapshot(env_id=env_slot, include_model=True)
-            if num_envs > 1:
-                metadata = json.loads(snapshot["metadata"])
-                state = json.loads(snapshot["task"])
-                level = state["command"]["terrain"]["level"]
-                origin = np.asarray(
-                    metadata["terrain_state"]["origins"][level][env_slot]
+            sources = [folder / f"input{i}.npz" for i in slots]
+            traces = [
+                self.record_episode(
+                    native,
+                    source,
+                    task,
+                    seed,
+                    slot,
+                    short_motion,
+                    curriculum,
+                    render_size,
                 )
-                # Check the actual robot spawn, not a reported terrain ID: a
-                # frozen column must not make seven oracle runs duplicate one.
-                qpos = np.frombuffer(
-                    snapshot["physics"]["data.qpos"], np.float32
-                )
-                root = np.asarray(
-                    metadata["entities"]["robot"]["indexing"][
-                        "free_joint_q_adr"
-                    ],
-                    dtype=int,
-                ).ravel()[0]
-                self.assertLess(
-                    float(np.max(np.abs(qpos[root : root + 2] - origin[:2]))),
-                    1.0,
-                )
-            controls = actions(
-                native.action_space.shape[0],
-                TASKS[task]["max_episode_steps"],
-                seed,
-            )
-            render_steps = {0, 1, 17, 31, 64, 127, 255, 511}
-            rows: dict[str, list[Any]] = {}
-            noisy_rows: dict[str, list[np.ndarray]] = {}
-            frames, frame_steps = [], []
-            motion_frames = []
-            step_states = []
-            warmstarts = []
-            motor_targets = []
+                for slot, source in zip(slots, sources, strict=True)
+            ]
+            space = native.action_space
 
-            def record(
-                step: int, reward: float, terminated: bool, truncated: bool
-            ) -> None:
-                state = native._snapshot(
-                    env_id=env_slot,
-                    fields=[
-                        "data.qpos",
-                        "data.qvel",
-                        "data.qacc_warmstart",
-                        "data.ctrl",
-                    ],
-                )
-                warmstarts.append(
-                    np.frombuffer(
-                        state["physics"]["data.qacc_warmstart"], np.float32
-                    ).copy()
-                )
-                motor_targets.append(
-                    np.frombuffer(
-                        state["physics"]["data.ctrl"], np.float32
-                    ).copy()
-                )
-                task_state = json.loads(state["task"])
-                step_states.append(
-                    json.dumps({
-                        key: task_state[key]
-                        for key in (
-                            "command",
-                            "event_timers",
-                            "origin",
-                            "push_velocities",
-                        )
-                    })
-                )
-                clean = task_state["clean_observations"]
-                for key in clean:
-                    noisy_rows.setdefault(key, []).append(obs[key].copy())
-                values = {
-                    f"obs:{key}": np.asarray(
-                        clean.get(key, value), dtype=value.dtype
-                    ).reshape(value.shape)
-                    for key, value in obs.items()
-                }
-                values.update(
-                    reward=np.array(reward, np.float32),
-                    terminated=np.array(terminated),
-                    truncated=np.array(truncated),
-                    elapsed_step=info["elapsed_step"].copy(),
-                )
-                for key in ("qpos", "qvel"):
-                    values[key] = np.frombuffer(
-                        state["physics"]["data." + key], np.float32
-                    )[None].copy()
-                for key, value in values.items():
-                    rows.setdefault(key, []).append(value)
-                if short_motion:
-                    motion_frames.append(
-                        json.loads(state["task"])["command"]["time_steps"]
-                    )
-                if step in render_steps or terminated or truncated:
-                    frames.append(native.render(env_ids=env_ids)[0].copy())
-                    frame_steps.append(step)
-
-            record(0, 0, False, False)
-            for step, control in enumerate(controls, 1):
-                obs, reward, terminated, truncated, info = native.step(
-                    control[None], env_id=env_ids
-                )
-                record(step, reward[0], terminated[0], truncated[0])
-                if terminated[0] or truncated[0]:
-                    break
-            self.assertTrue(
-                terminated[0] or truncated[0],
-                "compare through the actual episode boundary",
-            )
-            if short_motion:
-                self.assertTrue(
-                    np.any(np.diff(motion_frames) < 0),
-                    "the rollout must cross a motion-file boundary",
-                )
-            source = folder / "input.npz"
-            initial = {
-                "physics:" + key: np.frombuffer(value, np.uint8)
-                for key, value in snapshot["physics"].items()
-            }
-            np.savez_compressed(
-                source,
-                allow_pickle=False,
-                **initial,
-                model=np.frombuffer(snapshot["model"], np.uint8),
-                state=snapshot["task"],
-                metadata=snapshot["metadata"],
-                step_states=np.asarray(step_states),
-                native_qpos=np.stack(rows["qpos"]),
-                native_qvel=np.stack(rows["qvel"]),
-                native_warmstart=np.stack(warmstarts),
-                native_ctrl=np.stack(motor_targets),
-                task=task,
-                motion_file=options.get("motion_file", ""),
-                actions=controls,
-                render_steps=np.array(frame_steps),
-                render_size=np.array(render_size),
-            )
-            output = self.run_oracle(folder, source)
+        outputs = self.run_oracle(folder, sources)
+        images = []
+        for env_slot, source, output, trace in zip(
+            slots, sources, outputs, traces, strict=True
+        ):
+            all_values, noisy_rows, metadata = trace
             with np.load(output, allow_pickle=False) as oracle:
                 np.testing.assert_array_equal(
-                    native.action_space.shape, oracle["action_shape"]
+                    space.shape, oracle["action_shape"]
                 )
-                np.testing.assert_array_equal(
-                    native.action_space.low, oracle["action_low"]
-                )
-                np.testing.assert_array_equal(
-                    native.action_space.high, oracle["action_high"]
-                )
-                all_values = {
-                    key: np.stack(value) for key, value in rows.items()
-                }
-                all_values["frames"] = np.stack(frames)
-                all_values["frame_steps"] = np.array(frame_steps)
+                np.testing.assert_array_equal(space.low, oracle["action_low"])
+                np.testing.assert_array_equal(space.high, oracle["action_high"])
                 dimensions = json.loads(str(oracle["observation_dims"]))
-                metadata = json.loads(snapshot["metadata"])
                 for group, noisy in noisy_rows.items():
-                    with self.subTest(noise_group=group):
+                    with self.subTest(slot=env_slot, noise_group=group):
                         assert_observation_noise(
                             np.stack(noisy),
                             all_values["obs:" + group],
@@ -700,58 +566,39 @@ class MjlabAlignTest(parameterized.TestCase):
                         )
                 failed_fields = []
                 for key, values in all_values.items():
-                    with self.subTest(field=key):
+                    expected = oracle[key]
+                    with self.subTest(slot=env_slot, field=key):
                         try:
                             self.assertTrue(np.isfinite(values).all(), key)
                             np.testing.assert_equal(
-                                values.shape, oracle[key].shape
+                                values.shape, expected.shape
                             )
                             np.testing.assert_equal(
-                                values.dtype, oracle[key].dtype
+                                values.dtype, expected.dtype
                             )
                             context = f"{task}, seed {seed}, {key}"
                             if key == "frames":
-                                assert_render_images(
-                                    values, oracle[key], task, context
-                                )
+                                assert_rgb_images(values, expected, context)
                             elif key.startswith("obs:") and {
                                 term["func"]["callable"].rsplit(".", 1)[-1]
                                 for term in metadata["observation"][
                                     key[4:]
                                 ].values()
                             } == {"camera_rgb"}:
-                                # These observations are normalized uint8 RGB;
-                                # use the same visual contract as render().
-                                images = []
-                                for value in (values, oracle[key]):
-                                    self.assertTrue(
-                                        np.all((value >= 0) & (value <= 1))
-                                    )
-                                    images.append(
-                                        np.moveaxis(
-                                            np.rint(value * 255).astype(
-                                                np.uint8
-                                            ),
-                                            -3,
-                                            -1,
-                                        )
-                                    )
-                                assert_render_images(
-                                    images[0], images[1], task, context
-                                )
+                                assert_camera(values, expected, context)
                             elif np.issubdtype(values.dtype, np.floating):
                                 # Each transition starts from the same native
                                 # physical state; no per-task drift allowances.
                                 np.testing.assert_allclose(
                                     values,
-                                    oracle[key],
+                                    expected,
                                     rtol=1e-4,
                                     atol=1e-4,
                                     err_msg=context,
                                 )
                             else:
                                 np.testing.assert_array_equal(
-                                    values, oracle[key], err_msg=context
+                                    values, expected, err_msg=context
                                 )
                         except AssertionError:
                             failed_fields.append(key)
@@ -772,7 +619,172 @@ class MjlabAlignTest(parameterized.TestCase):
                     shutil.copy2(source, artifact / "input.npz")
                     shutil.copy2(output, artifact / "oracle.npz")
                     shutil.copy2(folder / "oracle.log", artifact / "oracle.log")
-                return all_values["frames"], oracle["frames"].copy()
+                images.append((all_values["frames"], oracle["frames"]))
+        return images
+
+    def record_episode(
+        self,
+        native: Any,
+        source: Path,
+        task: str,
+        seed: int,
+        env_slot: int,
+        short_motion: bool,
+        curriculum: tuple[int, bool] | None,
+        render_size: tuple[int, int],
+    ) -> tuple[
+        dict[str, np.ndarray], dict[str, list[np.ndarray]], dict[str, Any]
+    ]:
+        """Record the native episode and save only the inputs needed by the oracle."""
+        config = native.spec.config
+        env_ids = np.array([env_slot], dtype=np.int32)
+        obs, info = native.reset(env_id=env_ids)
+        if curriculum is not None:
+            native._prepare_reset(*curriculum)
+        snapshot = native._snapshot(env_id=env_slot, include_model=True)
+        if curriculum is not None:
+            before = json.loads(snapshot["task"])
+            obs, info = native.reset(env_id=env_ids)
+            if "Rough" in task:
+                after = json.loads(native._snapshot()["task"])
+                # A real change of spawn position must accompany the level;
+                # checking only curriculum counters would miss a frozen map.
+                self.assertNotEqual(before["origin"], after["origin"])
+            snapshot = native._snapshot(env_id=env_slot, include_model=True)
+        metadata = json.loads(snapshot["metadata"])
+        if config.num_envs > 1:
+            state = json.loads(snapshot["task"])
+            level = state["command"]["terrain"]["level"]
+            origin = np.asarray(
+                metadata["terrain_state"]["origins"][level][env_slot]
+            )
+            # Check the actual robot spawn, not a reported terrain ID: a
+            # frozen column must not make seven oracle runs duplicate one.
+            qpos = np.frombuffer(snapshot["physics"]["data.qpos"], np.float32)
+            root = np.asarray(
+                metadata["entities"]["robot"]["indexing"]["free_joint_q_adr"],
+                dtype=int,
+            ).ravel()[0]
+            self.assertLess(
+                float(np.max(np.abs(qpos[root : root + 2] - origin[:2]))),
+                1.0,
+            )
+        controls = actions(
+            native.action_space.shape[0],
+            TASKS[task]["max_episode_steps"],
+            seed,
+        )
+        render_steps = {0, 1, 17, 31, 64, 127, 255, 511}
+        rows: dict[str, list[Any]] = {}
+        noisy_rows: dict[str, list[np.ndarray]] = {}
+        frames, frame_steps = [], []
+        motion_frames = []
+        step_states = []
+        warmstarts = []
+        motor_targets = []
+
+        def record(
+            step: int, reward: float, terminated: bool, truncated: bool
+        ) -> None:
+            state = native._snapshot(
+                env_id=env_slot,
+                fields=[
+                    "data.qpos",
+                    "data.qvel",
+                    "data.qacc_warmstart",
+                    "data.ctrl",
+                ],
+            )
+            warmstarts.append(
+                np.frombuffer(
+                    state["physics"]["data.qacc_warmstart"], np.float32
+                ).copy()
+            )
+            motor_targets.append(
+                np.frombuffer(state["physics"]["data.ctrl"], np.float32).copy()
+            )
+            task_state = json.loads(state["task"])
+            step_states.append(
+                json.dumps({
+                    key: task_state[key]
+                    for key in (
+                        "command",
+                        "event_timers",
+                        "origin",
+                        "push_velocities",
+                    )
+                })
+            )
+            clean = task_state["clean_observations"]
+            for key in clean:
+                noisy_rows.setdefault(key, []).append(obs[key].copy())
+            values = {
+                f"obs:{key}": np.asarray(
+                    clean.get(key, value), dtype=value.dtype
+                ).reshape(value.shape)
+                for key, value in obs.items()
+            }
+            values.update(
+                reward=np.array(reward, np.float32),
+                terminated=np.array(terminated),
+                truncated=np.array(truncated),
+                elapsed_step=info["elapsed_step"].copy(),
+            )
+            for key in ("qpos", "qvel"):
+                values[key] = np.frombuffer(
+                    state["physics"]["data." + key], np.float32
+                )[None].copy()
+            for key, value in values.items():
+                rows.setdefault(key, []).append(value)
+            if short_motion:
+                motion_frames.append(task_state["command"]["time_steps"])
+            if step in render_steps or terminated or truncated:
+                frames.append(native.render(env_ids=env_ids)[0].copy())
+                frame_steps.append(step)
+
+        record(0, 0, False, False)
+        for step, control in enumerate(controls, 1):
+            obs, reward, terminated, truncated, info = native.step(
+                control[None], env_id=env_ids
+            )
+            record(step, reward[0], terminated[0], truncated[0])
+            if terminated[0] or truncated[0]:
+                break
+        self.assertTrue(
+            terminated[0] or truncated[0],
+            "compare through the actual episode boundary",
+        )
+        if short_motion:
+            self.assertTrue(
+                np.any(np.diff(motion_frames) < 0),
+                "the rollout must cross a motion-file boundary",
+            )
+        all_values = {key: np.stack(value) for key, value in rows.items()}
+        all_values["frames"] = np.stack(frames)
+        all_values["frame_steps"] = np.array(frame_steps)
+        initial = {
+            "physics:" + key: np.frombuffer(value, np.uint8)
+            for key, value in snapshot["physics"].items()
+        }
+        np.savez_compressed(
+            source,
+            allow_pickle=False,
+            **initial,
+            model=np.frombuffer(snapshot["model"], np.uint8),
+            state=snapshot["task"],
+            metadata=snapshot["metadata"],
+            step_states=np.asarray(step_states),
+            native_qpos=all_values["qpos"],
+            native_qvel=all_values["qvel"],
+            native_warmstart=np.stack(warmstarts),
+            native_ctrl=np.stack(motor_targets),
+            task=task,
+            motion_file=config.motion_file,
+            actions=controls,
+            render_steps=np.array(frame_steps),
+            render_size=np.array(render_size),
+        )
+        return all_values, noisy_rows, metadata
 
 
 if __name__ == "__main__":

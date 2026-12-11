@@ -194,6 +194,7 @@ py_test(
     size = "enormous",
     timeout = "long",
     srcs = ["craftax_align_test.py"],
+    env = {"MPL_IGNORE_SYSTEM_FONTS": "1"},
     imports = ["../.."],
     shard_count = 2,
     deps = [
@@ -208,6 +209,7 @@ py_test(
     size = "enormous",
     timeout = "long",
     srcs = ["craftax_behavior_test.py"],
+    env = {"MPL_IGNORE_SYSTEM_FONTS": "1"},
     imports = ["../.."],
     shard_count = 2,
     deps = [

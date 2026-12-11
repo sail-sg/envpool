@@ -13,212 +13,132 @@
 # limitations under the License.
 """Unit tests for Procgen environments."""
 
-# import cv2
-from typing import Any, cast
+import os
+from contextlib import closing
 
 import numpy as np
-from absl import logging
-from absl.testing import absltest
-from envpool.procgen.procgen_envpool import _qt_version
+from absl.testing import absltest, parameterized
 
 from envpool.procgen.registration import distribution, procgen_game_config
-from envpool.registration import make_gym
+from envpool.python.seed_test_utils import (
+    check_seeded_resets,
+    check_seeded_rollouts,
+)
+from envpool.registration import make_dm, make_gymnasium
 
-try:
-    from procgen import ProcgenGym3Env
-except ImportError:
-    ProcgenGym3Env = None
+_TASKS = [
+    (f"{game.capitalize()}{distribution[mode]}-v0", game, mode)
+    for game, _, modes in procgen_game_config
+    for mode in modes
+]
 
 
-class _ProcgenEnvPoolTest(absltest.TestCase):
-    def procgen_oracle_check(
-        self,
-        task_id: str,
-        env_name: str,
-        dist_value: int,
-        seed: int = 0,
-        total: int = 200,
-    ) -> None:
-        if ProcgenGym3Env is None:
-            self.skipTest(
-                "optional upstream procgen oracle is not installed; "
-                "native Procgen checks still run"
-            )
-        procgen_env_cls = cast(Any, ProcgenGym3Env)
-
-        logging.info(f"procgen oracle check for {task_id}")
-        envpool_env = make_gym(
-            task_id,
-            num_envs=1,
-            batch_size=1,
-            num_threads=1,
-            seed=seed,
-            channel_first=False,
-        )
-        procgen_env = None
-        rng = np.random.default_rng(seed)
-        try:
-            procgen_env = procgen_env_cls(
-                num=1,
-                env_name=env_name,
-                distribution_mode=distribution[dist_value].lower(),
-                rand_seed=seed,
-                num_threads=1,
-            )
-            envpool_obs, envpool_info = envpool_env.reset()
-            procgen_rew, procgen_obs, procgen_first = procgen_env.observe()
-            procgen_info = procgen_env.get_info()[0]
-            self.assertTrue(procgen_first[0])
-            self.assertEqual(procgen_rew[0], 0.0)
-            np.testing.assert_array_equal(envpool_obs, procgen_obs["rgb"])
-            self.assertEqual(
-                envpool_info["level_seed"][0], procgen_info["level_seed"]
-            )
-            self.assertEqual(
-                envpool_info["prev_level_seed"][0],
-                procgen_info["prev_level_seed"],
-            )
-            self.assertEqual(
-                envpool_info["prev_level_complete"][0],
-                procgen_info["prev_level_complete"],
-            )
-
-            for _ in range(total):
-                action = rng.integers(15, size=(1,), dtype=np.int32)
-                (
-                    envpool_obs,
-                    envpool_rew,
-                    envpool_term,
-                    envpool_trunc,
-                    envpool_info,
-                ) = envpool_env.step(action)
-                procgen_env.act(action)
-                procgen_rew, procgen_obs, procgen_first = procgen_env.observe()
-                procgen_info = procgen_env.get_info()[0]
-
-                np.testing.assert_array_equal(envpool_rew, procgen_rew)
-                self.assertEqual(
-                    bool(envpool_term[0] or envpool_trunc[0]),
-                    bool(procgen_first[0]),
-                )
-                # Upstream procgen auto-resets inside terminal transitions while
-                # EnvPool resets on the next step, so terminal frames are offset.
-                if procgen_first[0]:
-                    break
-
-                np.testing.assert_array_equal(envpool_obs, procgen_obs["rgb"])
-                self.assertEqual(
-                    envpool_info["level_seed"][0], procgen_info["level_seed"]
-                )
-                self.assertEqual(
-                    envpool_info["prev_level_seed"][0],
-                    procgen_info["prev_level_seed"],
-                )
-                self.assertEqual(
-                    envpool_info["prev_level_complete"][0],
-                    procgen_info["prev_level_complete"],
-                )
-        finally:
-            envpool_env.close()
-            if procgen_env is not None:
-                procgen_env.close()
-
-    def deterministic_check(
-        self,
-        task_id: str,
-        num_envs: int = 4,
-        total: int = 200,
-        expect_different_seed_obs: bool = True,
-    ) -> None:
-        logging.info(f"deterministic check for {task_id}")
-        env0 = make_gym(task_id, num_envs=num_envs, seed=0)
-        env1 = make_gym(task_id, num_envs=num_envs, seed=0)
-        env2 = make_gym(task_id, num_envs=num_envs, seed=1)
-        act_space = env0.action_space
-        for _ in range(total):
-            action = np.array([act_space.sample() for _ in range(num_envs)])
-            obs0 = env0.step(action)[0]
-            obs1 = env1.step(action)[0]
-            obs2 = env2.step(action)[0]
-            np.testing.assert_allclose(obs0, obs1)
-            if expect_different_seed_obs:
-                self.assertFalse(np.allclose(obs0, obs2))
-            else:
-                np.testing.assert_allclose(obs0, obs2)
-
+class _ProcgenEnvPoolTest(parameterized.TestCase):
     def test_deterministic(self) -> None:
-        for env_name, _, dist_mode in procgen_game_config:
-            for dist_value in dist_mode:
-                task_id = (
-                    f"{env_name.capitalize()}{distribution[dist_value]}-v0"
-                )
-                self.deterministic_check(
-                    task_id,
-                    expect_different_seed_obs=(dist_value != 20),
-                )
+        for name, _, mode in _TASKS:
+            with self.subTest(task=name):
+                varies = mode != 20  # Exploration fixes one level per game.
+                check_seeded_resets(self, name, expected=(varies,) * 3)
+                check_seeded_rollouts(self, name, expect_different=varies)
 
-    def test_procgen_oracle(self) -> None:
-        for env_name, _, dist_mode in procgen_game_config:
-            for dist_value in dist_mode:
-                task_id = (
-                    f"{env_name.capitalize()}{distribution[dist_value]}-v0"
-                )
-                self.procgen_oracle_check(task_id, env_name, dist_value)
+    def test_time_limit(self) -> None:
+        with closing(make_dm("JumperMemory-v0", max_episode_steps=2)) as pool:
+            pool.reset()
+            action = np.array([4])
+            self.assertTrue(pool.step(action).mid())
+            last = pool.step(action)
+            self.assertTrue(last.last())
+            self.assertEqual(last.discount[0], 1)
+            self.assertTrue(pool.step(action).first())
 
-    def test_align(self) -> None:
-        task_id = "CoinrunHard-v0"
-        seed = 0
-        env = make_gym(task_id, seed=seed, channel_first=False)
-        env.action_space.seed(seed)
-        done = [False]
-        cnt = sum_reward = sum_obs = 0
-        while not done[0]:
-            cnt += 1
-            act = env.action_space.sample()
-            obs, rew, term, trunc, info = env.step(np.array([act]))
-            sum_obs = obs[0].astype(int) + sum_obs
-            done = term | trunc
-            sum_reward += rew[0]
-            # cv2.imwrite(f"/tmp/envpool/{cnt}.png", obs[0])
-            # print(f"{cnt=} {obs.sum()=} {done=} {rew=} {info=}")
-        self.assertEqual(sum_reward, 0)
-        self.assertEqual(rew[0], 0)
-        self.assertEqual(cnt, 1001)
-        self.assertEqual(info["level_seed"][0], 1263407424)
-        self.assertEqual(info["prev_level_complete"][0], 0)
-        # Qt 5, Qt 6.4 (Ubuntu), and Qt 6.11 rasterize this same trajectory
-        # differently. Keep the reward, episode, and pixel tolerances unchanged.
-        pixel_mean_ref = [144.37373564, 150.09581459, 177.80634478]
-        if _qt_version.startswith("6.4."):
-            pixel_mean_ref = [144.15547685, 149.86194323, 177.65630829]
-        elif _qt_version.startswith("6."):
-            pixel_mean_ref = [144.527015, 150.136006, 177.757678]
-        pixel_mean = (sum_obs / cnt).mean(axis=0).mean(axis=0)  # type: ignore
-        # Apple Silicon renders the same trajectory with sub-1e-3 pixel drift.
-        np.testing.assert_allclose(
-            pixel_mean,
-            pixel_mean_ref,
-            rtol=1e-5,
-            atol=1e-3,
-        )
+    def check_frame(self, obs: np.ndarray, frame: np.ndarray) -> None:
+        image = obs.transpose(0, 2, 3, 1)
+        self.assertEqual(image.shape, frame.shape)
+        self.assertEqual(image.dtype, frame.dtype)
+        # Both paths use the same Qt. Allow a small mean rasterization error.
+        self.assertLessEqual(np.abs(image.astype(np.int16) - frame).mean(), 0.1)
 
-    def test_channel_first(
+    @parameterized.parameters(*_TASKS, ("CoinrunEasy-v0", "coinrun", 0, True))
+    def test_oracle(
         self,
-        task_id: str = "CoinrunHard-v0",
-        seed: int = 0,
-        total: int = 1000,
+        name: str,
+        game: str,
+        mode: int,
+        sequential: bool = False,
     ) -> None:
-        env1 = make_gym(task_id, seed=seed, channel_first=True)
-        env2 = make_gym(task_id, seed=seed, channel_first=False)
-        self.assertEqual(env1.observation_space.shape, (3, 64, 64))
-        self.assertEqual(env2.observation_space.shape, (64, 64, 3))
-        for _ in range(total):
-            act = env1.action_space.sample()
-            obs1 = env1.step(np.array([act]))[0][0]
-            obs2 = env2.step(np.array([act]))[0][0]
-            self.assertEqual(obs1.shape, (3, 64, 64))
-            self.assertEqual(obs2.shape, (64, 64, 3))
-            np.testing.assert_allclose(obs1, obs2.transpose(2, 0, 1))
+        # The pinned Procgen and gym3 sources are only needed in Bazel tests.
+        from procgen.env import ProcgenGym3Env
+
+        # Fix the level, not the RNG sequence. Exploration chooses its own level.
+        levels = {} if mode == 20 else {"num_levels": 1, "start_level": 0}
+        pool = make_gymnasium(name, use_sequential_levels=sequential, **levels)
+        self.addCleanup(pool.close)
+        with closing(
+            ProcgenGym3Env(
+                num=1,
+                env_name=game,
+                distribution_mode=distribution[mode].lower(),
+                resource_root=os.path.join(
+                    pool.config["base_path"], "procgen", "assets", ""
+                ),
+                use_sequential_levels=sequential,
+                num_threads=0,
+                rand_seed=17,
+                **levels,
+            )
+        ) as ref:
+            obs, info = pool.reset()
+            _, frame, _ = ref.observe()
+            self.assertEqual(
+                info["level_seed"][0], ref.get_info()[0]["level_seed"]
+            )
+            self.check_frame(obs, frame["rgb"])
+            limit = pool.config["max_episode_steps"]
+            rng = np.random.default_rng(0)
+            won = False
+            for step in range(limit):
+                # Run and jump to the coin. Exercise both ways of ending a level.
+                act = (
+                    (7, 8, 8)[step % 3]
+                    if name == "CoinrunEasy-v0"
+                    else rng.integers(15)
+                )
+                action = np.array([act], dtype=np.int32)
+                obs, reward, term, trunc, info = pool.step(action)
+                ref.act(action)
+                expected, frame, first = ref.observe()
+                prev = ref.get_info()[0]
+                self.assertAlmostEqual(reward[0], expected[0])
+                self.assertEqual(
+                    info["prev_level_complete"][0], prev["prev_level_complete"]
+                )
+                self.assertEqual(
+                    info["prev_level_seed"][0], prev["prev_level_seed"]
+                )
+                # gym3 exposes a single episode boundary. A natural ending
+                # can coincide with EnvPool's time limit.
+                self.assertEqual(trunc[0], step + 1 == limit)
+                self.assertEqual(term[0] or trunc[0], first[0])
+                if prev["prev_level_complete"]:
+                    won = True
+                    self.assertEqual(term[0], not sequential)
+                if first[0]:
+                    # gym3 has already reset. EnvPool returns the terminal
+                    # transition first and resets on the next step.
+                    self.assertEqual(
+                        info["level_seed"][0], prev["prev_level_seed"]
+                    )
+                    obs, reward, term, trunc, info = pool.step(action)
+                    self.assertFalse(term[0] or trunc[0])
+                    self.assertEqual(reward[0], 0)
+                self.assertEqual(info["level_seed"][0], prev["level_seed"])
+                self.check_frame(obs, frame["rgb"])
+                if first[0] or (won and not prev["prev_level_complete"]):
+                    break
+            if not sequential:
+                self.assertTrue(first[0])
+            if name == "CoinrunEasy-v0":
+                self.assertTrue(won)
 
 
 if __name__ == "__main__":

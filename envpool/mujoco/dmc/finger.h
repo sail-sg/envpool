@@ -140,8 +140,8 @@ class FingerEnvBase : public Env<EnvSpecT>, public MujocoEnv {
       // physics.named.model.site_rgba['target', 3] = 0
       // physics.named.model.site_rgba['tip', 3] = 0
       // physics.named.model.dof_damping['hinge'] = .03
-      model_->site_rgba[id_site_target_ * 3 + 3] = 0;
-      model_->site_rgba[id_site_tip_ * 3 + 3] = 0;
+      model_->site_rgba[id_site_target_ * 4 + 3] = 0;
+      model_->site_rgba[id_site_tip_ * 4 + 3] = 0;
       model_->dof_damping[id_hinge_] = 0.03;
     } else {
       // target_angle = self.random.uniform(-np.pi, np.pi)
@@ -159,9 +159,9 @@ class FingerEnvBase : public Env<EnvSpecT>, public MujocoEnv {
                       model_->geom_size[id_cap1_ * 3 + 2];
       mjtNum target_x = hinge_x + radius * std::sin(target_angle);
       mjtNum target_z = hinge_z + radius * std::cos(target_angle);
-      model_->site_pos[id_site_target_] = target_x;
-      model_->site_pos[id_site_target_ + 2] = target_z;
-      model_->site_size[id_site_target_] = target_radius_;
+      model_->site_pos[id_site_target_ * 3] = target_x;
+      model_->site_pos[id_site_target_ * 3 + 2] = target_z;
+      model_->site_size[id_site_target_ * 3] = target_radius_;
 #ifdef ENVPOOL_TEST
       target_angle_ = target_angle;
 #endif

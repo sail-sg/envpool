@@ -13,7 +13,7 @@
 # limitations under the License.
 """Box2D env in EnvPool."""
 
-from envpool.python.api import py_env
+from envpool.python.api import action_modes, py_env
 
 from .box2d_envpool import (
     _BipedalWalkerEnvPool,
@@ -38,17 +38,25 @@ from .box2d_envpool import (
     CarRacingGymnasiumEnvPool,
 ) = py_env(_CarRacingEnvSpec, _CarRacingEnvPool)
 
+_discrete = py_env(_LunarLanderDiscreteEnvSpec, _LunarLanderDiscreteEnvPool)
+_continuous = py_env(
+    _LunarLanderContinuousEnvSpec, _LunarLanderContinuousEnvPool
+)
+LunarLanderEnvSpec, LunarLanderDMEnvPool, LunarLanderGymnasiumEnvPool = (
+    action_modes("continuous", {False: _discrete, True: _continuous})
+)
+
 (
     LunarLanderContinuousEnvSpec,
     LunarLanderContinuousDMEnvPool,
     LunarLanderContinuousGymnasiumEnvPool,
-) = py_env(_LunarLanderContinuousEnvSpec, _LunarLanderContinuousEnvPool)
+) = _continuous
 
 (
     LunarLanderDiscreteEnvSpec,
     LunarLanderDiscreteDMEnvPool,
     LunarLanderDiscreteGymnasiumEnvPool,
-) = py_env(_LunarLanderDiscreteEnvSpec, _LunarLanderDiscreteEnvPool)
+) = _discrete
 
 __all__ = [
     "CarRacingEnvSpec",
@@ -56,6 +64,9 @@ __all__ = [
     "BipedalWalkerEnvSpec",
     "BipedalWalkerDMEnvPool",
     "BipedalWalkerGymnasiumEnvPool",
+    "LunarLanderEnvSpec",
+    "LunarLanderDMEnvPool",
+    "LunarLanderGymnasiumEnvPool",
     "LunarLanderContinuousEnvSpec",
     "LunarLanderContinuousDMEnvPool",
     "LunarLanderContinuousGymnasiumEnvPool",

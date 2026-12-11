@@ -13,9 +13,26 @@
 # limitations under the License.
 
 load("@rules_cc//cc:defs.bzl", "cc_library")
+load("@rules_python//python:defs.bzl", "py_library")
 
 cc_library(
     name = "gym3_libenv_header",
-    srcs = ["libenv.h"],
+    hdrs = ["gym3/libenv.h"],
+    strip_include_prefix = "gym3",
+    visibility = ["//visibility:public"],
+)
+
+py_library(
+    name = "gym3",
+    testonly = True,
+    srcs = glob(
+        [
+            "gym3/*.py",
+            "gym3/internal/*.py",
+        ],
+        exclude = ["gym3/*_test.py"],
+    ),
+    data = ["gym3/libenv.h"],
+    imports = ["."],
     visibility = ["//visibility:public"],
 )

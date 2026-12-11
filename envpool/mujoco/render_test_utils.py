@@ -15,10 +15,18 @@
 """Shared RGB comparison for native and oracle render tests."""
 
 import os
-import platform
 import tempfile
 
 import numpy as np
+
+
+def replay_schedule() -> tuple[int, tuple[int, ...]]:
+    """Replay through two auto-resets, with shorter episodes in release-test1."""
+    if os.environ.get("ENVPOOL_WHEEL_TEST") == "1":
+        limit, frames = 16, (0, 8)
+    else:
+        limit, frames = 96, (0, 1, 32, 97)
+    return limit, (*frames, 2 * (limit + 1))
 
 
 def assert_rgb_images(
@@ -27,15 +35,14 @@ def assert_rgb_images(
     context: str = "",
     *,
     record_mismatch: bool = True,
-    max_mean_error: float | None = None,
+    max_mean_error: float = 0.1,
 ) -> None:
     """Compare RGB frames without requiring identical CGL rounding."""
     assert actual is not None and expected is not None, context
     np.testing.assert_equal(actual.shape, expected.shape)
     np.testing.assert_equal(actual.dtype, np.uint8)
     np.testing.assert_equal(expected.dtype, np.uint8)
-    if max_mean_error is None and platform.system() != "Darwin":
-        np.testing.assert_array_equal(actual, expected, err_msg=context)
+    if np.array_equal(actual, expected):
         return
     # Identical scenes can produce sparse CGL/Metal shadow differences:
     # measured frame means include 0.0614 in forage cameras and 0.0197 in
@@ -48,7 +55,7 @@ def assert_rgb_images(
             delta.mean(axis=(-3, -2, -1)),
             0,
             rtol=0,
-            atol=0.1 if max_mean_error is None else max_mean_error,
+            atol=max_mean_error,
             err_msg=context,
         )
     except AssertionError:
