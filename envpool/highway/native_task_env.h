@@ -388,6 +388,9 @@ class NativeGoalFns : public NativeContinuousFns<2> {
   }
 };
 
+constexpr int kLidarCells = 16;
+constexpr double kLidarRange = 60;
+
 class RandomRoadFns : public NativeContinuousFns<2> {
  public:
   static auto DefaultConfig() {
@@ -434,8 +437,8 @@ class RandomRoadFns : public NativeContinuousFns<2> {
     }
     const float inf = std::numeric_limits<float>::infinity();
     return MakeDict(
-        "obs:lane_lidar"_.Bind(Spec<float>({16, 2}, {-1, 1})),
-        "obs:lidar"_.Bind(Spec<float>({16, 2}, {-1, 1})),
+        "obs:lane_lidar"_.Bind(Spec<float>({kLidarCells, 2}, {-1, 1})),
+        "obs:lidar"_.Bind(Spec<float>({kLidarCells, 2}, {-1, 1})),
         "obs:navigation"_.Bind(Spec<float>({3}, {{0, -1, -1}, {inf, 1, 1}})),
         "obs:relative_goal"_.Bind(Spec<float>({4}, {-inf, inf})),
         TerminationSpec(conf), "info:speed"_.Bind(Spec<float>({})),
@@ -592,6 +595,9 @@ class NativeTaskEnv : public TimeLimitEnv<SpecT>, public RenderableEnv {
     }
     for (const auto& vehicle : official_road_->vehicles) {
       DrawOfficialVehicle(rgb, width, height, transform, vehicle);
+    }
+    if constexpr (std::is_same_v<SpecT, RandomRoadSpec>) {
+      DrawSensors(rgb, width, height, transform);
     }
   }
 
@@ -1482,6 +1488,13 @@ class NativeTaskEnv : public TimeLimitEnv<SpecT>, public RenderableEnv {
     (*state)["info:crashed"_] = OfficialEgo().crashed;
   }
 
+  [[nodiscard]] std::pair<official::Vec2, double> LaneRay(int index) const {
+    const auto& ego = OfficialEgo();
+    const double angle = ego.heading + 2 * kPi * index / kLidarCells;
+    const official::Vec2 ray{std::cos(angle), std::sin(angle)};
+    return {ray, official_road_->CurbDistance(ego.position, ray, kLidarRange)};
+  }
+
   void WriteRandomRoad(State* state, bool parked) {
     const auto& ego = OfficialEgo();
     const auto delta = ego.goal_position - ego.position;
@@ -1500,11 +1513,10 @@ class NativeTaskEnv : public TimeLimitEnv<SpecT>, public RenderableEnv {
     (*state)["obs:lidar"_].Fill(1.0f);
     auto lidar = (*state)["obs:lane_lidar"_];
     const auto velocity = ego.Velocity();
-    for (int i = 0; i < 16; ++i) {
-      const double angle = ego.heading + 2 * kPi * i / 16;
-      const official::Vec2 ray{std::cos(angle), std::sin(angle)};
-      lidar(i, 0) = official_road_->CurbDistance(ego.position, ray, 60) / 60;
-      lidar(i, 1) = -Dot(velocity, ray) / 60;
+    for (int i = 0; i < kLidarCells; ++i) {
+      const auto [ray, distance] = LaneRay(i);
+      lidar(i, 0) = distance / kLidarRange;
+      lidar(i, 1) = -Dot(velocity, ray) / kLidarRange;
     }
     (*state)["info:speed"_] = static_cast<float>(ego.speed);
     (*state)["info:crashed"_] = ego.crashed;
@@ -1689,6 +1701,33 @@ class NativeTaskEnv : public TimeLimitEnv<SpecT>, public RenderableEnv {
     const auto [x1, y1] = transform.Pos2Pix(b);
     DrawLine(rgb, width, height, x0, y0, x1, y1, 255, 255, 255,
              std::max(1, transform.Pix(0.3)));
+  }
+
+  void DrawSensors(unsigned char* rgb, int width, int height,
+                   const OfficialRenderTransform& transform) const {
+    const auto& ego = OfficialEgo();
+    const auto [x, y] = transform.Pos2Pix(ego.position);
+    for (int i = 0; i < kLidarCells; ++i) {
+      const auto [ray, distance] = LaneRay(i);
+      const auto [u, v] = transform.Pos2Pix(ego.position + distance * ray);
+      DrawLine(rgb, width, height, x, y, u, v, 0, 0, 0);
+    }
+    const auto [gx, gy] = transform.Pos2Pix(ego.goal_position);
+    DrawLine(rgb, width, height, x, y, gx, gy, 200, 200, 0);
+
+    // The object sensor uses world-aligned sectors, all at maximum range.
+    auto edge = [&](int i) {
+      const double angle = 2 * kPi * (i - 0.5) / kLidarCells;
+      const official::Vec2 ray{std::cos(angle), std::sin(angle)};
+      return transform.Pos2Pix(ego.position + kLidarRange * ray);
+    };
+    auto previous = edge(kLidarCells - 1);
+    for (int i = 0; i < kLidarCells; ++i) {
+      auto point = edge(i);
+      DrawLine(rgb, width, height, previous.first, previous.second, point.first,
+               point.second, 0, 0, 0);
+      previous = point;
+    }
   }
 
   void DrawOfficialLane(unsigned char* rgb, int width, int height,
