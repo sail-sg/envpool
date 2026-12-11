@@ -25,6 +25,7 @@ from gymnasium import spaces
 from envpool.highway.highway_oracle_util import (
     _Case,
     assert_render_matches,
+    random_road_oracle,
     sync_highway,
 )
 from envpool.registration import make_gymnasium
@@ -104,10 +105,6 @@ def _envpool_step(env: Any, case: _Case, action: Any) -> _Step:
     return _Step(obs, reward, terminated, truncated, info)
 
 
-def _envpool_reset_obs(obs: Any, case: _Case) -> Any:
-    return _envpool_obs(obs, case)
-
-
 def _envpool_obs(obs: Any, case: _Case) -> Any:
     if isinstance(obs, dict):
         return {key: _envpool_obs(value, case) for key, value in obs.items()}
@@ -131,7 +128,7 @@ def _envpool_players(value: Any, player_count: int) -> tuple[Any, ...]:
 
 def _envpool_info(info: dict[str, Any]) -> dict[str, Any]:
     exposed_info: dict[str, Any] = {}
-    for key in ("speed", "crashed", "is_success"):
+    for key in ("speed", "crashed", "is_success", "parked"):
         if key in info:
             exposed_info[key] = _envpool_scalar(info[key])
     return exposed_info
@@ -140,7 +137,7 @@ def _envpool_info(info: dict[str, Any]) -> dict[str, Any]:
 def _official_info(info: dict[str, Any]) -> dict[str, Any]:
     exposed: dict[str, Any] = {
         key: info[key]
-        for key in ("speed", "crashed", "is_success")
+        for key in ("speed", "crashed", "is_success", "parked")
         if key in info
     }
     if "speed" in exposed:
@@ -271,6 +268,7 @@ class _HighwayOfficialAlignTest(absltest.TestCase):
         actions: tuple[Any, ...],
         max_steps: int,
         native_config: dict[str, Any] | None = None,
+        expected_end: str | None = None,
     ) -> int:
         env = make_gymnasium(
             case.official_id,
@@ -279,16 +277,19 @@ class _HighwayOfficialAlignTest(absltest.TestCase):
             render_mode="rgb_array",
             **(native_config or {}),
         )
-        oracle = _make_oracle(case.official_id, oracle_config)
-        steps = 0
-        try:
-            env_obs, _ = env.reset()
+        env_obs, _ = env.reset()
+        if case.official_id == "random-road-v0":
+            oracle = random_road_oracle(env, **oracle_config)
+        else:
+            oracle = _make_oracle(case.official_id, oracle_config)
             oracle.reset(seed=123)
             if not _official_idm_is_intersection_tuned(case.official_id):
                 _restore_official_idm_defaults()
             sync_highway(oracle, env)
+        steps = 0
+        try:
             _assert_tree_close(
-                _envpool_reset_obs(env_obs, case),
+                _envpool_obs(env_obs, case),
                 oracle.unwrapped.observation_type.observe(),
             )
             assert_render_matches(env, oracle, "reset")
@@ -315,10 +316,42 @@ class _HighwayOfficialAlignTest(absltest.TestCase):
                 assert_render_matches(env, oracle, f"step {step}")
                 if bool(expected.terminated) or bool(expected.truncated):
                     break
+            if expected_end == "timeout":
+                self.assertTrue(expected.truncated)
+                self.assertFalse(expected.terminated)
+            elif expected_end is not None:
+                self.assertTrue(expected.terminated)
+                self.assertTrue(actual.info[expected_end][0])
         finally:
             env.close()
             oracle.close()
         return steps
+
+    def test_generated_road_matches_official_until_crash_park_or_timeout(
+        self,
+    ) -> None:
+        # Drive into the curb, park with a generous threshold, and let a
+        # low-speed maneuver expire. The oracle computes each end condition.
+        cases: tuple[
+            tuple[dict[str, Any], tuple[tuple[float, float], ...], str], ...
+        ] = (
+            ({}, ((0.3, 0.35), (0.1, -0.05)), "crashed"),
+            ({"parking_score_threshold": 100.0}, ((0.0, 0.0),), "parked"),
+            ({"max_timesteps": 8}, ((0.02, 0.04), (-0.02, -0.04)), "timeout"),
+        )
+        for seed, (config, actions, end) in enumerate(cases):
+            with self.subTest(end=end):
+                self._assert_native_single_agent_rollout(
+                    _Case("random-road-v0"),
+                    seed=seed,
+                    oracle_config=config,
+                    native_config=config,
+                    actions=tuple(
+                        np.array(a, dtype=np.float32) for a in actions
+                    ),
+                    max_steps=32,
+                    expected_end=end,
+                )
 
     def test_native_parking_steps_match_official_from_patched_state(
         self,
@@ -341,7 +374,7 @@ class _HighwayOfficialAlignTest(absltest.TestCase):
                     oracle.reset(seed=123)
                     sync_highway(oracle, env)
                     _assert_tree_close(
-                        _envpool_reset_obs(env_obs, case),
+                        _envpool_obs(env_obs, case),
                         oracle.unwrapped.observation_type.observe(),
                     )
                     assert_render_matches(env, oracle, "reset")
@@ -492,7 +525,7 @@ class _HighwayOfficialAlignTest(absltest.TestCase):
             oracle.reset(seed=123)
             sync_highway(oracle, env)
             _assert_tree_close(
-                _envpool_reset_obs(env_obs, case),
+                _envpool_obs(env_obs, case),
                 oracle.unwrapped.observation_type.observe(),
             )
             assert_render_matches(env, oracle, "reset")
@@ -552,7 +585,7 @@ class _HighwayOfficialAlignTest(absltest.TestCase):
             _restore_official_idm_defaults()
             sync_highway(oracle, env)
             oracle_obs = oracle.unwrapped.observation_type.observe()
-            _assert_tree_close(_envpool_reset_obs(env_obs, case), oracle_obs)
+            _assert_tree_close(_envpool_obs(env_obs, case), oracle_obs)
             assert_render_matches(env, oracle, "reset")
 
             actions = (
@@ -603,7 +636,7 @@ class _HighwayOfficialAlignTest(absltest.TestCase):
                     oracle.reset(seed=123)
                     sync_highway(oracle, env)
                     _assert_tree_close(
-                        _envpool_reset_obs(env_obs, case),
+                        _envpool_obs(env_obs, case),
                         oracle.unwrapped.observation_type.observe(),
                     )
                     assert_render_matches(env, oracle, "reset")

@@ -83,6 +83,8 @@ class _AtariEnvPoolTest(parameterized.TestCase):
             np.testing.assert_allclose(stick.action_space.high, [1, np.pi, 1])
             stick.reset()
             buttons.reset()
+            with self.assertRaisesRegex(ValueError, "finite"):
+                stick.step(np.array([[np.nan, 0, 0]], dtype=np.float32))
             moves = [
                 ((0.25, 0, 0.25), 0),  # no-op
                 ((0, 0, 0.4), 1),  # fire

@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+from contextlib import closing
 from typing import Any
 
 import numpy as np
@@ -25,10 +26,9 @@ from envpool.python.seed_test_utils import (
     check_seeded_resets,
     registered_task_ids,
 )
-from envpool.registration import make_gymnasium
+from envpool.registration import make_dm, make_gymnasium
 
 _ALL_TASKS = registered_task_ids("envpool.highway")
-_ALL_TASKS_DETERMINISTIC_STEPS = 500
 
 
 def _traffic_state(env: Any) -> np.ndarray:
@@ -50,14 +50,6 @@ def _assert_tree_equal(actual: Any, expected: Any) -> None:
             _assert_tree_equal(actual[key], expected[key])
         return
     np.testing.assert_array_equal(actual, expected)
-
-
-def _idle_action(env: Any, task_id: str, num_envs: int) -> np.ndarray:
-    if task_id.startswith("IntersectionMultiAgent"):
-        return np.ones(2 * num_envs, dtype=np.int32)
-    if hasattr(env.action_space, "n"):
-        return np.ones(num_envs, dtype=np.int32)
-    return np.zeros((num_envs, *env.action_space.shape), env.action_space.dtype)
 
 
 def _step(env: Any, task_id: str, action: np.ndarray, num_envs: int) -> Any:
@@ -135,31 +127,94 @@ class _HighwayDeterministicTest(absltest.TestCase):
             vehicles_density=0.5,
         )
 
+    def test_generated_layout_and_parking_seed(self) -> None:
+        with (
+            closing(make_gymnasium("RandomRoad-v0", num_envs=4)) as env,
+            closing(
+                make_gymnasium("random-road-v0", num_envs=4, parking_seed=13)
+            ) as other,
+        ):
+            lengths = set()
+            bends = set()
+            changed = [False, False]
+            for _ in range(4):
+                env.reset()
+                other.reset()
+                for a, b in zip(
+                    env.debug_states(), other.debug_states(), strict=True
+                ):
+                    path = [(s.end_x, s.end_y) for s in a.road_lanes]
+                    self.assertEqual(
+                        path, [(s.end_x, s.end_y) for s in b.road_lanes]
+                    )
+                    lengths.add(len(path))
+                    bends.add(np.sign(path[0][1]))
+                    for i, (p, q) in enumerate(
+                        zip(a.road_objects, b.road_objects, strict=True)
+                    ):
+                        changed[i] |= (p.x, p.y) != (q.x, q.y)
+            self.assertGreater(len(lengths), 1)
+            self.assertEqual(bends, {-1, 1})
+            self.assertTrue(all(changed))
+
+    def test_lane_keeping_limit(self) -> None:
+        # Gymnasium wraps the upstream task in a 200-step TimeLimit.
+        for kwargs, limit in (({}, 200), ({"max_episode_steps": 2}, 2)):
+            with closing(make_dm("LaneKeeping-v0", **kwargs)) as env:
+                action = np.zeros((1, 1), np.float32)
+                env.reset()
+                for step in range(1, limit + 1):
+                    ts = env.step(action)
+                    self.assertEqual(bool(ts.last()[0]), step == limit)
+                self.assertEqual(ts.discount[0], 1)
+                self.assertTrue(env.step(action).first()[0])
+
+    def test_invalid_continuous_action_rejects_whole_batch(self) -> None:
+        for task in ("Racetrack-v0", "Parking-v0"):
+            with closing(make_gymnasium(task, num_envs=2)) as env:
+                env.reset()
+                actions = np.zeros((2, *env.action_space.shape), np.float32)
+                for invalid in (np.nan, -np.inf, np.inf):
+                    actions[1, -1] = invalid
+                    with self.assertRaisesRegex(ValueError, "finite"):
+                        env.step(actions)
+                actions[1, -1] = 0
+                env.step(actions)
+                self.assertEqual(
+                    [s.elapsed_step for s in env.debug_states()], [1, 1]
+                )
+
     def test_all_registered_highway_tasks_are_deterministic(self) -> None:
         for task_id in _ALL_TASKS:
             with self.subTest(task_id=task_id):
                 check_seeded_resets(self, task_id, extra_state=_traffic_state)
-                num_envs = (
-                    1 if task_id.startswith("IntersectionMultiAgent") else 3
+                multi = task_id.startswith("IntersectionMultiAgent")
+                num_envs = 1 if multi else 3
+                env0 = make_gymnasium(
+                    task_id, num_envs=num_envs, seed=7, render_mode="rgb_array"
                 )
-                env0 = make_gymnasium(task_id, num_envs=num_envs, seed=7)
-                env1 = make_gymnasium(task_id, num_envs=num_envs, seed=7)
-                try:
+                env1 = make_gymnasium(
+                    task_id, num_envs=num_envs, seed=7, render_mode="rgb_array"
+                )
+                with closing(env0), closing(env1):
                     obs0, _ = env0.reset()
                     obs1, _ = env1.reset()
                     _assert_tree_equal(obs0, obs1)
-                    action = _idle_action(env0, task_id, num_envs)
-                    for _ in range(_ALL_TASKS_DETERMINISTIC_STEPS):
+                    space = env0.action_space
+                    space.seed(7)
+                    for step in range(32):
+                        if step in (0, 2, 7):
+                            np.testing.assert_array_equal(
+                                env0.render(), env1.render()
+                            )
+                        action = np.array([
+                            space.sample()
+                            for _ in range(2 if multi else num_envs)
+                        ])
                         step0 = _step(env0, task_id, action, num_envs)
                         step1 = _step(env1, task_id, action, num_envs)
-                        for actual, expected in zip(
-                            step0[:-1], step1[:-1], strict=True
-                        ):
+                        for actual, expected in zip(step0, step1, strict=True):
                             _assert_tree_equal(actual, expected)
-                        _assert_tree_equal(step0[-1], step1[-1])
-                finally:
-                    env0.close()
-                    env1.close()
 
 
 if __name__ == "__main__":

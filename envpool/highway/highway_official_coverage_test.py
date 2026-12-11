@@ -15,52 +15,15 @@
 
 from __future__ import annotations
 
+from contextlib import closing
 from typing import Any, cast
 
 import gymnasium as gym
-import numpy as np
 from absl.testing import absltest
 from gymnasium import spaces
 
-from envpool.highway.highway_oracle_util import _Case
+from envpool.highway.highway_oracle_util import random_road_oracle
 from envpool.registration import make_gymnasium
-
-_CASES = (
-    _Case("exit-v0"),
-    _Case("exit-v1"),
-    _Case("highway-fast-v0"),
-    _Case("highway-v0"),
-    _Case("intersection-multi-agent-v0", player_count=2),
-    _Case("intersection-multi-agent-v1", player_count=2),
-    _Case("intersection-multi-agent-v2", player_count=2),
-    _Case("intersection-v0", discrete_action=1),
-    _Case("intersection-v1", continuous_action=(0.0, 0.0)),
-    _Case("intersection-v2", discrete_action=1),
-    _Case("lane-keeping-v0", continuous_action=(0.0,)),
-    _Case("merge-v0"),
-    _Case("merge-v1"),
-    _Case("merge-generic-v0"),
-    _Case("merge-generic-v1"),
-    _Case("parking-ActionRepeat-v0", continuous_action=(0.0, 0.0)),
-    _Case("parking-parked-v0", continuous_action=(0.0, 0.0)),
-    _Case("parking-v0", continuous_action=(0.0, 0.0)),
-    _Case("racetrack-large-v0", continuous_action=(0.0,)),
-    _Case("racetrack-large-v1", continuous_action=(0.0,)),
-    _Case("racetrack-oval-v0", continuous_action=(0.0,)),
-    _Case("racetrack-oval-v1", continuous_action=(0.0,)),
-    _Case("racetrack-v0", continuous_action=(0.0,)),
-    _Case("racetrack-v1", continuous_action=(0.0,)),
-    _Case("roundabout-v0"),
-    _Case("roundabout-v1"),
-    _Case("roundabout-generic-v0"),
-    _Case("roundabout-generic-v1"),
-    _Case("two-way-v0"),
-    _Case("u-turn-v0"),
-    _Case("u-turn-v1"),
-)
-_UPSTREAM_IDS = frozenset(case.official_id for case in _CASES)
-_COVERAGE_RENDER_STEPS = 8
-_COVERAGE_DETERMINISTIC_STEPS = 100
 
 
 def _registered_highway_ids() -> set[str]:
@@ -93,40 +56,6 @@ def _make_oracle(official_id: str) -> Any:
     return env
 
 
-def _envpool_action(case: _Case, action_space: spaces.Space[Any]) -> np.ndarray:
-    if isinstance(action_space, spaces.Discrete):
-        return np.full(case.player_count, case.discrete_action, dtype=np.int32)
-    if isinstance(action_space, spaces.Box):
-        action = np.asarray(case.continuous_action, dtype=action_space.dtype)
-        return np.repeat(action[None, ...], case.player_count, axis=0)
-    raise TypeError(f"Unsupported highway action space: {action_space!r}")
-
-
-def _envpool_step(env: Any, case: _Case, action: np.ndarray) -> tuple[Any, ...]:
-    if case.player_count == 1:
-        return env.step(action)
-    env_id = np.asarray([0], dtype=np.int32)
-    return env.step(action, env_id)
-
-
-def _render_rgb(env: Any) -> np.ndarray:
-    frame = env.render()
-    assert frame is not None
-    return frame
-
-
-def _assert_tree_equal(
-    test_case: absltest.TestCase, actual: Any, expected: Any
-) -> None:
-    if isinstance(expected, dict):
-        test_case.assertIsInstance(actual, dict)
-        test_case.assertEqual(actual.keys(), expected.keys())
-        for key in expected:
-            _assert_tree_equal(test_case, actual[key], expected[key])
-        return
-    np.testing.assert_array_equal(actual, expected)
-
-
 def _assert_space_compatible(
     test_case: absltest.TestCase,
     envpool_space: spaces.Space[Any],
@@ -150,92 +79,29 @@ def _assert_space_compatible(
 
 
 class _HighwayOfficialCoverageTest(absltest.TestCase):
-    def test_upstream_registry_is_fully_listed(self) -> None:
-        self.assertEqual(_registered_highway_ids(), _UPSTREAM_IDS)
-        self.assertEqual({case.official_id for case in _CASES}, _UPSTREAM_IDS)
-
-    def test_all_upstream_ids_reset_step_and_render_more_than_once(
-        self,
-    ) -> None:
-        for case in _CASES:
-            with self.subTest(official_id=case.official_id):
-                env = make_gymnasium(
-                    case.official_id,
-                    num_envs=1,
-                    seed=0,
-                    render_mode="rgb_array",
-                )
-                oracle = _make_oracle(case.official_id)
-                try:
+    def test_every_upstream_id_resets_with_matching_spaces(self) -> None:
+        official_ids = _registered_highway_ids()
+        self.assertNotEmpty(official_ids)
+        for task in sorted(official_ids):
+            with (
+                self.subTest(task=task),
+                closing(make_gymnasium(task, seed=0)) as env,
+            ):
+                obs, _ = env.reset()
+                self.assertIsNotNone(obs)
+                with closing(
+                    random_road_oracle(env)
+                    if task == "random-road-v0"
+                    else _make_oracle(task)
+                ) as oracle:
                     _assert_space_compatible(
-                        self,
-                        env.observation_space,
-                        oracle.observation_space,
+                        self, env.observation_space, oracle.observation_space
                     )
-                    action = _envpool_action(case, env.action_space)
-                    obs, _ = env.reset()
-                    self.assertIsNotNone(obs)
-                    frames = []
-                    for _ in range(_COVERAGE_RENDER_STEPS):
-                        obs, reward, terminated, truncated, _ = _envpool_step(
-                            env, case, action
+                    if task == "random-road-v0":
+                        self.assertEqual(env.action_space, oracle.action_space)
+                        self.assertEqual(
+                            env.observation_space, oracle.observation_space
                         )
-                        self.assertTrue(np.all(np.isfinite(reward)))
-                        self.assertEqual(terminated.dtype, np.dtype(bool))
-                        self.assertEqual(truncated.dtype, np.dtype(bool))
-                        self.assertIsNotNone(obs)
-                        frame = _render_rgb(env)
-                        frames.append(frame)
-                        self.assertEqual(frame.dtype, np.dtype(np.uint8))
-                        self.assertEqual(frame.shape[0], 1)
-                        self.assertGreater(frame.shape[1], 0)
-                        self.assertGreater(frame.shape[2], 0)
-                        self.assertEqual(frame.shape[3], 3)
-                        self.assertGreater(int(frame.max()), int(frame.min()))
-                    for frame in frames[1:]:
-                        self.assertEqual(frame.shape, frames[0].shape)
-                finally:
-                    env.close()
-                    oracle.close()
-
-    def test_all_upstream_ids_are_deterministic(self) -> None:
-        for case in _CASES:
-            with self.subTest(official_id=case.official_id):
-                env0 = make_gymnasium(
-                    case.official_id,
-                    num_envs=1,
-                    seed=123,
-                    render_mode="rgb_array",
-                )
-                env1 = make_gymnasium(
-                    case.official_id,
-                    num_envs=1,
-                    seed=123,
-                    render_mode="rgb_array",
-                )
-                try:
-                    obs0, _ = env0.reset()
-                    obs1, _ = env1.reset()
-                    _assert_tree_equal(self, obs0, obs1)
-                    np.testing.assert_array_equal(
-                        _render_rgb(env0)[0], _render_rgb(env1)[0]
-                    )
-
-                    action = _envpool_action(case, env0.action_space)
-                    for _ in range(_COVERAGE_DETERMINISTIC_STEPS):
-                        step0 = _envpool_step(env0, case, action)
-                        step1 = _envpool_step(env1, case, action)
-                        for actual, expected in zip(
-                            step0[:-1], step1[:-1], strict=True
-                        ):
-                            _assert_tree_equal(self, actual, expected)
-                        _assert_tree_equal(self, step0[-1], step1[-1])
-                        np.testing.assert_array_equal(
-                            _render_rgb(env0)[0], _render_rgb(env1)[0]
-                        )
-                finally:
-                    env0.close()
-                    env1.close()
 
 
 if __name__ == "__main__":

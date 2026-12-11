@@ -36,6 +36,8 @@ using PyNativeTTC16EnvSpec = PyEnvSpec<hn::NativeTTC16Spec>;
 using PyNativeTTC16EnvPool = PyEnvPool<hn::NativeTTC16Pool>;
 using PyNativeGoalEnvSpec = PyEnvSpec<hn::NativeGoalSpec>;
 using PyNativeGoalEnvPool = PyEnvPool<hn::NativeGoalPool>;
+using PyRandomRoadEnvSpec = PyEnvSpec<hn::RandomRoadSpec>;
+using PyRandomRoadEnvPool = PyEnvPool<hn::RandomRoadPool>;
 using PyNativeAttributesEnvSpec = PyEnvSpec<hn::NativeAttributesSpec>;
 using PyNativeAttributesEnvPool = PyEnvPool<hn::NativeAttributesPool>;
 using PyNativeOccupancyEnvSpec = PyEnvSpec<hn::NativeOccupancySpec>;
@@ -210,6 +212,7 @@ PYBIND11_MODULE(highway_envpool, m) {
   REGISTER_HIGHWAY_NATIVE(m, PyNativeTTC5EnvSpec, PyNativeTTC5EnvPool)
   REGISTER_HIGHWAY_NATIVE(m, PyNativeTTC16EnvSpec, PyNativeTTC16EnvPool)
   REGISTER_HIGHWAY_NATIVE(m, PyNativeGoalEnvSpec, PyNativeGoalEnvPool)
+  REGISTER_HIGHWAY_NATIVE(m, PyRandomRoadEnvSpec, PyRandomRoadEnvPool)
   REGISTER_HIGHWAY_NATIVE(m, PyNativeAttributesEnvSpec,
                           PyNativeAttributesEnvPool)
   REGISTER_HIGHWAY_NATIVE(m, PyNativeOccupancyEnvSpec, PyNativeOccupancyEnvPool)

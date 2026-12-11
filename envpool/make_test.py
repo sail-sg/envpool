@@ -56,7 +56,7 @@ _FAMILY_SMOKE_TASKS: dict[str, tuple[str, ...]] = {
     "envpool.gfootball": ("gfootball/academy_empty_goal_close-v1",),
     "envpool.gymnax": ("Gymnax/Breakout-MinAtar",),
     "envpool.mo_gymnasium": ("mo-reacher-v5", "deep-sea-treasure-v0"),
-    "envpool.highway": ("HighwayFast-v0",),
+    "envpool.highway": ("HighwayFast-v0", "random-road-v0"),
     "envpool.jaxmarl": ("JaxMARL/HeuristicEnemySMAX/3m",),
     "envpool.jumanji": ("Game2048-v1",),
     "envpool.lab2d": ("Lab2D/pushbox", "MeltingPot/coins"),

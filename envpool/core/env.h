@@ -90,6 +90,9 @@ class Env {
 
  public:
   using Spec = EnvSpec;
+  // Single-player tasks can reject non-finite continuous controls before
+  // dispatch without allocating player groups or locking match state.
+  static constexpr bool kCheckFiniteActions = false;
   using State =
       Dict<typename EnvSpec::StateKeys,
            typename SpecToTArray<typename EnvSpec::StateSpec::Values>::Type>;
@@ -254,7 +257,7 @@ auto TerminationSpec(const Config& conf) {
   return "terminated"_.Bind(Spec<bool>({}));
 }
 
-// Single-player tasks that include TerminationSpec in their StateSpec.
+// Tasks with a shared episode limit and TerminationSpec in their StateSpec.
 template <typename Spec>
 class TimeLimitEnv : public Env<Spec> {
  public:
@@ -262,12 +265,12 @@ class TimeLimitEnv : public Env<Spec> {
   bool IsDone() override { return done_; }
 
  protected:
-  auto Transition(float reward, bool terminated) {
+  auto Transition(float reward, bool terminated, int players = 1) {
     done_ = terminated || this->CurrentStep() >= this->CurrentMaxEpisodeSteps();
-    auto state = this->Allocate();
-    state["reward"_] = reward;
+    auto state = this->Allocate(players);
+    state["reward"_].Fill(reward);
     state["terminated"_] = terminated;
-    state["discount"_] = terminated ? 0.0f : 1.0f;
+    state["discount"_].Fill(terminated ? 0.0f : 1.0f);
     return state;
   }
 

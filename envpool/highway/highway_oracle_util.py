@@ -18,7 +18,9 @@ from __future__ import annotations
 import os
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, NamedTuple, cast
+from unittest.mock import patch
 
 import gymnasium as gym
 import numpy as np
@@ -50,8 +52,74 @@ _prepare_official_oracle_import()
 class _Case(NamedTuple):
     official_id: str
     player_count: int = 1
-    discrete_action: int = 1
-    continuous_action: tuple[float, ...] | None = None
+
+
+def random_road_oracle(pool: Any, **config: Any) -> Any:
+    """Share centerline samples and spot choices, not the derived geometry."""
+    from highway_env.road.generation.engine import (
+        Lane,
+        generate_lane_boundaries,
+        seal_dead_end,
+    )
+
+    state = pool.debug_states([0])[0]
+    segments = state.road_lanes
+    points = [np.array([s.start_x, s.start_y]) for s in segments]
+    points.append(np.array([segments[-1].end_x, segments[-1].end_y]))
+    assert len(points) >= 4
+    np.testing.assert_allclose(
+        np.linalg.norm(np.diff(points, axis=0), axis=1), 10
+    )
+    lane = Lane("0", "1", points)
+    generate_lane_boundaries([lane], lane_width=10)
+    for node in (lane.start, lane.end):
+        seal_dead_end([lane], node)
+
+    oracle = gym.make(
+        "random-road-v0",
+        render_mode="rgb_array",
+        config={
+            "offscreen_rendering": True,
+            "preloaded_lanes": [lane],
+            **config,
+        },
+    )
+    env = cast(Any, oracle.unwrapped)
+    place = env.create_parking_spots
+
+    def shuffle(candidates: list[dict[str, Any]]) -> None:
+        # Infer each chosen segment from its closest midpoint. Upstream
+        # independently sets the offset and heading and checks collisions.
+        midpoints = []
+        for candidate in candidates:
+            edge = getattr(lane, candidate["side"])
+            i = candidate["pt_id"]
+            midpoints.append((edge[i] + edge[i + 1]) / 2)
+        candidates[:] = [
+            candidates[
+                int(
+                    np.linalg.norm(
+                        np.asarray(midpoints) - [s.x, s.y], axis=1
+                    ).argmin()
+                )
+            ]
+            for s in state.road_objects
+        ]
+
+    def place_selected(**kwargs: Any) -> bool:
+        kwargs["rng"] = SimpleNamespace(shuffle=shuffle)
+        return bool(place(**kwargs))
+
+    with patch.object(env, "create_parking_spots", place_selected):
+        oracle.reset(seed=123)
+    for spot, expected in zip(
+        state.road_objects, env.road.objects, strict=True
+    ):
+        np.testing.assert_allclose(
+            [spot.x, spot.y], expected.position, atol=1e-9
+        )
+        np.testing.assert_allclose(spot.heading, expected.heading, atol=1e-9)
+    return oracle
 
 
 def straight_road_config(**overrides: Any) -> dict[str, Any]:

@@ -142,6 +142,9 @@ class Atari : public Env<EnvSpec<AtariEnvFns<kContinuous>>>,
               public RenderableEnv {
   using Base = Env<EnvSpec<AtariEnvFns<kContinuous>>>;
 
+ public:
+  static constexpr bool kCheckFiniteActions = kContinuous;
+
  protected:
   const int kRawHeight = 210;
   const int kRawWidth = 160;

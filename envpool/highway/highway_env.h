@@ -130,7 +130,28 @@ struct HighwayDebugState {
   std::vector<HighwayVehicleDebugState> vehicles;
 };
 
-class HighwayEnvFns {
+struct HighwayTiming {
+  template <typename Config>
+  static int PolicyFrequency(const Config& conf) {
+    const int frequency = conf["policy_frequency"_];
+    if (frequency < 1 || conf["simulation_frequency"_] < frequency) {
+      throw std::invalid_argument(
+          "simulation_frequency must be >= positive policy_frequency");
+    }
+    return frequency;
+  }
+
+  template <typename Config>
+  static std::int64_t EpisodeLimit(const Config& conf) {
+    const std::int64_t duration = conf["duration"_];
+    if (duration < 1) {
+      throw std::invalid_argument("duration must be positive");
+    }
+    return duration * PolicyFrequency(conf);
+  }
+};
+
+class HighwayEnvFns : public HighwayTiming {
  public:
   static decltype(auto) DefaultConfig() {
     return MakeDict(
@@ -148,20 +169,6 @@ class HighwayEnvFns {
         "screen_width"_.Bind(600), "screen_height"_.Bind(150),
         "centering_position_x"_.Bind(0.3), "centering_position_y"_.Bind(0.5),
         "scaling"_.Bind(5.5));
-  }
-
-  template <typename Config>
-  static std::int64_t EpisodeLimit(const Config& conf) {
-    const int frequency = conf["policy_frequency"_];
-    if (frequency < 1 || conf["simulation_frequency"_] < frequency) {
-      throw std::invalid_argument(
-          "simulation_frequency must be >= positive policy_frequency");
-    }
-    const std::int64_t duration = conf["duration"_];
-    if (duration < 1) {
-      throw std::invalid_argument("duration must be positive");
-    }
-    return duration * frequency;
   }
 
   template <typename Config>

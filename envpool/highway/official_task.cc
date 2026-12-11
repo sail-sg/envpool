@@ -24,6 +24,8 @@
 #include <utility>
 #include <vector>
 
+#include "noise.h"
+
 namespace highway::official {
 namespace {
 
@@ -82,6 +84,56 @@ Vehicle MakeRoundaboutIDM(Road* road, const LaneIndex& lane_index,
   PlanRouteTo(&vehicle, road->network, destination);
   road->vehicles.push_back(vehicle);
   return vehicle;
+}
+
+void AddParkingVehicle(Road* road, Vec2 position, double heading,
+                       const RoadObject& goal) {
+  Vehicle ego = MakeVehicle(road->network, position, heading, 0.0);
+  ego.has_goal = true;
+  ego.goal_position = goal.position;
+  ego.goal_heading = goal.heading;
+  ego.goal_speed = goal.speed;
+  road->vehicles.push_back(ego);
+}
+
+// The default generator stops at two endpoints, i.e. the first fork.
+// The branches have no history yet, so only the parent's lane survives.
+std::vector<Vec2> RandomCenterline(std::mt19937* generator) {
+  std::uniform_int_distribution<int> offset(0, 9999);
+  auto field = [&](double low, double high) {
+    const int x = offset(*generator);
+    const int y = offset(*generator);
+    return [=](Vec2 p) {
+      const double n =
+          PerlinNoise::GetValue(static_cast<float>(x + p.x / 200),
+                                static_cast<float>(y + p.y / 200), 0);
+      return (low + high + (high - low) * n * std::abs(n)) / 2;
+    };
+  };
+  const auto jitter = field(0, 0.1);
+  const auto turn_speed = field(0.01, 4);
+  const auto fork = field(0, 0.7);
+  Vec2 p;
+  double heading = 0, turn = 0;
+  std::vector<Vec2> points;
+  for (;;) {
+    const double j = jitter(p);
+    turn =
+        (1 - j) * turn + turn_speed(p) * j * UniformValue(generator, -0.5, 0.5);
+    p = p + 10 * Vec2{std::cos(heading), std::sin(heading)};
+    heading += turn;
+    if (points.size() >= 4) {
+      // Retry the rare loop that would require another junction.
+      if (std::any_of(points.begin(), points.end() - 3,
+                      [&](Vec2 q) { return Norm(p - q) < 20; })) {
+        return {};
+      }
+      if (UniformValue(generator, 0, 1) < fork(p)) {
+        return points;  // The fork itself isn't part of the parent's history.
+      }
+    }
+    points.push_back(p);
+  }
 }
 
 std::vector<LaneIndex> ParkingSpots() {
@@ -754,13 +806,73 @@ Road MakeParkingRoad() {
   return road;
 }
 
+Road MakeRandomRoad(std::mt19937* generator, int parking_seed) {
+  for (;;) {
+    const auto points = RandomCenterline(generator);
+    if (points.empty()) {
+      continue;
+    }
+    Road road;
+    std::array<std::vector<Vec2>, 2> sides;
+    for (std::size_t i = 0; i < points.size(); ++i) {
+      const Vec2 prev = points[i == 0 ? 0 : i - 1];
+      const Vec2 next = points[std::min(i + 1, points.size() - 1)];
+      // Equal-length segments make the centered difference the tangent
+      // bisector. At the ends this reduces to the one-sided tangent.
+      const Vec2 t = next - prev;
+      const Vec2 lateral = (5 / Norm(t)) * Vec2{-t.y, t.x};
+      sides[0].push_back(points[i] - lateral);
+      sides[1].push_back(points[i] + lateral);
+      if (i > 0) {
+        road.network.AddLane("0", "1", Lane::Straight(prev, points[i], 10));
+      }
+    }
+    // Seal each dead end by extending the right curb to the left curb.
+    sides[1].insert(sides[1].begin(), sides[0].front());
+    sides[1].push_back(sides[0].back());
+
+    std::vector<RoadObject> spots;
+    for (int side = 0; side < 2; ++side) {
+      const auto& curb = sides[side];
+      for (std::size_t i = 0; i + 1 < curb.size(); ++i) {
+        const Vec2 a = curb[i], b = curb[i + 1];
+        road.curbs.emplace_back(a, b);
+        const Vec2 edge = b - a;
+        if (i == 0 || i + 2 == curb.size() || Norm(edge) < 6) {
+          continue;
+        }
+        RoadObject spot;
+        spot.kind = RoadObjectKind::kLandmark;
+        spot.length = 7;
+        spot.width = 3;
+        spot.solid = false;
+        spot.heading = std::atan2(edge.y, edge.x);
+        const double inset = (side == 0 ? 1 : -1) * (0.1 + spot.width / 2);
+        spot.position =
+            0.5 * (a + b) + (inset / Norm(edge)) * Vec2{-edge.y, edge.x};
+        spots.push_back(spot);
+      }
+    }
+    // Re-seed only the placement permutation, independently of road layout.
+    std::shuffle(spots.begin(), spots.end(), std::mt19937(parking_seed));
+    for (const auto& spot : spots) {
+      if (!road.CanPark(spot)) {
+        continue;
+      }
+      road.objects.push_back(spot);
+      if (road.objects.size() == 2) {
+        const auto& spawn = road.objects.front();
+        AddParkingVehicle(&road, spawn.position, spawn.heading, spot);
+        return road;
+      }
+    }
+  }
+}
+
 int ResetParkingVehicles(Road* road, double ego_x, double ego_heading,
                          int goal_spot, bool add_parked_vehicles) {
   road->vehicles.clear();
   road->objects.clear();
-
-  Vehicle ego = MakeVehicle(road->network, {ego_x, 0.0}, ego_heading, 0.0);
-  ego.kind = VehicleKind::kVehicle;
 
   const LaneIndex goal_lane_index = ParkingSpot(goal_spot);
   const Lane& goal_lane = road->network.GetLane(goal_lane_index);
@@ -772,12 +884,7 @@ int ResetParkingVehicles(Road* road, double ego_x, double ego_heading,
   goal.solid = false;
   goal.lane_index = goal_lane_index;
   road->objects.push_back(goal);
-
-  ego.has_goal = true;
-  ego.goal_position = goal.position;
-  ego.goal_heading = goal.heading;
-  ego.goal_speed = goal.speed;
-  road->vehicles.push_back(ego);
+  AddParkingVehicle(road, {ego_x, 0.0}, ego_heading, goal);
 
   if (add_parked_vehicles) {
     int parked = 0;
