@@ -41,8 +41,10 @@ Options
 * ``seed (int | Sequence[int])``: the environment seed. When a sequence is
   provided, it must contain exactly one seed per environment. Default to
   ``42``;
-* ``max_episode_steps (int)``: the maximum number of steps for one episode,
-  default to ``525``;
+* ``max_episode_steps (int)`` limits the number of agent decisions per game
+  (default ``525``). A time limit alone preserves the dm_env discount.
+  If the episode ends on that step, both Gymnasium flags are true and the
+  discount is zero.
 * ``img_height (int)``: the desired observation image height, default to
   ``84``;
 * ``img_width (int)``: the desired observation image width, default to ``84``;
@@ -52,8 +54,9 @@ Options
   only the last frame would be kept, default to ``4``;
 * ``use_inter_area_resize (bool)``: whether to use ``cv::INTER_AREA`` for
   image resize, default to ``True``;
-* ``episodic_life (bool)``: make end-of-life == end-of-episode, but only reset
-  on true game over. It helps the value estimation. Default to ``False``;
+* ``episodic_life (bool)`` ends the episode when the player dies. Automatic
+  reset after a respawn keeps the game clock. Explicit reset starts a new
+  game. Defaults to ``False``.
 * ``use_combined_action (bool)``: whether to use a discrete action space as
   action input (for doom game engine), see :ref:`vizdoom_action_space`,
   default to ``False`` (use raw action space);

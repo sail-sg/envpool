@@ -51,7 +51,6 @@ MiniGridTask::MiniGridTask(std::string env_name, int max_steps,
 void MiniGridTask::Reset() {
   CHECK(gen_ref_ != nullptr);
   step_count_ = 0;
-  done_ = false;
   next_uid_ = 1;
   carrying_ = WorldObj(kEmpty);
   target_pos_ = {-1, -1};
@@ -73,7 +72,7 @@ void MiniGridTask::Reset() {
   CHECK(GetCell(agent_pos_.first, agent_pos_.second).CanOverlap());
 }
 
-float MiniGridTask::Step(Act act) {
+std::pair<float, bool> MiniGridTask::Step(Act act) {
   act = MapAction(act);
   step_count_ += 1;
   float reward = 0.0f;
@@ -139,11 +138,7 @@ float MiniGridTask::Step(Act act) {
   }
 
   AfterStep(act, pre_fwd, fwd_pos, pre_carrying, &reward, &terminated);
-  if (step_count_ >= max_steps_) {
-    terminated = true;
-  }
-  done_ = terminated;
-  return reward;
+  return {reward, terminated};
 }
 
 bool MiniGridTask::InBounds(int x, int y) const {

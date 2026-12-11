@@ -64,6 +64,8 @@ class MiniGridEnvFns {
     int agent_view_size = conf["agent_view_size"_];
     int bound = std::max({conf["size"_], conf["width"_], conf["height"_], 25});
     return MakeDict(
+        // With max_episode_steps=0, BabyAI derives the limit from the mission.
+        TerminationSpec(conf, conf["env_name"_].rfind("babyai_", 0) == 0),
         "obs:direction"_.Bind(Spec<int>({-1}, {0, 3})),
         "obs:image"_.Bind(
             Spec<uint8_t>({agent_view_size, agent_view_size, 3}, {0, 255})),
@@ -80,11 +82,10 @@ class MiniGridEnvFns {
 
 using MiniGridEnvSpec = EnvSpec<MiniGridEnvFns>;
 
-class MiniGridEnv : public Env<MiniGridEnvSpec>, public RenderableEnv {
+class MiniGridEnv : public TimeLimitEnv<MiniGridEnvSpec>, public RenderableEnv {
  public:
   MiniGridEnv(const Spec& spec, int env_id);
 
-  bool IsDone() override;
   void Reset() override;
   void Step(const Action& action) override;
   [[nodiscard]] std::pair<int, int> RenderSize(int width,
@@ -100,7 +101,7 @@ class MiniGridEnv : public Env<MiniGridEnvSpec>, public RenderableEnv {
  private:
   std::unique_ptr<MiniGridTask> task_;
 
-  void WriteState(float reward);
+  void WriteState(float reward, bool terminated);
 };
 
 class MiniGridEnvPool : public AsyncEnvPool<MiniGridEnv> {

@@ -85,6 +85,10 @@ Most tasks expose the standard MiniGrid discrete action space with values in
 ``MiniGrid-Dynamic-Obstacles-*`` follows upstream and only uses the movement
 subset ``[0, 2]``.
 
+Reaching the goal or failing the mission on the last allowed step sets both
+``terminated`` and ``truncated``. A time limit alone preserves the dm_env
+discount. BabyAI computes the default limit for each sampled mission.
+
 
 Available Tasks
 ---------------

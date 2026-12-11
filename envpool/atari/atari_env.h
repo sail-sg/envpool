@@ -152,7 +152,7 @@ class Atari : public TimeLimitEnv<EnvSpec<AtariEnvFns<kContinuous>>>,
   const int kRawSize = kRawWidth * kRawHeight;
   std::unique_ptr<ale::ALEInterface> env_;
   ale::ActionVect action_set_;
-  int elapsed_step_, life_step_limit_{0}, stack_num_, frame_skip_;
+  int elapsed_step_, stack_num_, frame_skip_;
   bool fire_reset_{false}, reward_clip_, zero_discount_on_life_loss_;
   bool gray_scale_, episodic_life_, use_inter_area_resize_;
   int lives_{0};
@@ -204,10 +204,9 @@ class Atari : public TimeLimitEnv<EnvSpec<AtariEnvFns<kContinuous>>>,
   }
 
   void Reset() override {
-    const int limit = this->spec_.config["max_episode_steps"_];
     bool push_all = false;
     if (this->force_reset_ || !episodic_life_ || env_->game_over() ||
-        elapsed_step_ >= limit) {
+        elapsed_step_ >= this->CurrentMaxEpisodeSteps()) {
       env_->reset_game();
       elapsed_step_ = 0;
       push_all = true;
@@ -223,8 +222,6 @@ class Atari : public TimeLimitEnv<EnvSpec<AtariEnvFns<kContinuous>>>,
         push_all = true;
       }
     }
-    // CurrentStep restarts after each life. The time limit spans the game.
-    life_step_limit_ = limit - elapsed_step_;
     ReadScreen(maxpool_buf_[0], gray_scale_);
     PushStack(push_all, false);
     WriteState(0.0f, false);
@@ -276,8 +273,6 @@ class Atari : public TimeLimitEnv<EnvSpec<AtariEnvFns<kContinuous>>>,
   }
 
  private:
-  int CurrentMaxEpisodeSteps() const override { return life_step_limit_; }
-
   void ReadScreen(Array& frame, bool grayscale) {
     auto* pixels = static_cast<uint8_t*>(frame.Data());
     auto* screen = env_->getScreen().getArray();
@@ -295,8 +290,9 @@ class Atari : public TimeLimitEnv<EnvSpec<AtariEnvFns<kContinuous>>>,
     lives_ = lives;
     const bool terminated =
         game_over || (episodic_life_ && lost_life && lives > 0);
-    auto state = this->Transition(
-        reward_clip_ ? std::clamp(reward, -1.0f, 1.0f) : reward, terminated);
+    auto state = this->TransitionAtStep(
+        elapsed_step_, reward_clip_ ? std::clamp(reward, -1.0f, 1.0f) : reward,
+        terminated);
     if (zero_discount_on_life_loss_ && lost_life) {
       state["discount"_] = 0.0f;
     }
@@ -305,7 +301,6 @@ class Atari : public TimeLimitEnv<EnvSpec<AtariEnvFns<kContinuous>>>,
     state["info:terminated"_] = game_over;
     const auto& ram = env_->getRAM();
     state["info:ram"_].Assign(ram.array(), ram.size());
-    state["elapsed_step"_] = elapsed_step_;
     for (int i = 0; i < stack_num_; ++i) {
       state["obs"_]
           .Slice(gray_scale_ ? i : i * 3, gray_scale_ ? i + 1 : (i + 1) * 3)

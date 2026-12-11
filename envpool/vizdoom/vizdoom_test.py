@@ -14,9 +14,9 @@
 """Unit tests for vizdoom environments."""
 
 import os
-from contextlib import chdir, contextmanager
+from contextlib import chdir, closing
 from tempfile import TemporaryDirectory
-from typing import Any, Iterator
+from typing import Any
 
 import numpy as np
 from absl.testing import absltest, parameterized
@@ -102,20 +102,13 @@ class _VizdoomEnvPoolBasicTest(parameterized.TestCase):
         ):
             make_gym("Cig-v1", num_envs=1, game_args="")
 
-    @contextmanager
-    def _managed_env(self, env: Any) -> Iterator[Any]:
-        try:
-            yield env
-        finally:
-            env.close()
-
     def get_path(self, path: str) -> str:
         return os.path.join("envpool", "vizdoom", "maps", path)
 
     def test_timelimit(
         self, num_envs: int = 5, max_episode_steps: int = 10
     ) -> None:
-        with self._managed_env(
+        with closing(
             make_gym(
                 "D1Basic-v1",
                 num_envs=num_envs,
@@ -162,7 +155,7 @@ class _VizdoomEnvPoolBasicTest(parameterized.TestCase):
     ) -> None:
         if render:
             os.makedirs("img", exist_ok=True)
-        with self._managed_env(
+        with closing(
             make_gym(
                 "D1Basic-v1",
                 num_envs=num_envs,
@@ -200,21 +193,19 @@ class _VizdoomEnvPoolBasicTest(parameterized.TestCase):
                     obs[done_id] = env.reset(done_id)[0].transpose(0, 2, 3, 1)
 
     def test_d3_action_space(self) -> None:
-        with self._managed_env(
-            make_gym("D3Battle-v1", use_combined_action=True)
-        ) as env:
+        with closing(make_gym("D3Battle-v1", use_combined_action=True)) as env:
             action_num = env.action_space.n
-        with self._managed_env(
+        with closing(
             make_gym("D3Battle-v1", use_combined_action=True, force_speed=True)
         ) as env:
             assert env.action_space.n * 2 == action_num
 
     def test_delta_action_space(self) -> None:
-        with self._managed_env(
+        with closing(
             make_gym("Deathmatch-v1", use_combined_action=True)
         ) as env:
             action_num = env.action_space.n
-        with self._managed_env(
+        with closing(
             make_gym(
                 "Deathmatch-v1",
                 use_combined_action=True,
@@ -224,7 +215,7 @@ class _VizdoomEnvPoolBasicTest(parameterized.TestCase):
             )
         ) as env:
             assert env.action_space.n == 11 * action_num
-        with self._managed_env(
+        with closing(
             make_gym(
                 "Deathmatch-v1",
                 use_combined_action=True,
@@ -235,7 +226,7 @@ class _VizdoomEnvPoolBasicTest(parameterized.TestCase):
             )
         ) as env:
             assert env.action_space.n == 121 * action_num
-        with self._managed_env(
+        with closing(
             make_gym(
                 "Deathmatch-v1",
                 use_combined_action=False,
@@ -247,28 +238,20 @@ class _VizdoomEnvPoolBasicTest(parameterized.TestCase):
         ) as env:
             assert env.action_space.shape[0] == 20
 
-    def test_obs_space(self) -> None:
-        with self._managed_env(
-            make_dm(
-                "Deathmatch-v1",
-                use_combined_action=True,
-            )
-        ) as env:
-            assert env.observation_spec().obs.shape[0] == 3 * 4
-            env.reset()
-            assert (
-                env.step(np.array([0]), np.array([0])).observation.obs.shape[1]
-                == 3 * 4
-            )
-        with self._managed_env(
-            make_dm("D1Basic-v1", use_combined_action=True)
-        ) as env:
-            assert env.observation_spec().obs.shape[0] == 1 * 4
-            env.reset()
-            assert (
-                env.step(np.array([0]), np.array([0])).observation.obs.shape[1]
-                == 1 * 4
-            )
+    def test_observation_at_time_limit(self) -> None:
+        for task, channels in (("Deathmatch-v1", 12), ("D1Basic-v1", 4)):
+            with (
+                self.subTest(task=task),
+                closing(
+                    make_dm(task, use_combined_action=True, max_episode_steps=1)
+                ) as env,
+            ):
+                self.assertEqual(env.observation_spec().obs.shape[0], channels)
+                env.reset()
+                ts = env.step(np.array([0]))
+                self.assertEqual(ts.observation.obs.shape[1], channels)
+                self.assertTrue(ts.last()[0])
+                self.assertEqual(ts.discount[0], 1)
 
     def test_action_spec(self) -> None:
         spec = make_spec("D1Basic-v1", use_combined_action=True)
@@ -277,7 +260,7 @@ class _VizdoomEnvPoolBasicTest(parameterized.TestCase):
         assert np.issubdtype(action_spec.dtype, np.integer)
 
     def test_death_and_explicit_reset_with_episodic_life(self) -> None:
-        with self._managed_env(
+        with closing(
             make_gym(
                 "TakeCover-v1",
                 episodic_life=True,
@@ -308,6 +291,15 @@ class _VizdoomEnvPoolBasicTest(parameterized.TestCase):
             else:
                 self.fail("Standing still never ended the episode")
             self.assertEqual(env.reset()[1]["DEATHCOUNT"][0], 0)
+
+        # Repeat the idle action until death on the only allowed decision.
+        with closing(
+            make_gym("TakeCover-v1", frame_skip=2100, max_episode_steps=1)
+        ) as env:
+            env.reset()
+            _, _, terminated, truncated, info = env.step(idle)
+            self.assertEqual(info["DEATHCOUNT"][0], 1)
+            self.assertTrue(terminated[0] and truncated[0])
 
 
 if __name__ == "__main__":

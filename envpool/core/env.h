@@ -214,6 +214,11 @@ class Env {
   }
 
   State Allocate(int player_num = 1) {
+    return Allocate(player_num, current_step_);
+  }
+
+  // A life reset restarts step_type but can preserve the game clock.
+  State Allocate(int player_num, int elapsed_step) {
     slice_ = sbq_->Allocate(player_num, order_);
     State state(slice_.arr);
     bool done = IsDone();
@@ -230,9 +235,9 @@ class Env {
       step_type = 2;
     }
     state["step_type"_] = step_type;
-    state["trunc"_] = done && (current_step_ >= max_episode_steps);
+    state["trunc"_] = done && (elapsed_step >= max_episode_steps);
     state["info:env_id"_] = env_id_;
-    state["elapsed_step"_] = current_step_;
+    state["elapsed_step"_] = elapsed_step;
     int* player_env_id(static_cast<int*>(state["info:players.env_id"_].Data()));
     for (int i = 0; i < player_num; ++i) {
       player_env_id[i] = env_id_;
@@ -250,8 +255,8 @@ class Env {
 
 // TimeLimitEnv tasks can terminate and reach the step limit on the same step.
 template <typename Config>
-auto TerminationSpec(const Config& conf) {
-  if (conf["max_episode_steps"_] <= 0) {
+auto TerminationSpec(const Config& conf, bool automatic_limit = false) {
+  if (conf["max_episode_steps"_] < (automatic_limit ? 0 : 1)) {
     throw std::invalid_argument("max_episode_steps must be positive");
   }
   return "terminated"_.Bind(Spec<bool>({}));
@@ -266,8 +271,13 @@ class TimeLimitEnv : public Env<Spec> {
 
  protected:
   auto Transition(float reward, bool terminated, int players = 1) {
-    done_ = terminated || this->CurrentStep() >= this->CurrentMaxEpisodeSteps();
-    auto state = this->Allocate(players);
+    return TransitionAtStep(this->CurrentStep(), reward, terminated, players);
+  }
+
+  auto TransitionAtStep(int elapsed_step, float reward, bool terminated,
+                        int players = 1) {
+    done_ = terminated || elapsed_step >= this->CurrentMaxEpisodeSteps();
+    auto state = this->Allocate(players, elapsed_step);
     state["reward"_].Fill(reward);
     state["terminated"_] = terminated;
     state["discount"_].Fill(terminated ? 0.0f : 1.0f);

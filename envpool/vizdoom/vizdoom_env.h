@@ -102,6 +102,7 @@ class VizdoomEnvFns {
     DoomGame dg;
     dg.loadConfig(conf["cfg_path"_]);
     return MakeDict(
+        TerminationSpec(conf),
         "obs"_.Bind(Spec<uint8_t>({conf["stack_num"_] * dg.getScreenChannels(),
                                    conf["img_height"_], conf["img_width"_]},
                                   {0, 255})),
@@ -152,7 +153,7 @@ class VizdoomEnvFns {
 using VizdoomEnvSpec = EnvSpec<VizdoomEnvFns>;
 using FrameSpec = Spec<uint8_t>;
 
-class VizdoomEnv : public Env<VizdoomEnvSpec>, public RenderableEnv {
+class VizdoomEnv : public TimeLimitEnv<VizdoomEnvSpec>, public RenderableEnv {
  protected:
   std::unique_ptr<DoomGame> dg_;
   Array raw_buf_;
@@ -162,9 +163,7 @@ class VizdoomEnv : public Env<VizdoomEnvSpec>, public RenderableEnv {
   std::string lmp_dir_;
   bool save_lmp_, episodic_life_, use_combined_action_, use_inter_area_resize_;
   bool resize_screen_buffer_{false};
-  bool done_{true};
-  int max_episode_steps_, elapsed_step_, stack_num_, frame_skip_,
-      episode_count_{0}, channel_;
+  int elapsed_step_, stack_num_, frame_skip_, episode_count_{0}, channel_;
   int native_screen_height_{0}, native_screen_width_{0};
   int selected_weapon_, selected_weapon_count_, weapon_duration_;
   std::vector<VzdActT> action_set_;
@@ -176,15 +175,14 @@ class VizdoomEnv : public Env<VizdoomEnvSpec>, public RenderableEnv {
 
  public:
   VizdoomEnv(const Spec& spec, int env_id)
-      : Env<VizdoomEnvSpec>(spec, env_id),
+      : TimeLimitEnv(spec, env_id),
         dg_(new DoomGame()),
         lmp_dir_(spec.config["lmp_save_dir"_]),
         save_lmp_(!lmp_dir_.empty()),
         episodic_life_(spec.config["episodic_life"_]),
         use_combined_action_(spec.config["use_combined_action"_]),
         use_inter_area_resize_(spec.config["use_inter_area_resize"_]),
-        max_episode_steps_(spec.config["max_episode_steps"_]),
-        elapsed_step_(max_episode_steps_),
+        elapsed_step_(spec.config["max_episode_steps"_]),
         stack_num_(spec.config["stack_num"_]),
         frame_skip_(spec.config["frame_skip"_]),
         weapon_duration_(spec.config["weapon_duration"_]),
@@ -291,8 +289,6 @@ class VizdoomEnv : public Env<VizdoomEnvSpec>, public RenderableEnv {
 
   ~VizdoomEnv() override { dg_->close(); }
 
-  bool IsDone() override { return done_; }
-
   std::pair<int, int> RenderSize(int width, int height) const override {
     return {width > 0 ? width : static_cast<int>(render_img_.Shape(1)),
             height > 0 ? height : static_cast<int>(render_img_.Shape(0))};
@@ -310,8 +306,14 @@ class VizdoomEnv : public Env<VizdoomEnvSpec>, public RenderableEnv {
   }
 
   void Reset() override {
-    if (force_reset_ || dg_->isEpisodeFinished() ||
-        elapsed_step_ >= max_episode_steps_) {
+    bool restart = force_reset_ || dg_->isEpisodeFinished() ||
+                   elapsed_step_ >= CurrentMaxEpisodeSteps();
+    if (!restart) {
+      // Advance through the respawn without charging an agent decision.
+      dg_->makeAction(action_set_[0], frame_skip_);
+      restart = dg_->isEpisodeFinished();
+    }
+    if (restart) {
       elapsed_step_ = 0;
       if (episode_count_ > 0) {  // NewEpisode at beginning may hang on MAEnv
         if (save_lmp_) {
@@ -320,11 +322,7 @@ class VizdoomEnv : public Env<VizdoomEnvSpec>, public RenderableEnv {
           dg_->newEpisode();
         }
       }
-    } else {
-      ++elapsed_step_;
-      dg_->makeAction(action_set_[0], frame_skip_);
     }
-    done_ = false;
     ++episode_count_;
     GetState(true);
   }
@@ -338,10 +336,6 @@ class VizdoomEnv : public Env<VizdoomEnvSpec>, public RenderableEnv {
     }
     dg_->advanceAction(frame_skip_, true);
     ++elapsed_step_;
-    done_ = (dg_->isEpisodeFinished() || (elapsed_step_ >= max_episode_steps_));
-    if (episodic_life_ && dg_->isPlayerDead()) {
-      done_ = true;
-    }
     GetState(false);
   }
 
@@ -404,8 +398,8 @@ class VizdoomEnv : public Env<VizdoomEnvSpec>, public RenderableEnv {
       selected_weapon_ = curr_weapon;
       selected_weapon_count_ = 1;
     }
-    if (curr_weapon >= 0 && selected_weapon_count_ >= weapon_duration_ &&
-        curr_weapon_ammo > 0) {
+    if (!is_reset && curr_weapon >= 0 &&
+        selected_weapon_count_ >= weapon_duration_ && curr_weapon_ammo > 0) {
       reward += weapon_reward_[selected_weapon_];
     }
 
@@ -461,9 +455,11 @@ class VizdoomEnv : public Env<VizdoomEnvSpec>, public RenderableEnv {
   }
 
   void WriteState(float reward) {
-    auto state = Allocate();
+    const bool terminated =
+        CurrentStep() > 0 &&
+        (dg_->isEpisodeFinished() || (episodic_life_ && dg_->isPlayerDead()));
+    auto state = TransitionAtStep(elapsed_step_, reward, terminated);
     auto state_array = state.AllValues<Array>();
-    state["reward"_] = reward;
     for (int i = 0; i < stack_num_; ++i) {
       state["obs"_]
           .Slice(i * channel_, (i + 1) * channel_)
