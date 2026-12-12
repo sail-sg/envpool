@@ -191,43 +191,54 @@ class _VizdoomEnvPoolBasicTest(parameterized.TestCase):
         ) as env:
             assert env.action_space.n * 2 == action_num
 
-    def test_delta_action_space(self) -> None:
-        with closing(
-            make_gym("Deathmatch-v1", use_combined_action=True)
-        ) as env:
-            action_num = env.action_space.n
+    def test_delta_actions_match_raw_controls(self) -> None:
+        task = "Deathmatch-v1"
+        base = make_spec(task, use_combined_action=True).action_spec()
+        deltas = {
+            "LOOK_UP_DOWN_DELTA": (2, -10, 10),
+            "MOVE_LEFT_RIGHT_DELTA": (3, -30, 30),
+            "MOVE_UP_DOWN_DELTA": (2, -1, 1),  # Unavailable on this map.
+        }
+        with (
+            closing(make_gym(task, delta_button_config=deltas)) as raw,
+            closing(
+                make_gym(
+                    task, use_combined_action=True, delta_button_config=deltas
+                )
+            ) as combined,
+        ):
+            self.assertEqual(raw.action_space.shape, (20,))
+            self.assertEqual(combined.action_space.n, 6 * base.num_values)
+            raw.reset()
+            combined.reset()
+            buttons = np.zeros((1, 20))
+            for index, look, move in ((0, -10, -30), (2, -10, 30), (4, 10, 0)):
+                # The final three controls in deathmatch.cfg are look, turn, move.
+                buttons[0, -3:] = look, 0, move
+                expected = raw.step(buttons)[0]
+                actual = combined.step(np.array([index]))[0]
+                np.testing.assert_array_equal(actual, expected)
+
+    def test_hit_and_damage_rewards(self) -> None:
         with closing(
             make_gym(
-                "Deathmatch-v1",
+                "DefendTheLine-v1",
                 use_combined_action=True,
-                delta_button_config={
-                    "LOOK_UP_DOWN_DELTA": [11, -10, 10],
-                },
+                reward_config={"HITCOUNT": (2, 0), "DAMAGECOUNT": (1, 0)},
+                selected_weapon_reward_config={},
             )
         ) as env:
-            assert env.action_space.n == 11 * action_num
-        with closing(
-            make_gym(
-                "Deathmatch-v1",
-                use_combined_action=True,
-                delta_button_config={
-                    "MOVE_LEFT_RIGHT_DELTA": [11, -10, 10],
-                    "LOOK_UP_DOWN_DELTA": [11, -10, 10],
-                },
-            )
-        ) as env:
-            assert env.action_space.n == 121 * action_num
-        with closing(
-            make_gym(
-                "Deathmatch-v1",
-                use_combined_action=False,
-                delta_button_config={
-                    "MOVE_LEFT_RIGHT_DELTA": [11, -10, 10],
-                    "LOOK_UP_DOWN_DELTA": [11, -10, 10],
-                },
-            )
-        ) as env:
-            assert env.action_space.shape[0] == 20
+            env.reset()
+            for _ in range(40):
+                # Fire without turning until the first hit.
+                _, reward, _, _, info = env.step(np.array([3]))
+                hits, damage = info["HITCOUNT"][0], info["DAMAGECOUNT"][0]
+                self.assertEqual(reward[0], 2 * hits + damage)
+                if hits:
+                    self.assertGreater(damage, 0)
+                    break
+            else:
+                self.fail("No hit while firing at the enemies")
 
     def test_observation_at_time_limit(self) -> None:
         for task, channels in (("Deathmatch-v1", 12), ("D1Basic-v1", 4)):

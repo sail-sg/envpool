@@ -83,31 +83,17 @@ def _envpool_scalar(value: Any) -> Any:
     return value_array[0]
 
 
-def _envpool_info(info: dict[str, Any]) -> dict[str, Any]:
-    exposed_info: dict[str, Any] = {}
-    for key in ("speed", "crashed", "is_success", "parked"):
-        if key in info:
-            exposed_info[key] = _envpool_scalar(info[key])
-    return exposed_info
-
-
-def _official_info(info: dict[str, Any]) -> dict[str, Any]:
-    exposed: dict[str, Any] = {
-        key: info[key]
-        for key in ("speed", "crashed", "is_success", "parked")
-        if key in info
-    }
-    if "speed" in exposed:
-        exposed["speed"] = np.float32(exposed["speed"])
-    return exposed
-
-
 def _assert_exposed_info_matches_official(
     actual_info: dict[str, Any], expected_info: dict[str, Any]
 ) -> None:
-    actual = _envpool_info(actual_info)
-    expected = _official_info(expected_info)
-    _assert_tree_close(actual, {key: expected[key] for key in actual})
+    for key in ("speed", "crashed", "is_success", "parked"):
+        assert (key in actual_info) == (key in expected_info), key
+        if key in expected_info:
+            value = expected_info[key]
+            _assert_tree_close(
+                _envpool_scalar(actual_info[key]),
+                np.float32(value) if key == "speed" else value,
+            )
 
 
 def _assert_tree_close(actual: Any, expected: Any) -> None:
@@ -262,9 +248,13 @@ class _HighwayOfficialAlignTest(absltest.TestCase):
                 assert_render_matches(env, oracle, f"step {step}")
                 if terminated or bool(expected.truncated):
                     break
-            if expected_end == "timeout":
+            if expected_end in ("timeout", "exit"):
                 self.assertTrue(expected.truncated)
                 self.assertFalse(expected.terminated)
+                if expected_end == "exit":
+                    self.assertTrue(actual.info["is_success"][0])
+                    reset = _envpool_step(env, case, actions[0])
+                    self.assertFalse(reset.info["is_success"][0])
             elif expected_end is not None:
                 self.assertTrue(expected.terminated)
                 self.assertTrue(actual.info[expected_end][0])
@@ -353,9 +343,11 @@ class _HighwayOfficialAlignTest(absltest.TestCase):
                 )
 
     def test_native_exit_matches_official_from_patched_state(self) -> None:
+        # Let traffic pass, move right onto the ramp and continue to timeout.
+        take_exit = (1,) * 9 + (2,) * 9
         for case in (_Case("exit-v0"), _Case("exit-v1")):
             total_steps = 0
-            for actions in ((1,), (0,), (3,), (4,), (1, 3)):
+            for actions in ((1,), take_exit, (3,), (4,), (1, 3)):
                 with self.subTest(
                     official_id=case.official_id, actions=actions
                 ):
@@ -364,6 +356,7 @@ class _HighwayOfficialAlignTest(absltest.TestCase):
                         seed=13,
                         actions=actions,
                         max_steps=_EXIT_ALIGN_STEPS,
+                        expected_end="exit" if actions == take_exit else None,
                     )
             self.assertGreaterEqual(total_steps, 80)
 

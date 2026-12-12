@@ -116,6 +116,11 @@ These tasks also expose two info fields:
 * ``info["speed"]``: ego vehicle speed in meters per second;
 * ``info["crashed"]``: whether the ego vehicle has crashed.
 
+In ``Exit-v0`` and ``Exit-v1``, ``info["is_success"]`` is true while
+the car targets the exit lane or the ramp. Driving continues until a
+crash or the time limit. In the Parking tasks, reaching the goal sets
+the same flag and terminates the episode.
+
 In ``LaneKeeping-v0``, leaving the initial straight lane switches the
 reference to the curved lane for the rest of the episode. Each decision
 returns the observation before the car moves and the reward after

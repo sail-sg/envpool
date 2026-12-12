@@ -321,9 +321,17 @@ class NativeKinematics7Fns : public NativeBaseFns {
   template <typename Config>
   static decltype(auto) StateSpec(const Config& conf) {
     const float inf = std::numeric_limits<float>::infinity();
-    return MakeDict("obs"_.Bind(Spec<float>({15, 7}, {-inf, inf})),
-                    TerminationSpec(conf), "info:speed"_.Bind(Spec<float>({})),
-                    "info:crashed"_.Bind(Spec<bool>({})));
+    auto common =
+        MakeDict("obs"_.Bind(Spec<float>({15, 7}, {-inf, inf})),
+                 TerminationSpec(conf), "info:speed"_.Bind(Spec<float>({})),
+                 "info:crashed"_.Bind(Spec<bool>({})));
+    if constexpr (Actions == 5) {
+      // Exit shares the observation layout with Intersection.
+      return ConcatDict(common,
+                        MakeDict("info:is_success"_.Bind(Spec<bool>({}))));
+    } else {
+      return common;
+    }
   }
 
   template <typename Config>
@@ -547,6 +555,10 @@ class NativeTaskEnv : public TimeLimitEnv<SpecT>, public RenderableEnv {
     }
     if constexpr (std::is_same_v<SpecT, NativeMultiAgentSpec>) {
       WriteOfficialMultiAgentState(false);
+    } else if constexpr (std::is_same_v<SpecT, NativeK75Spec>) {
+      WriteExitState();
+    } else if constexpr (std::is_same_v<SpecT, NativeGoalSpec>) {
+      WriteParkingState();
     } else {
       WriteState(0.0f, false);
     }
@@ -846,20 +858,24 @@ class NativeTaskEnv : public TimeLimitEnv<SpecT>, public RenderableEnv {
     official::ActMDP(&OfficialEgo(), official_road_->network,
                      ToMetaAction(meta_action));
     StepOfficialRoadFrames();
-    const bool terminated =
-        OfficialEgo().crashed ||
-        (IsMergeScenario() &&
-         OfficialEgo().position.x >
-             (scenario_ == "merge_generic"
-                  ? this->spec_.config["before_merge_length"_] +
-                        this->spec_.config["converge_merge_length"_] +
-                        this->spec_.config["parallel_merge_length"_] +
-                        this->spec_.config["after_merge_length"_] - 90.0
-                  : 370.0)) ||
-        (scenario_ == "intersection" &&
-         OfficialIntersectionArrived(OfficialEgo()));
-    WriteState(static_cast<float>(OfficialReward(meta_action)), terminated);
-    UpdateOfficialTraffic();
+    if constexpr (std::is_same_v<SpecT, NativeK75Spec>) {
+      WriteExitState();
+    } else {
+      const bool terminated =
+          OfficialEgo().crashed ||
+          (IsMergeScenario() &&
+           OfficialEgo().position.x >
+               (scenario_ == "merge_generic"
+                    ? this->spec_.config["before_merge_length"_] +
+                          this->spec_.config["converge_merge_length"_] +
+                          this->spec_.config["parallel_merge_length"_] +
+                          this->spec_.config["after_merge_length"_] - 90.0
+                    : 370.0)) ||
+          (scenario_ == "intersection" &&
+           OfficialIntersectionArrived(OfficialEgo()));
+      WriteState(OfficialReward(meta_action), terminated);
+      UpdateOfficialTraffic();
+    }
   }
 
   void StepOfficialMultiAgentIntersection(const Action& action) {
@@ -920,8 +936,7 @@ class NativeTaskEnv : public TimeLimitEnv<SpecT>, public RenderableEnv {
     StepOfficialRoadFrames();
     const bool terminated =
         OfficialEgo().crashed || !OfficialOnRoad(OfficialEgo());
-    WriteState(static_cast<float>(OfficialRacetrackReward(steering)),
-               terminated);
+    WriteState(OfficialRacetrackReward(steering), terminated);
   }
 
   void StepOfficialContinuous(const Action& action) {
@@ -936,13 +951,12 @@ class NativeTaskEnv : public TimeLimitEnv<SpecT>, public RenderableEnv {
     StepOfficialRoadFrames();
     if constexpr (std::is_same_v<SpecT, RandomRoadSpec>) {
       const auto [reward, ended] = RandomRoadReward();
-      WriteState(static_cast<float>(reward), ended);
+      WriteState(reward, ended);
     } else if constexpr (std::is_same_v<SpecT, NativeGoalSpec>) {
-      WriteState(static_cast<float>(OfficialParkingReward()),
-                 OfficialEgo().crashed || OfficialParkingSuccess());
+      WriteParkingState();
     } else {
       WriteState(
-          static_cast<float>(OfficialIntersectionReward(OfficialEgo())),
+          OfficialIntersectionReward(OfficialEgo()),
           OfficialEgo().crashed || OfficialIntersectionArrived(OfficialEgo()));
       UpdateOfficialTraffic();
     }
@@ -1043,18 +1057,6 @@ class NativeTaskEnv : public TimeLimitEnv<SpecT>, public RenderableEnv {
                               0.2 * high_speed_reward +
                               -0.05 * lane_change_reward;
       return LMap(weighted, -1.0, 0.2, 0.0, 1.0) * on_road_reward;
-    }
-    if (scenario_ == "exit") {
-      const bool success =
-          (ego.target_lane_index.from == "1" &&
-           ego.target_lane_index.to == "2" && ego.target_lane_index.id == 6) ||
-          (ego.target_lane_index.from == "2" &&
-           ego.target_lane_index.to == "exit" && ego.target_lane_index.id == 0);
-      const double scaled_speed =
-          Clip(LMap(ego.speed, 20.0, 30.0, 0.0, 1.0), 0.0, 1.0);
-      const double weighted =
-          1.0 * static_cast<double>(success) + 0.1 * scaled_speed;
-      return Clip(LMap(weighted, 0.0, 1.0, 0.0, 1.0), 0.0, 1.0);
     }
     const double scaled_speed = LMap(ego.speed, 20.0, 30.0, 0.0, 1.0);
     double merging_speed_reward = 0.0;
@@ -1193,35 +1195,6 @@ class NativeTaskEnv : public TimeLimitEnv<SpecT>, public RenderableEnv {
     vehicle->UpdateLane(official_road_->network);
   }
 
-  [[nodiscard]] std::array<double, 6> OfficialParkingAchievedGoal() const {
-    const official::Vehicle& ego = OfficialEgo();
-    return {ego.position.x / 100.0, ego.position.y / 100.0,
-            ego.Velocity().x / 5.0, ego.Velocity().y / 5.0,
-            std::cos(ego.heading),  std::sin(ego.heading)};
-  }
-
-  [[nodiscard]] std::array<double, 6> OfficialParkingDesiredGoal() const {
-    const official::Vehicle& ego = OfficialEgo();
-    return {ego.goal_position.x / 100.0, ego.goal_position.y / 100.0, 0.0, 0.0,
-            std::cos(ego.goal_heading),  std::sin(ego.goal_heading)};
-  }
-
-  [[nodiscard]] double OfficialParkingComputeReward() const {
-    const std::array<double, 6> achieved = OfficialParkingAchievedGoal();
-    const std::array<double, 6> desired = OfficialParkingDesiredGoal();
-    constexpr std::array<double, 6> weights{1.0, 0.3, 0.0, 0.0, 0.02, 0.02};
-    double weighted_distance = 0.0;
-    for (int i = 0; i < 6; ++i) {
-      weighted_distance += weights[i] * std::abs(achieved[i] - desired[i]);
-    }
-    return -std::sqrt(weighted_distance);
-  }
-
-  [[nodiscard]] double OfficialParkingReward() const {
-    return OfficialParkingComputeReward() +
-           -5.0 * static_cast<double>(OfficialEgo().crashed);
-  }
-
   std::pair<double, bool> RandomRoadReward() {
     auto& ego = OfficialEgo();
     const auto& c = this->spec_.config;
@@ -1245,10 +1218,6 @@ class NativeTaskEnv : public TimeLimitEnv<SpecT>, public RenderableEnv {
     const double progress =
         distance == 0 ? 0 : Dot(delta, ego.Velocity()) / distance;
     return {cost + c["route_following_reward_scalar"_] * progress, false};
-  }
-
-  [[nodiscard]] bool OfficialParkingSuccess() const {
-    return OfficialParkingComputeReward() > -0.12;
   }
 
   [[nodiscard]] bool OfficialIntersectionArrived(
@@ -1277,22 +1246,26 @@ class NativeTaskEnv : public TimeLimitEnv<SpecT>, public RenderableEnv {
     }
   }
 
-  void WriteState(float reward, bool terminated) {
-    auto state = this->Transition(reward, terminated);
+  State VehicleTransition(double reward, bool terminated) {
+    const bool step = this->CurrentStep() > 0;
+    auto state = this->Transition(step ? static_cast<float>(reward) : 0.0f,
+                                  step && terminated);
+    state["info:speed"_] = static_cast<float>(OfficialEgo().speed);
+    state["info:crashed"_] = OfficialEgo().crashed;
+    return state;
+  }
+
+  void WriteState(double reward, bool terminated) {
     if constexpr (std::is_same_v<SpecT, NativeAttributesSpec>) {
+      auto state = this->Transition(static_cast<float>(reward), terminated);
       WriteOfficialAttributes(&state);
     } else {
-      state["info:speed"_] = static_cast<float>(OfficialEgo().speed);
-      state["info:crashed"_] = OfficialEgo().crashed;
+      auto state = VehicleTransition(reward, terminated);
       if constexpr (std::is_same_v<SpecT, NativeK73Spec> ||
                     std::is_same_v<SpecT, NativeK8CSpec>) {
         WriteIntersectionKinematics(OfficialEgo(), state["obs"_]);
       } else if constexpr (std::is_same_v<SpecT, NativeK5Spec>) {
         WriteOfficialKinematics(&state);
-      } else if constexpr (std::is_same_v<SpecT, NativeK75Spec>) {
-        WriteOfficialExitKinematics(&state);
-      } else if constexpr (std::is_same_v<SpecT, NativeGoalSpec>) {
-        WriteOfficialGoal(&state);
       } else if constexpr (std::is_same_v<SpecT, NativeOccupancySpec>) {
         WriteOfficialOccupancy(&state);
       } else if constexpr (std::is_same_v<SpecT, RandomRoadSpec>) {
@@ -1326,7 +1299,17 @@ class NativeTaskEnv : public TimeLimitEnv<SpecT>, public RenderableEnv {
     (*state)["obs"_].Assign(rows.data(), rows.size());
   }
 
-  void WriteOfficialExitKinematics(State* state) {
+  void WriteExitState() {
+    const auto& ego = OfficialEgo();
+    const official::LaneIndex approach{"1", "2", 6};
+    const bool success =
+        official::SameRoad(ego.target_lane_index, approach, true) ||
+        official::SameRoad(ego.target_lane_index, {"2", "exit", 0}, true);
+    // Taking the exit earns the maximum reward. Only a crash ends the drive.
+    const double speed = Clip(LMap(ego.speed, 20.0, 30.0, 0.0, 1.0), 0.0, 1.0);
+    auto state = VehicleTransition(success ? 1.0 : 0.1 * speed, ego.crashed);
+    state["info:is_success"_] = success;
+
     official::KinematicObservationConfig config;
     config.vehicles_count = 15;
     config.features.insert(
@@ -1335,13 +1318,10 @@ class NativeTaskEnv : public TimeLimitEnv<SpecT>, public RenderableEnv {
     config.clip = false;
     config.y_min = -24.0;
     config.y_max = 24.0;
-    const official::Lane& exit_pre_lane =
-        official_road_->network.GetLane({"1", "2", 6});
-    config.ego_x_override =
-        exit_pre_lane.LocalCoordinates(OfficialEgo().position).longitudinal;
-    const std::vector<float> rows =
-        official::ObserveKinematics(*official_road_, OfficialEgo(), config);
-    (*state)["obs"_].Assign(rows.data(), rows.size());
+    const auto& lane = official_road_->network.GetLane(approach);
+    config.ego_x_override = lane.LocalCoordinates(ego.position).longitudinal;
+    const auto rows = official::ObserveKinematics(*official_road_, ego, config);
+    state["obs"_].Assign(rows.data(), rows.size());
   }
 
   void WriteIntersectionKinematics(const official::Vehicle& vehicle,
@@ -1411,18 +1391,28 @@ class NativeTaskEnv : public TimeLimitEnv<SpecT>, public RenderableEnv {
     (*state)["info:parked"_] = parked;
   }
 
-  void WriteOfficialGoal(State* state) {
-    auto observation = (*state)["obs:observation"_];
-    auto achieved_goal = (*state)["obs:achieved_goal"_];
-    auto desired_goal = (*state)["obs:desired_goal"_];
-    const std::array<double, 6> achieved = OfficialParkingAchievedGoal();
-    const std::array<double, 6> desired = OfficialParkingDesiredGoal();
-    for (int i = 0; i < 6; ++i) {
-      observation[i] = achieved[i];
-      achieved_goal[i] = achieved[i];
-      desired_goal[i] = desired[i];
+  void WriteParkingState() {
+    const auto& ego = OfficialEgo();
+    const auto velocity = ego.Velocity();
+    const std::array achieved{ego.position.x / 100.0, ego.position.y / 100.0,
+                              velocity.x / 5.0,       velocity.y / 5.0,
+                              std::cos(ego.heading),  std::sin(ego.heading)};
+    const std::array desired{
+        ego.goal_position.x / 100.0, ego.goal_position.y / 100.0, 0.0, 0.0,
+        std::cos(ego.goal_heading),  std::sin(ego.goal_heading)};
+    constexpr std::array weights{1.0, 0.3, 0.0, 0.0, 0.02, 0.02};
+    double distance = 0;
+    for (std::size_t i = 0; i < weights.size(); ++i) {
+      distance += weights[i] * std::abs(achieved[i] - desired[i]);
     }
-    (*state)["info:is_success"_] = OfficialParkingSuccess();
+    const double score = -std::sqrt(distance);
+    const bool success = score > -0.12;
+    auto state =
+        VehicleTransition(score - 5.0 * ego.crashed, ego.crashed || success);
+    state["info:is_success"_] = success;
+    state["obs:observation"_].Assign(achieved.data(), achieved.size());
+    state["obs:achieved_goal"_].Assign(achieved.data(), achieved.size());
+    state["obs:desired_goal"_].Assign(desired.data(), desired.size());
   }
 
   void WriteOfficialAttributes(State* state) {

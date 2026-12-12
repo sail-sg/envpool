@@ -90,8 +90,7 @@ class VizdoomEnvFns {
                                   {5, 0.001},
                                   {6, 0.002},
                                   {7, 0.002}})),
-        "delta_button_config"_.Bind(
-            std::map<std::string, std::tuple<int, float, float>>()),
+        "delta_button_config"_.Bind(DeltaConfig{}),
         "cfg_path"_.Bind(std::string("")), "wad_path"_.Bind(std::string("")),
         "vzd_path"_.Bind(std::string("vizdoom/bin/vizdoom")),
         "iwad_path"_.Bind(std::string("vizdoom/bin/freedoom2")),
@@ -135,17 +134,9 @@ class VizdoomEnvFns {
       return MakeDict("action"_.Bind(Spec<double>(
           {-1, static_cast<int>(dg.getAvailableButtons().size())})));
     }
-    auto button_list = dg.getAvailableButtons();
-    std::vector<std::tuple<int, float, float>> delta_config(
-        button_string_list.size());
-    for (auto& i : conf["delta_button_config"_]) {
-      int button_index = Str2Button(i.first);
-      if (button_index != -1) {
-        delta_config[button_index] = i.second;
-      }
-    }
-    auto action_set =
-        BuildActionSet(button_list, conf["force_speed"_], delta_config);
+    const auto action_set =
+        BuildActionSet(dg.getAvailableButtons(), conf["force_speed"_],
+                       conf["delta_button_config"_]);
     return MakeDict("action"_.Bind(
         MarkDiscrete(Spec<double>({-1}, {0.0, action_set.size() - 1.0}))));
   }
@@ -253,32 +244,21 @@ class VizdoomEnv : public TimeLimitEnv<VizdoomEnvSpec>, public RenderableEnv {
     }
 
     button_list_ = dg_->getAvailableButtons();
-    std::vector<std::tuple<int, float, float>> delta_config(
-        button_string_list.size());
-    for (const auto& i : spec.config["delta_button_config"_]) {
-      int button_index = Str2Button(i.first);
-      if (button_index != -1) {
-        delta_config[button_index] = i.second;
-      }
+    // Raw controls only need action zero when advancing through a respawn.
+    if (use_combined_action_ || episodic_life_) {
+      action_set_ = BuildActionSet(button_list_, spec.config["force_speed"_],
+                                   spec.config["delta_button_config"_]);
     }
-    action_set_ =
-        BuildActionSet(button_list_, spec.config["force_speed"_], delta_config);
 
     // reward config
     pos_reward_.resize(gv_list_.size(), 0.0);
     neg_reward_.resize(gv_list_.size(), 0.0);
-    for (const auto& i : spec.config["reward_config"_]) {
-      int gv_index = Str2GV(i.first);
-      if (gv_index == -1) {
-        continue;
+    const auto& reward_config = spec.config["reward_config"_];
+    for (std::size_t i = 0; i < gv_list_.size(); ++i) {
+      const auto it = reward_config.find(GameVariableName(gv_list_[i]));
+      if (it != reward_config.end()) {
+        std::tie(pos_reward_[i], neg_reward_[i]) = it->second;
       }
-      auto result = std::find(gv_list_.begin(), gv_list_.end(), gv_index);
-      if (result == gv_list_.end()) {
-        continue;
-      }
-      int index = result - gv_list_.begin();
-      pos_reward_[index] = std::get<0>(i.second);
-      neg_reward_[index] = std::get<1>(i.second);
     }
     // weapon reward config
     const auto& weapon_config = spec.config["selected_weapon_reward_config"_];

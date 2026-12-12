@@ -147,10 +147,6 @@ std::vector<LaneIndex> ParkingSpots() {
   return spots;
 }
 
-bool SameLaneIndex(const LaneIndex& lhs, const LaneIndex& rhs) {
-  return lhs.from == rhs.from && lhs.to == rhs.to && lhs.id == rhs.id;
-}
-
 Vec2 Rotate(Vec2 value, double angle) {
   const double c = std::cos(angle);
   const double s = std::sin(angle);
@@ -891,7 +887,7 @@ int ResetParkingVehicles(Road* road, double ego_x, double ego_heading,
   if (add_parked_vehicles) {
     int parked = 0;
     for (const LaneIndex& lane_index : ParkingSpots()) {
-      if (SameLaneIndex(lane_index, goal_lane_index)) {
+      if (SameRoad(lane_index, goal_lane_index, true)) {
         continue;
       }
       road->vehicles.push_back(

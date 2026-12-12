@@ -31,39 +31,36 @@ _TASK_IDS = tuple(
     f"{''.join(piece.capitalize() for piece in game.split('_'))}-v5"
     for game in reg.atari_game_list
 )
-_RENDER_STEPS = 3
+_RAW_RGB: dict[str, Any] = {
+    "render_mode": "rgb_array",
+    "gray_scale": False,
+    "stack_num": 1,
+    "img_height": 210,
+    "img_width": 160,
+}
 
 
 class AtariRenderTest(absltest.TestCase):
     """Render regression tests for Atari environments."""
 
-    def test_render_succeeds_for_multiple_steps_for_all_tasks(self) -> None:
-        """Rendered frames should stay stable across repeated draws."""
+    def test_render_matches_unpooled_observation_for_all_tasks(self) -> None:
+        """With one frame per step, both APIs show the same ALE screen."""
         for task_id in _TASK_IDS:
-            with self.subTest(task_id=task_id):
-                env = make_gym(
-                    task_id,
-                    num_envs=1,
-                    render_mode="rgb_array",
-                    gray_scale=False,
-                    stack_num=1,
-                    img_height=210,
-                    img_width=160,
-                    use_inter_area_resize=False,
-                )
-                try:
-                    env.reset()
-                    for step_idx in range(_RENDER_STEPS):
-                        frame = render_array(env)
-                        frame_again = render_array(env)
-
-                        self.assertEqual(frame.shape, (1, 210, 160, 3))
-                        self.assertEqual(frame.dtype, np.uint8)
-                        np.testing.assert_array_equal(frame, frame_again)
-                        if step_idx + 1 < _RENDER_STEPS:
-                            env.step(zero_action(env.action_space, 1))
-                finally:
-                    env.close()
+            with (
+                self.subTest(task_id=task_id),
+                closing(make_gym(task_id, frame_skip=1, **_RAW_RGB)) as env,
+            ):
+                obs, _ = env.reset()
+                action = zero_action(env.action_space, 1)
+                for step in range(3):
+                    if step:
+                        obs = env.step(action)[0]
+                    frame = render_array(env)
+                    self.assertEqual(frame.shape, (1, 210, 160, 3))
+                    self.assertEqual(frame.dtype, np.uint8)
+                    np.testing.assert_array_equal(
+                        frame, obs.transpose(0, 2, 3, 1), strict=True
+                    )
 
     def test_final_screen_and_discount_at_the_time_limit(self) -> None:
         """FIRE for one frame or until game-over on the last allowed step."""
@@ -81,17 +78,7 @@ class AtariRenderTest(absltest.TestCase):
                 with (
                     self.subTest(continuous=continuous, skip=skip),
                     closing(make_dm("Pong-v5", **options)) as dm,
-                    closing(
-                        make_gym(
-                            "Pong-v5",
-                            render_mode="rgb_array",
-                            gray_scale=False,
-                            stack_num=1,
-                            img_height=210,
-                            img_width=160,
-                            **options,
-                        )
-                    ) as gym,
+                    closing(make_gym("Pong-v5", **_RAW_RGB, **options)) as gym,
                 ):
                     gym.reset()
                     dm.reset()
