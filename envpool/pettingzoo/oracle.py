@@ -8,7 +8,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Live PettingZoo 1.27 oracles for alignment tests and documentation."""
+"""Live PettingZoo 1.28 oracles for alignment tests and documentation."""
 
 from collections.abc import Iterable, Iterator
 from contextlib import closing, contextmanager

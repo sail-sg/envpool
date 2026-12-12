@@ -76,7 +76,6 @@ class HalfCheetahEnvBase : public LocomotionEnv<EnvSpecT>, public MujocoEnv {
   using Base::spec_;
 
   bool no_pos_;
-  bool gymnasium_v5_render_camera_;
   std::uniform_real_distribution<> dist_qpos_;
   std::normal_distribution<> dist_qvel_;
 
@@ -86,16 +85,8 @@ class HalfCheetahEnvBase : public LocomotionEnv<EnvSpecT>, public MujocoEnv {
 
   HalfCheetahEnvBase(const Spec& spec, int env_id)
       : LocomotionEnv<EnvSpecT>(spec, env_id),
-        MujocoEnv(
-            std::string(spec.config["base_path"_]) + "/mujoco/assets_gym/" +
-                std::string(spec.config["xml_file"_]),
-            spec.config["frame_skip"_], spec.config["post_constraint"_],
-            spec.config["max_episode_steps"_], spec.config["frame_stack"_],
-            RenderWidthOrDefault<kFromPixels>(spec.config),
-            RenderHeightOrDefault<kFromPixels>(spec.config),
-            RenderCameraIdOrDefault<kFromPixels>(spec.config)),
+        MujocoEnv(spec.config),
         no_pos_(spec.config["exclude_current_positions_from_observation"_]),
-        gymnasium_v5_render_camera_(spec.config["gymnasium_v5_render_camera"_]),
         dist_qpos_(-spec.config["reset_noise_scale"_],
                    spec.config["reset_noise_scale"_]),
         dist_qvel_(0, spec.config["reset_noise_scale"_]) {}
@@ -113,13 +104,8 @@ class HalfCheetahEnvBase : public LocomotionEnv<EnvSpecT>, public MujocoEnv {
 #endif
   }
 
-  bool RenderCamera(mjvCamera* camera) override {
-    if (!gymnasium_v5_render_camera_) {
-      return false;
-    }
+  void ConfigureCamera(mjvCamera* camera) const override {
     camera->distance = 4.0;
-    ApplyGymnasiumDefaultCameraId(camera);
-    return true;
   }
 
   void Reset() override {

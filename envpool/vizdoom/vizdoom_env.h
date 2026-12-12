@@ -17,6 +17,7 @@
 #ifndef ENVPOOL_VIZDOOM_VIZDOOM_ENV_H_
 #define ENVPOOL_VIZDOOM_VIZDOOM_ENV_H_
 
+#include <algorithm>
 #include <array>
 #include <cctype>
 #include <deque>
@@ -102,6 +103,7 @@ class VizdoomEnvFns {
     DoomGame dg;
     dg.loadConfig(conf["cfg_path"_]);
     return MakeDict(
+        TerminationSpec(conf),
         "obs"_.Bind(Spec<uint8_t>({conf["stack_num"_] * dg.getScreenChannels(),
                                    conf["img_height"_], conf["img_width"_]},
                                   {0, 255})),
@@ -152,7 +154,7 @@ class VizdoomEnvFns {
 using VizdoomEnvSpec = EnvSpec<VizdoomEnvFns>;
 using FrameSpec = Spec<uint8_t>;
 
-class VizdoomEnv : public Env<VizdoomEnvSpec>, public RenderableEnv {
+class VizdoomEnv : public TimeLimitEnv<VizdoomEnvSpec>, public RenderableEnv {
  protected:
   std::unique_ptr<DoomGame> dg_;
   Array raw_buf_;
@@ -162,30 +164,26 @@ class VizdoomEnv : public Env<VizdoomEnvSpec>, public RenderableEnv {
   std::string lmp_dir_;
   bool save_lmp_, episodic_life_, use_combined_action_, use_inter_area_resize_;
   bool resize_screen_buffer_{false};
-  bool done_{true};
-  int max_episode_steps_, elapsed_step_, stack_num_, frame_skip_,
-      episode_count_{0}, channel_;
+  int elapsed_step_, stack_num_, frame_skip_, episode_count_{0}, channel_;
   int native_screen_height_{0}, native_screen_width_{0};
-  int deathcount_idx_, hitcount_idx_, damagecount_idx_;  // bugged var
-  double last_deathcount_{0}, last_hitcount_{0}, last_damagecount_{0};
   int selected_weapon_, selected_weapon_count_, weapon_duration_;
   std::vector<VzdActT> action_set_;
   std::vector<Button> button_list_;
   std::vector<GameVariable> gv_list_;
   std::vector<int> gv_info_index_;
-  std::vector<double> gvs_, last_gvs_, pos_reward_, neg_reward_, weapon_reward_;
+  std::vector<double> gvs_, last_gvs_, initial_gvs_;
+  std::vector<double> pos_reward_, neg_reward_, weapon_reward_;
 
  public:
   VizdoomEnv(const Spec& spec, int env_id)
-      : Env<VizdoomEnvSpec>(spec, env_id),
+      : TimeLimitEnv(spec, env_id),
         dg_(new DoomGame()),
         lmp_dir_(spec.config["lmp_save_dir"_]),
         save_lmp_(!lmp_dir_.empty()),
         episodic_life_(spec.config["episodic_life"_]),
         use_combined_action_(spec.config["use_combined_action"_]),
         use_inter_area_resize_(spec.config["use_inter_area_resize"_]),
-        max_episode_steps_(spec.config["max_episode_steps"_]),
-        elapsed_step_(max_episode_steps_ + 1),
+        elapsed_step_(spec.config["max_episode_steps"_]),
         stack_num_(spec.config["stack_num"_]),
         frame_skip_(spec.config["frame_skip"_]),
         weapon_duration_(spec.config["weapon_duration"_]),
@@ -208,9 +206,13 @@ class VizdoomEnv : public Env<VizdoomEnvSpec>, public RenderableEnv {
       dg_->setScreenResolution(RES_320X240);
     }
     dg_->setWindowVisible(false);
+    // EnvPool exposes screen and game variables. Capturing unused audio
+    // would require an OpenAL device even on headless machines.
+    dg_->setAudioBufferEnabled(false);
     dg_->addGameArgs(spec.config["game_args"_]);
     dg_->setMode(PLAYER);
-    dg_->setEpisodeTimeout((max_episode_steps_ + 1) * frame_skip_);
+    // EnvPool applies the limit in policy steps and keeps the last frame.
+    dg_->setEpisodeTimeout(0);
     if (!spec.config["wad_path"_].empty()) {
       dg_->setDoomScenarioPath(spec.config["wad_path"_]);
     }
@@ -245,32 +247,9 @@ class VizdoomEnv : public Env<VizdoomEnvSpec>, public RenderableEnv {
     }
 
     gv_list_ = dg_->getAvailableGameVariables();
-    // handle buggy DEATHCOUNT/HITCOUNT/DAMAGECOUNT in multi-player setting
-    auto result = std::find(gv_list_.begin(), gv_list_.end(), DEATHCOUNT);
-    if (result == gv_list_.end()) {
-      deathcount_idx_ = -1;
-    } else {
-      deathcount_idx_ = result - gv_list_.begin();
-    }
-    result = std::find(gv_list_.begin(), gv_list_.end(), HITCOUNT);
-    if (result == gv_list_.end()) {
-      hitcount_idx_ = -1;
-    } else {
-      hitcount_idx_ = result - gv_list_.begin();
-    }
-    result = std::find(gv_list_.begin(), gv_list_.end(), DAMAGECOUNT);
-    if (result == gv_list_.end()) {
-      damagecount_idx_ = -1;
-    } else {
-      damagecount_idx_ = result - gv_list_.begin();
-    }
-    for (auto i : vars) {
-      result = std::find(gv_list_.begin(), gv_list_.end(), i);
-      if (result == gv_list_.end()) {
-        gv_info_index_.emplace_back(-1);
-      } else {
-        gv_info_index_.emplace_back(result - gv_list_.begin());
-      }
+    for (auto variable : vars) {
+      auto it = std::find(gv_list_.begin(), gv_list_.end(), variable);
+      gv_info_index_.push_back(it - gv_list_.begin());
     }
 
     button_list_ = dg_->getAvailableButtons();
@@ -314,8 +293,6 @@ class VizdoomEnv : public Env<VizdoomEnvSpec>, public RenderableEnv {
 
   ~VizdoomEnv() override { dg_->close(); }
 
-  bool IsDone() override { return done_; }
-
   std::pair<int, int> RenderSize(int width, int height) const override {
     return {width > 0 ? width : static_cast<int>(render_img_.Shape(1)),
             height > 0 ? height : static_cast<int>(render_img_.Shape(0))};
@@ -333,8 +310,14 @@ class VizdoomEnv : public Env<VizdoomEnvSpec>, public RenderableEnv {
   }
 
   void Reset() override {
-    if (force_reset_ || dg_->isEpisodeFinished() ||
-        elapsed_step_ >= max_episode_steps_) {
+    bool restart = force_reset_ || dg_->isEpisodeFinished() ||
+                   elapsed_step_ >= CurrentMaxEpisodeSteps();
+    if (!restart) {
+      // Advance through the respawn without charging an agent decision.
+      dg_->makeAction(action_set_[0], frame_skip_);
+      restart = dg_->isEpisodeFinished();
+    }
+    if (restart) {
       elapsed_step_ = 0;
       if (episode_count_ > 0) {  // NewEpisode at beginning may hang on MAEnv
         if (save_lmp_) {
@@ -343,11 +326,7 @@ class VizdoomEnv : public Env<VizdoomEnvSpec>, public RenderableEnv {
           dg_->newEpisode();
         }
       }
-    } else {
-      ++elapsed_step_;
-      dg_->makeAction(action_set_[0], frame_skip_);
     }
-    done_ = false;
     ++episode_count_;
     GetState(true);
   }
@@ -361,52 +340,26 @@ class VizdoomEnv : public Env<VizdoomEnvSpec>, public RenderableEnv {
     }
     dg_->advanceAction(frame_skip_, true);
     ++elapsed_step_;
-    done_ = (dg_->isEpisodeFinished() || (elapsed_step_ >= max_episode_steps_));
-    if (episodic_life_ && dg_->isPlayerDead()) {
-      done_ = true;
-    }
     GetState(false);
   }
 
   void GetState(bool is_reset) {
     GameStatePtr gamestate = dg_->getState();
-    if (gamestate == nullptr) {  // finish episode
-      WriteState(0.0);
-      return;
+    gvs_.swap(last_gvs_);
+    if (gamestate) {
+      gvs_ = gamestate->gameVariables;
+    } else {
+      // ViZDoom stops producing frames at episode end. The controller still
+      // exposes the final counters, including deaths and kills.
+      gvs_.clear();
+      for (auto variable : gv_list_) {
+        gvs_.push_back(dg_->getGameVariable(variable));
+      }
     }
-
-    // game variables and reward
     if (is_reset) {
-      last_gvs_ = gamestate->gameVariables;
+      initial_gvs_ = gvs_;
       selected_weapon_ = -1;
       selected_weapon_count_ = 0;
-    } else {
-      last_gvs_ = gvs_;
-    }
-    gvs_ = gamestate->gameVariables;
-
-    // some variables don't get reset to zero on game.newEpisode().
-    // see https://github.com/mwydmuch/ViZDoom/issues/399
-    if (hitcount_idx_ >= 0) {
-      if (is_reset) {
-        last_hitcount_ = gvs_[hitcount_idx_];
-        last_gvs_[hitcount_idx_] = 0;
-      }
-      gvs_[hitcount_idx_] -= last_hitcount_;
-    }
-    if (damagecount_idx_ >= 0) {
-      if (is_reset) {
-        last_damagecount_ = gvs_[damagecount_idx_];
-        last_gvs_[damagecount_idx_] = 0;
-      }
-      gvs_[damagecount_idx_] -= last_damagecount_;
-    }
-    if (deathcount_idx_ >= 0) {
-      if (is_reset) {
-        last_deathcount_ = gvs_[deathcount_idx_];
-        last_gvs_[deathcount_idx_] = 0;
-      }
-      gvs_[deathcount_idx_] -= last_deathcount_;
     }
 
     int curr_weapon = -1;
@@ -414,7 +367,12 @@ class VizdoomEnv : public Env<VizdoomEnvSpec>, public RenderableEnv {
     float reward = 0.0;
 
     for (std::size_t i = 0; i < gvs_.size(); ++i) {
-      double delta = gvs_[i] - last_gvs_[i];
+      // A fatal hit can leave the actor with negative health. Charge
+      // only the health that was left and report zero on death.
+      if (gv_list_[i] == HEALTH) {
+        gvs_[i] = std::max(0.0, gvs_[i]);
+      }
+      double delta = is_reset ? 0.0 : gvs_[i] - last_gvs_[i];
       // without this we reward using BFG and shotguns too much
       if (gv_list_[i] == DAMAGECOUNT && delta >= 200) {
         delta = 200;
@@ -424,16 +382,6 @@ class VizdoomEnv : public Env<VizdoomEnvSpec>, public RenderableEnv {
         curr_weapon = gvs_[i];
       } else if (gv_list_[i] == SELECTED_WEAPON_AMMO) {
         curr_weapon_ammo = gvs_[i];
-      } else if (gv_list_[i] == HEALTH) {
-        // HEALTH -999900: https://github.com/mwydmuch/ViZDoom/issues/202
-        if (last_gvs_[i] < 0 && gvs_[i] < 0) {
-          last_gvs_[i] = gvs_[i] = 100;
-        } else if (gvs_[i] < 0) {
-          gvs_[i] = last_gvs_[i];
-        } else if (last_gvs_[i] < 0) {
-          last_gvs_[i] = gvs_[i];
-        }
-        delta = gvs_[i] - last_gvs_[i];
       }
       if (delta >= 0) {
         reward += static_cast<float>(delta * pos_reward_[i]);
@@ -449,11 +397,15 @@ class VizdoomEnv : public Env<VizdoomEnvSpec>, public RenderableEnv {
       selected_weapon_ = curr_weapon;
       selected_weapon_count_ = 1;
     }
-    if (curr_weapon >= 0 && selected_weapon_count_ >= weapon_duration_ &&
-        curr_weapon_ammo > 0) {
+    if (!is_reset && curr_weapon >= 0 &&
+        selected_weapon_count_ >= weapon_duration_ && curr_weapon_ammo > 0) {
       reward += weapon_reward_[selected_weapon_];
     }
 
+    if (!gamestate) {
+      WriteState(reward);
+      return;
+    }
     Array tgt = std::move(*stack_buf_.begin());
     auto* ptr = static_cast<uint8_t*>(tgt.Data());
     stack_buf_.pop_front();
@@ -502,23 +454,27 @@ class VizdoomEnv : public Env<VizdoomEnvSpec>, public RenderableEnv {
   }
 
   void WriteState(float reward) {
-    auto state = Allocate();
+    const bool terminated =
+        CurrentStep() > 0 &&
+        (dg_->isEpisodeFinished() || (episodic_life_ && dg_->isPlayerDead()));
+    auto state = TransitionAtStep(elapsed_step_, reward, terminated);
     auto state_array = state.AllValues<Array>();
-    state["reward"_] = reward;
     for (int i = 0; i < stack_num_; ++i) {
       state["obs"_]
           .Slice(i * channel_, (i + 1) * channel_)
           .Assign(stack_buf_[i]);
     }
     // info
-    double zero = 0.0;
     std::size_t offset = state_array.size() - gv_info_index_.size();
     for (std::size_t i = 0; i < gv_info_index_.size(); ++i) {
-      if (gv_info_index_[i] != -1) {
-        state_array[i + offset][0] = gvs_[gv_info_index_[i]];
-      } else {
-        state_array[i + offset][0] = zero;
+      auto index = gv_info_index_[i];
+      auto var = gv_list_[index];
+      // A life can end without a map reload. Report combat since reset.
+      double value = gvs_[index];
+      if (var == HITCOUNT || var == DAMAGECOUNT || var == DEATHCOUNT) {
+        value -= initial_gvs_[index];
       }
+      state_array[i + offset][0] = value;
     }
   }
 };

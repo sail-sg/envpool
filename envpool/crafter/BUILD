@@ -158,7 +158,6 @@ py_library(
         craftax_oracle_requirement("imageio"),
         craftax_oracle_requirement("jax"),
         craftax_oracle_requirement("jaxlib"),
-        craftax_oracle_requirement("matplotlib"),
         craftax_oracle_requirement("numpy"),
         craftax_oracle_requirement("pillow"),
     ],
@@ -173,7 +172,6 @@ py_binary(
         craftax_oracle_requirement("jax"),
         craftax_oracle_requirement("flax"),
         craftax_oracle_requirement("imageio"),
-        craftax_oracle_requirement("matplotlib"),
         craftax_oracle_requirement("pillow"),
     ],
 )
@@ -194,7 +192,6 @@ py_test(
     size = "enormous",
     timeout = "long",
     srcs = ["craftax_align_test.py"],
-    env = {"MPL_IGNORE_SYSTEM_FONTS": "1"},
     imports = ["../.."],
     shard_count = 2,
     deps = [
@@ -209,7 +206,6 @@ py_test(
     size = "enormous",
     timeout = "long",
     srcs = ["craftax_behavior_test.py"],
-    env = {"MPL_IGNORE_SYSTEM_FONTS": "1"},
     imports = ["../.."],
     shard_count = 2,
     deps = [

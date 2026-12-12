@@ -66,7 +66,7 @@ void WalkerWorld::Walker::Contact(b2Body* a, b2Body* b, bool touching) {
 BipedalWalkerBox2dEnv::BipedalWalkerBox2dEnv(bool hardcore,
                                              int max_episode_steps)
     : max_episode_steps_(max_episode_steps),
-      elapsed_step_(max_episode_steps + 1),
+      elapsed_step_(max_episode_steps),
       hardcore_(hardcore) {
   world_ = std::make_unique<b2World>(b2Vec2(0, -10));
 }

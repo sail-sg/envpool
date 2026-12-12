@@ -17,12 +17,12 @@
 load("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
 
 def craftax_archive():
-    """Fetch the complete official v1.6.1 source without runtime Python deps."""
+    """Fetch the complete official v1.7.0 source without runtime Python deps."""
     http_archive(
         name = "craftax_upstream",
         build_file = "//third_party/craftax:craftax.BUILD",
-        sha256 = "6a9939698ea3279cc830ae8d106e33de1b0f21c95e030debbaef0fd891079541",
-        strip_prefix = "Craftax-c3c2e0d038c4e641f9481320c158f457f30c28f3",
+        sha256 = "8306a173c069db984d298c2a6826ecb9ffcb97a3c37e28729c1873de6a9f6e19",
+        strip_prefix = "Craftax-d8499d3da008f21c8b67404aae72551c9b1d636a",
         type = "tar.gz",
-        urls = ["https://codeload.github.com/MichaelTMatthews/Craftax/tar.gz/c3c2e0d038c4e641f9481320c158f457f30c28f3"],
+        urls = ["https://codeload.github.com/MichaelTMatthews/Craftax/tar.gz/d8499d3da008f21c8b67404aae72551c9b1d636a"],
     )

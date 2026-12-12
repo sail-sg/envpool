@@ -18,7 +18,9 @@ from __future__ import annotations
 import os
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, NamedTuple, cast
+from unittest.mock import patch
 
 import gymnasium as gym
 import numpy as np
@@ -50,8 +52,74 @@ _prepare_official_oracle_import()
 class _Case(NamedTuple):
     official_id: str
     player_count: int = 1
-    discrete_action: int = 1
-    continuous_action: tuple[float, ...] | None = None
+
+
+def random_road_oracle(pool: Any, **config: Any) -> Any:
+    """Share centerline samples and spot choices, not the derived geometry."""
+    from highway_env.road.generation.engine import (
+        Lane,
+        generate_lane_boundaries,
+        seal_dead_end,
+    )
+
+    state = pool.debug_states([0])[0]
+    segments = state.road_lanes
+    points = [np.array([s.start_x, s.start_y]) for s in segments]
+    points.append(np.array([segments[-1].end_x, segments[-1].end_y]))
+    assert len(points) >= 4
+    np.testing.assert_allclose(
+        np.linalg.norm(np.diff(points, axis=0), axis=1), 10
+    )
+    lane = Lane("0", "1", points)
+    generate_lane_boundaries([lane], lane_width=10)
+    for node in (lane.start, lane.end):
+        seal_dead_end([lane], node)
+
+    oracle = gym.make(
+        "random-road-v0",
+        render_mode="rgb_array",
+        config={
+            "offscreen_rendering": True,
+            "preloaded_lanes": [lane],
+            **config,
+        },
+    )
+    env = cast(Any, oracle.unwrapped)
+    place = env.create_parking_spots
+
+    def shuffle(candidates: list[dict[str, Any]]) -> None:
+        # Infer each chosen segment from its closest midpoint. Upstream
+        # independently sets the offset and heading and checks collisions.
+        midpoints = []
+        for candidate in candidates:
+            edge = getattr(lane, candidate["side"])
+            i = candidate["pt_id"]
+            midpoints.append((edge[i] + edge[i + 1]) / 2)
+        candidates[:] = [
+            candidates[
+                int(
+                    np.linalg.norm(
+                        np.asarray(midpoints) - [s.x, s.y], axis=1
+                    ).argmin()
+                )
+            ]
+            for s in state.road_objects
+        ]
+
+    def place_selected(**kwargs: Any) -> bool:
+        kwargs["rng"] = SimpleNamespace(shuffle=shuffle)
+        return bool(place(**kwargs))
+
+    with patch.object(env, "create_parking_spots", place_selected):
+        oracle.reset(seed=123)
+    for spot, expected in zip(
+        state.road_objects, env.road.objects, strict=True
+    ):
+        np.testing.assert_allclose(
+            [spot.x, spot.y], expected.position, atol=1e-9
+        )
+        np.testing.assert_allclose(spot.heading, expected.heading, atol=1e-9)
+    return oracle
 
 
 def straight_road_config(**overrides: Any) -> dict[str, Any]:
@@ -195,20 +263,21 @@ def assert_render_matches(pool: Any, oracle: Any, label: str) -> None:
     delta = np.abs(actual.astype(np.int16) - expected)
     assert delta.mean() <= 2, f"{label}: RGB mean error {delta.mean()}"
     y, x = (delta > 8).any(axis=-1).nonzero()
-    # Rotated sprite and lane edges can move by two pixels. At most eight
-    # pixels had no nearby color match. Check both directions so added and
-    # missing objects fail equally (the parking goal alone covers 196 pixels).
+    # A rotated parking spot can hide part of a one-pixel curb. Measure
+    # the remaining contrast after allowing two pixels of edge movement,
+    # in both directions. Budget the equivalent of 16 black-to-white pixels.
+    # Removing just the goal line scored 29, the vehicle 41 and the goal 165.
     offsets = np.arange(-2, 3)
     rows = np.clip(y[:, None] + offsets, 0, actual.shape[0] - 1)
     cols = np.clip(x[:, None] + offsets, 0, actual.shape[1] - 1)
     for source, target in ((actual, expected), (expected, actual)):
         colors = source[y, x].astype(np.int16)[:, None, None, :]
         neighbors = target[rows[:, :, None], cols[:, None, :]]
-        matches = (np.abs(colors - neighbors) <= 8).all(axis=-1)
-        missing = np.count_nonzero(~matches.any(axis=(1, 2)))
-        assert missing <= 16, (
-            f"{label}: {missing} pixels lack a nearby color match"
-        )
+        difference = np.abs(colors - neighbors)
+        matches = (difference <= 8).all(axis=-1).any(axis=(1, 2))
+        residual = difference[~matches].sum(axis=-1).min(axis=(1, 2))
+        error = residual.sum() / (3 * 255)
+        assert error <= 16, f"{label}: local RGB error {error:.2f}"
 
 
 def sync_highway(oracle: gym.Env, pool: Any) -> None:

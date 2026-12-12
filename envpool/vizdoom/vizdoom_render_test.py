@@ -14,17 +14,14 @@
 """Render tests for VizDoom environments."""
 
 import gc
-import os
-import shutil
 import tempfile
-from collections.abc import Iterator
-from contextlib import contextmanager
-from typing import Any, cast
+from contextlib import chdir, closing
 
 import numpy as np
 from absl.testing import absltest
 
 import envpool.vizdoom.registration as reg
+from envpool.python.render_test_utils import render_array, zero_action
 from envpool.registration import make_gym
 
 _TASK_IDS = tuple(
@@ -34,38 +31,6 @@ _TASK_IDS = tuple(
     )
 )
 _RENDER_STEPS = 3
-
-
-def _render_array(env: Any, env_ids: Any = None) -> np.ndarray:
-    frame = env.render(env_ids=env_ids)
-    assert frame is not None
-    return cast(np.ndarray, frame)
-
-
-def _zero_action(space: Any, num_envs: int) -> np.ndarray:
-    sample = np.asarray(space.sample())
-    zero = np.zeros_like(sample)
-    if sample.ndim == 0:
-        return np.full((num_envs,), zero.item(), dtype=sample.dtype)
-    return np.repeat(zero[np.newaxis, ...], num_envs, axis=0)
-
-
-def _cleanup_runtime_dir() -> None:
-    if os.path.isdir("_vizdoom"):
-        shutil.rmtree("_vizdoom")
-    elif os.path.exists("_vizdoom"):
-        os.remove("_vizdoom")
-
-
-@contextmanager
-def _temporary_workdir() -> Iterator[None]:
-    prev_cwd = os.getcwd()
-    with tempfile.TemporaryDirectory(prefix="vizdoom-render-") as tempdir:
-        os.chdir(tempdir)
-        try:
-            yield
-        finally:
-            os.chdir(prev_cwd)
 
 
 class VizdoomRenderTest(absltest.TestCase):
@@ -82,12 +47,14 @@ class VizdoomRenderTest(absltest.TestCase):
     ) -> None:
         """All bundled scenarios should render their current screen buffer."""
         for task_id in _TASK_IDS:
-            with self.subTest(task_id=task_id):
-                with _temporary_workdir():
-                    _cleanup_runtime_dir()
-                    env = make_gym(
+            with (
+                self.subTest(task_id=task_id),
+                tempfile.TemporaryDirectory() as directory,
+                chdir(directory),
+            ):
+                with closing(
+                    make_gym(
                         task_id,
-                        num_envs=1,
                         render_mode="rgb_array",
                         render_width=320,
                         render_height=240,
@@ -96,26 +63,20 @@ class VizdoomRenderTest(absltest.TestCase):
                         img_width=320,
                         img_height=240,
                     )
-                    try:
-                        obs, _ = env.reset()
-                        for step_idx in range(_RENDER_STEPS):
-                            frame = _render_array(env)
-                            frame_again = _render_array(env)
-                            expected = self._expected_frame(obs[0])
-
-                            self.assertEqual(frame.shape, (1, 240, 320, 3))
-                            self.assertEqual(frame.dtype, np.uint8)
-                            np.testing.assert_array_equal(frame[0], expected)
-                            np.testing.assert_array_equal(frame, frame_again)
-                            if step_idx + 1 < _RENDER_STEPS:
-                                obs, _, _, _, _ = env.step(
-                                    _zero_action(env.action_space, 1)
-                                )
-                    finally:
-                        env.close()
-                        del env
-                        gc.collect()
-                        _cleanup_runtime_dir()
+                ) as env:
+                    obs, _ = env.reset()
+                    for step_idx in range(_RENDER_STEPS):
+                        if step_idx:
+                            obs = env.step(zero_action(env.action_space, 1))[0]
+                        frame = render_array(env)
+                        self.assertEqual(frame.shape, (1, 240, 320, 3))
+                        self.assertEqual(frame.dtype, np.uint8)
+                        np.testing.assert_array_equal(
+                            frame[0], self._expected_frame(obs[0])
+                        )
+                        np.testing.assert_array_equal(frame, render_array(env))
+                del env
+                gc.collect()
 
 
 if __name__ == "__main__":

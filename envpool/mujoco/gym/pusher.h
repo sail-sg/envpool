@@ -46,7 +46,8 @@ class PusherEnvFns {
   template <typename Config>
   static decltype(auto) StateSpec(const Config& conf) {
     mjtNum inf = std::numeric_limits<mjtNum>::infinity();
-    return MakeDict("obs"_.Bind(StackSpec(Spec<mjtNum>({23}, {-inf, inf}),
+    return MakeDict(TerminationSpec(conf),
+                    "obs"_.Bind(StackSpec(Spec<mjtNum>({23}, {-inf, inf}),
                                           conf["frame_stack"_])),
 #ifdef ENVPOOL_TEST
                     "info:qpos0"_.Bind(Spec<mjtNum>({11})),
@@ -67,17 +68,16 @@ using PusherPixelEnvFns = PixelObservationEnvFns<PusherEnvFns>;
 using PusherPixelEnvSpec = EnvSpec<PusherPixelEnvFns>;
 
 template <typename EnvSpecT, bool kFromPixels>
-class PusherEnvBase : public Env<EnvSpecT>, public MujocoEnv {
+class PusherEnvBase : public TimeLimitEnv<EnvSpecT>, public MujocoEnv {
  protected:
-  using Base = Env<EnvSpecT>;
-  using Base::Allocate;
+  using Base = TimeLimitEnv<EnvSpecT>;
   using Base::gen_;
   using Base::spec_;
 
   int id_tips_arm_, id_object_, id_goal_;
   mjtNum ctrl_cost_weight_, dist_cost_weight_, near_cost_weight_;
   mjtNum cylinder_dist_min_;
-  bool reward_after_step_, weighted_reward_info_, gymnasium_v5_render_camera_;
+  bool reward_after_step_, weighted_reward_info_;
   std::uniform_real_distribution<> dist_qpos_x_, dist_qpos_y_, dist_qvel_;
 
  public:
@@ -85,15 +85,8 @@ class PusherEnvBase : public Env<EnvSpecT>, public MujocoEnv {
   using Action = typename Base::Action;
 
   PusherEnvBase(const Spec& spec, int env_id)
-      : Env<EnvSpecT>(spec, env_id),
-        MujocoEnv(
-            std::string(spec.config["base_path"_]) + "/mujoco/assets_gym/" +
-                std::string(spec.config["xml_file"_]),
-            spec.config["frame_skip"_], spec.config["post_constraint"_],
-            spec.config["max_episode_steps"_], spec.config["frame_stack"_],
-            RenderWidthOrDefault<kFromPixels>(spec.config),
-            RenderHeightOrDefault<kFromPixels>(spec.config),
-            RenderCameraIdOrDefault<kFromPixels>(spec.config)),
+      : Base(spec, env_id),
+        MujocoEnv(spec.config),
         id_tips_arm_(mj_name2id(model_, mjOBJ_XBODY, "tips_arm")),
         id_object_(mj_name2id(model_, mjOBJ_XBODY, "object")),
         id_goal_(mj_name2id(model_, mjOBJ_XBODY, "goal")),
@@ -103,7 +96,6 @@ class PusherEnvBase : public Env<EnvSpecT>, public MujocoEnv {
         cylinder_dist_min_(spec.config["cylinder_dist_min"_]),
         reward_after_step_(spec.config["reward_after_step"_]),
         weighted_reward_info_(spec.config["weighted_reward_info"_]),
-        gymnasium_v5_render_camera_(spec.config["gymnasium_v5_render_camera"_]),
         dist_qpos_x_(spec.config["cylinder_x_min"_],
                      spec.config["cylinder_x_max"_]),
         dist_qpos_y_(spec.config["cylinder_y_min"_],
@@ -136,23 +128,14 @@ class PusherEnvBase : public Env<EnvSpecT>, public MujocoEnv {
 #endif
   }
 
-  bool RenderCamera(mjvCamera* camera) override {
-    if (!gymnasium_v5_render_camera_) {
-      return false;
-    }
+  void ConfigureCamera(mjvCamera* camera) const override {
     camera->trackbodyid = -1;
     camera->distance = 4.0;
-    ApplyGymnasiumDefaultCameraId(camera);
-    return true;
   }
 
-  bool IsDone() override { return done_; }
-
   void Reset() override {
-    done_ = false;
-    elapsed_step_ = 0;
     MujocoReset();
-    WriteState(0.0, 0.0, 0.0, 0.0, true);
+    WriteState(0.0, 0.0, 0.0, 0.0);
   }
 
   void Step(const Action& action) override {
@@ -177,12 +160,10 @@ class PusherEnvBase : public Env<EnvSpecT>, public MujocoEnv {
     }
     mjtNum weighted_ctrl_cost = ctrl_cost * ctrl_cost_weight_;
 
-    // reward and done
     auto reward =
         static_cast<float>(-weighted_ctrl_cost - dist_cost * dist_cost_weight_ -
                            near_cost * near_cost_weight_);
-    done_ = (++elapsed_step_ >= max_episode_steps_);
-    WriteState(reward, ctrl_cost, dist_cost, near_cost, false);
+    WriteState(reward, ctrl_cost, dist_cost, near_cost);
   }
 
  private:
@@ -194,9 +175,9 @@ class PusherEnvBase : public Env<EnvSpecT>, public MujocoEnv {
   }
 
   void WriteState(float reward, mjtNum ctrl_cost, mjtNum dist_cost,
-                  mjtNum near_cost, bool reset) {
-    auto state = Allocate();
-    state["reward"_] = reward;
+                  mjtNum near_cost) {
+    const bool reset = this->CurrentStep() == 0;
+    auto state = this->Transition(reward, false);
     // obs
     if constexpr (kFromPixels) {
       auto obs_pixels = state["obs:pixels"_];

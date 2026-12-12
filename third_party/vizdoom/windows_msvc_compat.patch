@@ -120,7 +120,7 @@
 --- src/viz_message_queue.cpp
 +++ src/viz_message_queue.cpp
 @@ -21,8 +21,14 @@
- THE SOFTWARE.
+  THE SOFTWARE.
  */
 
 -#include "d_main.h"
@@ -151,7 +151,7 @@
 --- src/viz_shared_memory.cpp
 +++ src/viz_shared_memory.cpp
 @@ -21,6 +21,13 @@
- THE SOFTWARE.
+  THE SOFTWARE.
  */
 
 +#ifdef _WIN32

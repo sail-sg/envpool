@@ -2,10 +2,11 @@ PettingZoo
 ==========
 
 EnvPool runs all 38 games in the
-`PettingZoo 1.27.0 registry <https://github.com/Farama-Foundation/PettingZoo/blob/1.27.0/pettingzoo/env_registry/__init__.py>`_
+`PettingZoo 1.28.0 registry <https://github.com/Farama-Foundation/PettingZoo/blob/1.28.0/pettingzoo/env_registry/__init__.py>`_
 in C++. Each game accepts its EnvPool ID and the original PettingZoo ID.
 For example, ``PettingZoo/Atari/Pong-v3`` and ``atari/pong-v3`` select
-the same two-player game. The single-player :doc:`Atari <atari>` tasks
+the same two-player game. The additional ``mpe/`` IDs registered by
+:doc:`MPE2 <mpe2>` use its existing EnvPool bindings. The single-player :doc:`Atari <atari>` tasks
 have their own IDs and image processing options. Both use the ROMs
 in ``envpool-assets``. The four multiplayer-only cartridges live in
 ``pettingzoo/roms`` so they stay out of the single-player registry.
@@ -71,7 +72,8 @@ This also works for poker, where all observers receive the actor's mask.
 The next step after a match ends resets that slot. There is no extra
 ``None`` turn for a dead player. Pass ``max_cycles`` to set a parallel
 game's length. An explicit ``max_episode_steps`` takes precedence.
-Multiwalker reports its cycle limit as a termination.
+Multiwalker v10 truncates the remaining players at the cycle limit.
+The v9 ID still treats the limit as a termination.
 
 Games and defaults
 ------------------
@@ -152,7 +154,8 @@ Classic
 Chess, Go, Connect Four and Tic Tac Toe share board logic with
 :doc:`Pgx <pgx>`. Use the action numbers and observation planes of the
 PettingZoo game. Chess and Go return boolean planes. Go uses simple ko
-and ends after two passes. For Hanabi, ``players`` sets the number of
+and ends after two passes. In Go v6 a tie scores zero for both players.
+Go v5 still awards ties to White. For Hanabi, ``players`` sets the number of
 hands and ``observation_type`` selects ``minimal``, ``card_knowledge``
 or ``seer``. The additional ``v0_belief`` mode uses :doc:`jaxmarl`'s
 card probabilities.
@@ -163,7 +166,7 @@ card probabilities.
 
    ``PettingZoo/Classic/Chess-v6``, 2, 8 × 8 × 111, 4672
    ``PettingZoo/Classic/ConnectFour-v3``, 2, 6 × 7 × 2, 7
-   ``PettingZoo/Classic/Go-v5``, 2, 19 × 19 × 17, 362
+   ``PettingZoo/Classic/Go-v6``, 2, 19 × 19 × 17, 362
    ``PettingZoo/Classic/Hanabi-v5``, 2, 658, 20
    ``PettingZoo/Classic/LeducHoldem-v4``, 2, 36, 4
    ``PettingZoo/Classic/RPS-v2``, 2, Scalar, 3
@@ -182,13 +185,19 @@ Multiwalker shares the walker bodies, terrain and sensors with
 :doc:`Box2D <box2d>`. Each walker also observes its neighbors and the
 package the team carries. In Pursuit, ``n_pursuers`` controls the team
 size and ``obs_range`` sets the side length of the local map.
+Pursuit v6 accepts ``center_box_size=(width, height)`` in grid cells.
+Use ``(0, 0)`` for an open map. Omitting it keeps the obstacle from v5.
+Pursuit v6 draws square agents with a count in the center of each cell.
+Pursuit v5 keeps the circular markers.
+Both ID spellings remain available for the previous versions of Go,
+Multiwalker and Pursuit.
 
 .. csv-table::
    :header: "Task ID", "Players", "Observation", "Actions"
    :widths: 52 10 22 16
 
-   ``PettingZoo/SISL/Multiwalker-v9``, 3, 31, 4 continuous
-   ``PettingZoo/SISL/Pursuit-v5``, 8, 7 × 7 × 3, 5
+   ``PettingZoo/SISL/Multiwalker-v10``, 3, 31, 4 continuous
+   ``PettingZoo/SISL/Pursuit-v6``, 8, 7 × 7 × 3, 5
 
 .. image:: ../_static/render_samples/pettingzoo-multiwalker.png
    :alt: Three walkers carrying the package after 18 cycles

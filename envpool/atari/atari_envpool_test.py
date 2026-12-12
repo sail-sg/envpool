@@ -66,6 +66,60 @@ class _AtariEnvPoolTest(parameterized.TestCase):
         env = make_gym("Breakout-v5", full_action_space=True)
         self.assertEqual(env.action_space.n, 18)
 
+    def test_continuous_joystick(self) -> None:
+        # Seaquest uses both axes and fire. At the threshold a control is off.
+        with (
+            closing(
+                make_gym(
+                    "Seaquest-v5",
+                    continuous=True,
+                    continuous_action_threshold=0.25,
+                )
+            ) as stick,
+            closing(make_gym("Seaquest-v5", full_action_space=True)) as buttons,
+        ):
+            self.assertEqual(stick.action_space.dtype, np.float32)
+            np.testing.assert_allclose(stick.action_space.low, [0, -np.pi, 0])
+            np.testing.assert_allclose(stick.action_space.high, [1, np.pi, 1])
+            stick.reset()
+            buttons.reset()
+            with self.assertRaisesRegex(ValueError, "finite"):
+                stick.step(np.array([[np.nan, 0, 0]], dtype=np.float32))
+            moves = [
+                ((0.25, 0, 0.25), 0),  # no-op
+                ((0, 0, 0.4), 1),  # fire
+                ((0.4, 0, 0), 3),  # right
+                ((1, np.pi / 4, 1), 14),  # up-right and fire
+                ((1, -3 * np.pi / 4, 0), 9),  # down-left
+                ((1, -np.pi / 2, 1), 13),  # down and fire
+                ((1, np.pi, 1), 12),  # left and fire
+            ]
+            for polar, index in moves * 6:
+                a = stick.step(np.array([polar], dtype=np.float32))
+                b = buttons.step(np.array([index]))
+                np.testing.assert_array_equal(a[4]["ram"], b[4]["ram"])
+                np.testing.assert_array_equal(a[1:4], b[1:4])
+
+    def test_continuous_paddle(self) -> None:
+        with closing(
+            make_dm(
+                "Breakout-v5",
+                continuous=True,
+                num_envs=2,
+                seed=[0, 0],
+                noop_max=0,
+            )
+        ) as env:
+            ts = env.reset()
+            np.testing.assert_array_equal(*ts.observation.ram)
+            # Both press right. Only the analog paddle receives the radius.
+            move = np.array([[0.6, 0, 0], [1, 0, 0]], dtype=np.float32)
+            for _ in range(4):
+                ts = env.step(move)
+                if not np.array_equal(*ts.observation.ram):
+                    return
+            self.fail("Different strengths gave identical paddle movement")
+
     def test_mode_and_difficulty_change_reset_observation(self) -> None:
         kwargs = {
             "num_envs": 1,
@@ -116,6 +170,45 @@ class _AtariEnvPoolTest(parameterized.TestCase):
                 np.testing.assert_array_equal(obs, ts.observation.obs)
                 np.testing.assert_array_equal(reward, ts.reward)
                 np.testing.assert_array_equal(term | trunc, ts.last())
+
+    def test_life_loss_keeps_the_game_clock(self) -> None:
+        """A life can cut the discount or end an episode within a game."""
+        fire = np.array([1], np.int32)
+        with closing(
+            make_dm("Breakout-v5", seed=0, zero_discount_on_life_loss=True)
+        ) as dm:
+            lives = dm.reset().observation.lives[0]
+            for step in range(1, 501):
+                ts = dm.step(fire)
+                self.assertTrue(ts.mid()[0], f"Breakout ended at step {step}")
+                if ts.observation.lives[0] < lives:
+                    self.assertEqual(ts.discount[0], 0)
+                    break
+                self.assertEqual(ts.discount[0], 1)
+            else:
+                self.fail("Breakout never lost a life")
+
+        with closing(
+            make_gym(
+                "Breakout-v5",
+                seed=0,
+                episodic_life=True,
+                max_episode_steps=step + 1,
+            )
+        ) as gym:
+            gym.reset()
+            for _ in range(step):
+                _, _, terminated, truncated, info = gym.step(fire)
+            self.assertTrue(terminated[0])
+            self.assertFalse(truncated[0] or info["terminated"][0])
+            _, _, terminated, truncated, info = gym.step(fire)
+            self.assertFalse(terminated[0] or truncated[0])
+            self.assertEqual(info["lives"][0], lives - 1)
+            self.assertEqual(info["elapsed_step"][0], step)
+            _, _, terminated, truncated, info = gym.step(fire)
+            self.assertFalse(terminated[0])
+            self.assertTrue(truncated[0])
+            self.assertEqual(info["elapsed_step"][0], step + 1)
 
     def test_reset_life(self) -> None:
         """Issue 171."""

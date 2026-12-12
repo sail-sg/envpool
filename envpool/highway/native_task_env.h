@@ -22,6 +22,7 @@
 #include <limits>
 #include <optional>
 #include <random>
+#include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -35,20 +36,6 @@
 
 namespace highway {
 namespace native {
-
-struct Command {
-  std::array<double, 2> acceleration{0.0, 0.0};
-  std::array<double, 2> steering{0.0, 0.0};
-  int active_players{1};
-};
-
-struct Agent {
-  double x{0.0};
-  double y{0.0};
-  double heading{0.0};
-  double speed{0.0};
-  bool crashed{false};
-};
 
 inline double Clip(double v, double low, double high) {
   return std::clamp(v, low, high);
@@ -285,24 +272,9 @@ inline void DrawLine(unsigned char* rgb, int width, int height, int x0, int y0,
   }
 }
 
-inline void DrawCircle(unsigned char* rgb, int width, int height, int cx,
-                       int cy, int radius, std::uint8_t r, std::uint8_t g,
-                       std::uint8_t b, int thickness = 2) {
-  const int outer2 = radius * radius;
-  const int inner = std::max(0, radius - thickness);
-  const int inner2 = inner * inner;
-  for (int y = cy - radius; y <= cy + radius; ++y) {
-    for (int x = cx - radius; x <= cx + radius; ++x) {
-      const int d2 = (x - cx) * (x - cx) + (y - cy) * (y - cy);
-      if (d2 <= outer2 && d2 >= inner2) {
-        SetPixel(rgb, width, height, x, y, r, g, b);
-      }
-    }
-  }
-}
-
-class NativeBaseFns {
+class NativeBaseFns : public HighwayTiming {
  public:
+  static constexpr int kControls = 0;
   static decltype(auto) DefaultConfig() {
     return MakeDict(
         "scenario"_.Bind(std::string("merge")), "duration"_.Bind(40),
@@ -317,14 +289,23 @@ class NativeBaseFns {
   }
 };
 
+template <int N>
+class NativeContinuousFns : public NativeBaseFns {
+ public:
+  static constexpr int kControls = N;
+  template <typename Config>
+  static decltype(auto) ActionSpec(const Config&) {
+    return MakeDict("action"_.Bind(Spec<float>({N}, {-1.0, 1.0})));
+  }
+};
+
 class NativeKinematics5Fns : public NativeBaseFns {
  public:
   template <typename Config>
   static decltype(auto) StateSpec(const Config& conf) {
     const float inf = std::numeric_limits<float>::infinity();
     return MakeDict("obs"_.Bind(Spec<float>({5, 5}, {-inf, inf})),
-                    "terminated"_.Bind(Spec<bool>({})),
-                    "info:speed"_.Bind(Spec<float>({})),
+                    TerminationSpec(conf), "info:speed"_.Bind(Spec<float>({})),
                     "info:crashed"_.Bind(Spec<bool>({})));
   }
 
@@ -334,54 +315,32 @@ class NativeKinematics5Fns : public NativeBaseFns {
   }
 };
 
-class NativeKinematics7Action5Fns : public NativeBaseFns {
+template <int Actions>
+class NativeKinematics7Fns : public NativeBaseFns {
  public:
   template <typename Config>
   static decltype(auto) StateSpec(const Config& conf) {
     const float inf = std::numeric_limits<float>::infinity();
     return MakeDict("obs"_.Bind(Spec<float>({15, 7}, {-inf, inf})),
-                    "terminated"_.Bind(Spec<bool>({})),
-                    "info:speed"_.Bind(Spec<float>({})),
+                    TerminationSpec(conf), "info:speed"_.Bind(Spec<float>({})),
                     "info:crashed"_.Bind(Spec<bool>({})));
   }
 
   template <typename Config>
   static decltype(auto) ActionSpec(const Config& conf) {
-    return MakeDict("action"_.Bind(MarkDiscrete(Spec<int>({-1}, {0, 4}))));
+    return MakeDict(
+        "action"_.Bind(MarkDiscrete(Spec<int>({-1}, {0, Actions - 1}))));
   }
 };
 
-class NativeKinematics7Action3Fns : public NativeBaseFns {
- public:
-  template <typename Config>
-  static decltype(auto) StateSpec(const Config& conf) {
-    const float inf = std::numeric_limits<float>::infinity();
-    return MakeDict("obs"_.Bind(Spec<float>({15, 7}, {-inf, inf})),
-                    "terminated"_.Bind(Spec<bool>({})),
-                    "info:speed"_.Bind(Spec<float>({})),
-                    "info:crashed"_.Bind(Spec<bool>({})));
-  }
-
-  template <typename Config>
-  static decltype(auto) ActionSpec(const Config& conf) {
-    return MakeDict("action"_.Bind(MarkDiscrete(Spec<int>({-1}, {0, 2}))));
-  }
-};
-
-class NativeKinematics8ContinuousFns : public NativeBaseFns {
+class NativeKinematics8ContinuousFns : public NativeContinuousFns<2> {
  public:
   template <typename Config>
   static decltype(auto) StateSpec(const Config& conf) {
     const float inf = std::numeric_limits<float>::infinity();
     return MakeDict("obs"_.Bind(Spec<float>({5, 8}, {-inf, inf})),
-                    "terminated"_.Bind(Spec<bool>({})),
-                    "info:speed"_.Bind(Spec<float>({})),
+                    TerminationSpec(conf), "info:speed"_.Bind(Spec<float>({})),
                     "info:crashed"_.Bind(Spec<bool>({})));
-  }
-
-  template <typename Config>
-  static decltype(auto) ActionSpec(const Config& conf) {
-    return MakeDict("action"_.Bind(Spec<float>({2}, {-1.0, 1.0})));
   }
 };
 
@@ -390,10 +349,14 @@ class NativeTTCFns : public NativeBaseFns {
  public:
   template <typename Config>
   static decltype(auto) StateSpec(const Config& conf) {
-    return MakeDict("obs"_.Bind(Spec<float>({3, 3, Horizon}, {0.0, 1.0})),
-                    "terminated"_.Bind(Spec<bool>({})),
-                    "info:speed"_.Bind(Spec<float>({})),
-                    "info:crashed"_.Bind(Spec<bool>({})));
+    const int frequency = PolicyFrequency(conf);
+    if (frequency > std::numeric_limits<int>::max() / (9 * Horizon)) {
+      throw std::invalid_argument("Time-to-collision grid is too large");
+    }
+    return MakeDict(
+        "obs"_.Bind(Spec<float>({3, 3, Horizon * frequency}, {0.0, 1.0})),
+        TerminationSpec(conf), "info:speed"_.Bind(Spec<float>({})),
+        "info:crashed"_.Bind(Spec<bool>({})));
   }
 
   template <typename Config>
@@ -402,7 +365,7 @@ class NativeTTCFns : public NativeBaseFns {
   }
 };
 
-class NativeGoalFns : public NativeBaseFns {
+class NativeGoalFns : public NativeContinuousFns<2> {
  public:
   template <typename Config>
   static decltype(auto) StateSpec(const Config& conf) {
@@ -410,19 +373,72 @@ class NativeGoalFns : public NativeBaseFns {
     return MakeDict("obs:observation"_.Bind(Spec<double>({6}, {-inf, inf})),
                     "obs:achieved_goal"_.Bind(Spec<double>({6}, {-inf, inf})),
                     "obs:desired_goal"_.Bind(Spec<double>({6}, {-inf, inf})),
-                    "terminated"_.Bind(Spec<bool>({})),
-                    "info:speed"_.Bind(Spec<float>({})),
+                    TerminationSpec(conf), "info:speed"_.Bind(Spec<float>({})),
                     "info:crashed"_.Bind(Spec<bool>({})),
                     "info:is_success"_.Bind(Spec<bool>({})));
   }
+};
+
+constexpr int kLidarCells = 16;
+constexpr double kLidarRange = 60;
+
+class RandomRoadFns : public NativeContinuousFns<2> {
+ public:
+  static auto DefaultConfig() {
+    return MakeDict(
+        "scenario"_.Bind(std::string("random_road")),
+        "simulation_frequency"_.Bind(15), "policy_frequency"_.Bind(1),
+        "screen_width"_.Bind(1200), "screen_height"_.Bind(700),
+        "max_timesteps"_.Bind(1000), "parking_seed"_.Bind(0),
+        "curb_collision_reward"_.Bind(-10.0), "parking_reward"_.Bind(10.0),
+        "timestep_reward"_.Bind(-0.01), "parking_score_threshold"_.Bind(0.7),
+        "parking_score_weights"_.Bind(std::vector<double>{0.5, 1, 3}),
+        "route_following_reward_scalar"_.Bind(0.1));
+  }
 
   template <typename Config>
-  static decltype(auto) ActionSpec(const Config& conf) {
-    return MakeDict("action"_.Bind(Spec<float>({2}, {-1.0, 1.0})));
+  static std::int64_t EpisodeLimit(const Config& conf) {
+    const std::int64_t seconds = conf["max_timesteps"_];
+    if (seconds < 0) {
+      throw std::invalid_argument("max_timesteps must be nonnegative");
+    }
+    // RandomRoad truncates strictly after max_timesteps seconds.
+    return seconds * PolicyFrequency(conf) + 1;
+  }
+
+  template <typename Config>
+  static auto StateSpec(const Config& conf) {
+    const auto& weights = conf["parking_score_weights"_];
+    if (conf["parking_seed"_] < 0 || weights.size() != 3 ||
+        std::any_of(
+            weights.begin(), weights.end(),
+            [](double w) { return !std::isfinite(w) || w < 0; })) {
+      throw std::invalid_argument(
+          "Expected a nonnegative parking_seed and "
+          "three nonnegative parking_score_weights");
+    }
+    for (double value :
+         {conf["curb_collision_reward"_], conf["parking_reward"_],
+          conf["timestep_reward"_], conf["parking_score_threshold"_],
+          conf["route_following_reward_scalar"_]}) {
+      if (!std::isfinite(value)) {
+        throw std::invalid_argument(
+            "RandomRoad reward parameters must be finite");
+      }
+    }
+    const float inf = std::numeric_limits<float>::infinity();
+    return MakeDict(
+        "obs:lane_lidar"_.Bind(Spec<float>({kLidarCells, 2}, {-1, 1})),
+        "obs:lidar"_.Bind(Spec<float>({kLidarCells, 2}, {-1, 1})),
+        "obs:navigation"_.Bind(Spec<float>({3}, {{0, -1, -1}, {inf, 1, 1}})),
+        "obs:relative_goal"_.Bind(Spec<float>({4}, {-inf, inf})),
+        TerminationSpec(conf), "info:speed"_.Bind(Spec<float>({})),
+        "info:crashed"_.Bind(Spec<bool>({})),
+        "info:parked"_.Bind(Spec<bool>({})));
   }
 };
 
-class NativeAttributesFns : public NativeBaseFns {
+class NativeAttributesFns : public NativeContinuousFns<1> {
  public:
   static decltype(auto) DefaultConfig() {
     return ConcatDict(
@@ -432,34 +448,24 @@ class NativeAttributesFns : public NativeBaseFns {
 
   template <typename Config>
   static decltype(auto) StateSpec(const Config& conf) {
+    PolicyFrequency(conf);
     const double inf = std::numeric_limits<double>::infinity();
     return MakeDict(
         "obs:state"_.Bind(Spec<double>({4, 1}, {-inf, inf})),
         "obs:derivative"_.Bind(Spec<double>({4, 1}, {-inf, inf})),
         "obs:reference_state"_.Bind(Spec<double>({4, 1}, {-inf, inf})),
-        "terminated"_.Bind(Spec<bool>({})));
-  }
-
-  template <typename Config>
-  static decltype(auto) ActionSpec(const Config& conf) {
-    return MakeDict("action"_.Bind(Spec<float>({1}, {-1.0, 1.0})));
+        TerminationSpec(conf));
   }
 };
 
-class NativeOccupancyFns : public NativeBaseFns {
+class NativeOccupancyFns : public NativeContinuousFns<1> {
  public:
   template <typename Config>
   static decltype(auto) StateSpec(const Config& conf) {
     const float inf = std::numeric_limits<float>::infinity();
     return MakeDict("obs"_.Bind(Spec<float>({2, 12, 12}, {-inf, inf})),
-                    "terminated"_.Bind(Spec<bool>({})),
-                    "info:speed"_.Bind(Spec<float>({})),
+                    TerminationSpec(conf), "info:speed"_.Bind(Spec<float>({})),
                     "info:crashed"_.Bind(Spec<bool>({})));
-  }
-
-  template <typename Config>
-  static decltype(auto) ActionSpec(const Config& conf) {
-    return MakeDict("action"_.Bind(Spec<float>({1}, {-1.0, 1.0})));
   }
 };
 
@@ -479,8 +485,7 @@ class NativeMultiAgentFns : public NativeBaseFns {
     // (false, true), while EnvPool's top-level done is env-level scalar.
     return MakeDict(
         "obs:players.obs"_.Bind(Spec<float>({-1, 15, 7}, {-inf, inf})),
-        "terminated"_.Bind(Spec<bool>({})),
-        "info:players.speed"_.Bind(Spec<float>({-1})),
+        TerminationSpec(conf), "info:players.speed"_.Bind(Spec<float>({-1})),
         "info:players.crashed"_.Bind(Spec<bool>({-1})));
   }
 
@@ -491,80 +496,18 @@ class NativeMultiAgentFns : public NativeBaseFns {
   }
 };
 
-struct Discrete5Adapter {
-  template <typename Action>
-  static Command ReadAction(const Action& action) {
-    const int a = ClipInt(static_cast<int>(action["action"_]), 0, 4);
-    Command command;
-    if (a == 0) {
-      command.steering[0] = -0.45;
-    } else if (a == 2) {
-      command.steering[0] = 0.45;
-    } else if (a == 3) {
-      command.acceleration[0] = 4.0;
-    } else if (a == 4) {
-      command.acceleration[0] = -5.0;
-    }
-    return command;
-  }
-};
-
-struct Discrete3Adapter {
-  template <typename Action>
-  static Command ReadAction(const Action& action) {
-    const int a = ClipInt(static_cast<int>(action["action"_]), 0, 2);
-    Command command;
-    command.acceleration[0] = (a - 1) * 4.0;
-    return command;
-  }
-};
-
-struct Continuous2Adapter {
-  template <typename Action>
-  static Command ReadAction(const Action& action) {
-    Command command;
-    command.acceleration[0] = Clip(action["action"_][0], -1.0, 1.0) * 5.0;
-    command.steering[0] = Clip(action["action"_][1], -1.0, 1.0);
-    return command;
-  }
-};
-
-struct Continuous1Adapter {
-  template <typename Action>
-  static Command ReadAction(const Action& action) {
-    Command command;
-    command.steering[0] = Clip(action["action"_][0], -1.0, 1.0);
-    command.acceleration[0] = 1.2;
-    return command;
-  }
-};
-
-struct MultiAgentAdapter {
-  template <typename Action>
-  static Command ReadAction(const Action& action) {
-    Command command;
-    const int n =
-        std::min(static_cast<int>(action["players.action"_].Shape(0)), 2);
-    command.active_players = n;
-    for (int i = 0; i < n; ++i) {
-      const int a =
-          ClipInt(static_cast<int>(action["players.action"_][i]), 0, 2);
-      command.acceleration[i] = (a - 1) * 4.0;
-    }
-    return command;
-  }
-};
-
-using NativeK5Spec = EnvSpec<NativeKinematics5Fns>;
-using NativeK75Spec = EnvSpec<NativeKinematics7Action5Fns>;
-using NativeK73Spec = EnvSpec<NativeKinematics7Action3Fns>;
-using NativeK8CSpec = EnvSpec<NativeKinematics8ContinuousFns>;
+using NativeK5Spec = TimeLimitSpec<NativeKinematics5Fns>;
+using NativeK75Spec = TimeLimitSpec<NativeKinematics7Fns<5>>;
+using NativeK73Spec = TimeLimitSpec<NativeKinematics7Fns<3>>;
+using NativeK8CSpec = TimeLimitSpec<NativeKinematics8ContinuousFns>;
+// TwoWay and LaneKeeping have only a registered decision limit.
 using NativeTTC5Spec = EnvSpec<NativeTTCFns<5>>;
-using NativeTTC16Spec = EnvSpec<NativeTTCFns<16>>;
-using NativeGoalSpec = EnvSpec<NativeGoalFns>;
 using NativeAttributesSpec = EnvSpec<NativeAttributesFns>;
-using NativeOccupancySpec = EnvSpec<NativeOccupancyFns>;
-using NativeMultiAgentSpec = EnvSpec<NativeMultiAgentFns>;
+using NativeTTC16Spec = TimeLimitSpec<NativeTTCFns<16>>;
+using NativeGoalSpec = TimeLimitSpec<NativeGoalFns>;
+using RandomRoadSpec = TimeLimitSpec<RandomRoadFns>;
+using NativeOccupancySpec = TimeLimitSpec<NativeOccupancyFns>;
+using NativeMultiAgentSpec = TimeLimitSpec<NativeMultiAgentFns>;
 
 using NativeKinematics5EnvSpec = NativeK5Spec;
 using NativeKinematics7Action5EnvSpec = NativeK75Spec;
@@ -575,58 +518,52 @@ using NativeAttributesEnvSpec = NativeAttributesSpec;
 using NativeOccupancyEnvSpec = NativeOccupancySpec;
 using NativeMultiAgentEnvSpec = NativeMultiAgentSpec;
 
-template <typename SpecT, typename AdapterT>
-class NativeTaskEnv : public Env<SpecT>, public RenderableEnv {
+template <typename SpecT>
+class NativeTaskEnv : public TimeLimitEnv<SpecT>, public RenderableEnv {
  public:
-  using Base = Env<SpecT>;
+  using Base = TimeLimitEnv<SpecT>;
   using Spec = typename Base::Spec;
   using State = typename Base::State;
   using Action = typename Base::Action;
+  static constexpr bool kCheckFiniteActions = SpecT::EnvFnsType::kControls > 0;
 
   NativeTaskEnv(const Spec& spec, int env_id)
       : Base(spec, env_id),
         scenario_(spec.config["scenario"_]),
-        max_episode_steps_(std::max(
-            1, static_cast<int>(spec.config["duration"_]) *
-                   static_cast<int>(spec.config["policy_frequency"_]))),
         simulation_frequency_(spec.config["simulation_frequency"_]),
-        policy_frequency_(spec.config["policy_frequency"_]),
-        connected_lane_neighbors_(
-            spec.config["neighbour_vehicles_connected_lanes"_]) {}
-
-  bool IsDone() override { return done_; }
+        policy_frequency_(spec.config["policy_frequency"_]) {
+    if (!SupportsScenario()) {
+      throw std::invalid_argument("Scenario does not match this Highway task");
+    }
+  }
 
   void Reset() override {
-    elapsed_step_ = 0;
     time_ = 0.0;
-    done_ = false;
-    terminated_ = false;
-    if (UseOfficialBackend()) {
+    if constexpr (std::is_same_v<SpecT, RandomRoadSpec>) {
+      official_road_ = official::MakeRandomRoad(
+          &this->gen_, this->spec_.config["parking_seed"_]);
+    } else {
       ResetOfficialBackend();
-      WriteState(0.0f);
-      return;
     }
-    ResetAgents();
-    ResetTraffic();
-    WriteState(0.0f);
+    if constexpr (std::is_same_v<SpecT, NativeMultiAgentSpec>) {
+      WriteOfficialMultiAgentState(false);
+    } else {
+      WriteState(0.0f, false);
+    }
   }
 
   void Step(const Action& action) override {
-    if (UseOfficialBackend()) {
-      StepOfficialBackend(action);
-      return;
+    if constexpr (std::is_same_v<SpecT, NativeMultiAgentSpec>) {
+      StepOfficialMultiAgentIntersection(action);
+    } else if constexpr (std::is_same_v<SpecT, NativeAttributesSpec>) {
+      StepOfficialLaneKeeping(action);
+    } else if constexpr (std::is_same_v<SpecT, NativeOccupancySpec>) {
+      StepOfficialRacetrack(action);
+    } else if constexpr (SpecT::EnvFnsType::kControls == 2) {
+      StepOfficialContinuous(action);
+    } else {
+      StepOfficialDiscrete(action);
     }
-    const Command command = AdapterT::ReadAction(action);
-    ++elapsed_step_;
-    const int frames = std::max(1, simulation_frequency_ / policy_frequency_);
-    const double dt = 1.0 / static_cast<double>(simulation_frequency_);
-    for (int frame = 0; frame < frames; ++frame) {
-      Simulate(command, dt);
-    }
-    time_ += 1.0 / static_cast<double>(policy_frequency_);
-    terminated_ = agents_[0].crashed;
-    done_ = elapsed_step_ >= max_episode_steps_ || terminated_;
-    WriteState(static_cast<float>(Reward()));
   }
 
   [[nodiscard]] std::pair<int, int> RenderSize(int width,
@@ -640,191 +577,156 @@ class NativeTaskEnv : public Env<SpecT>, public RenderableEnv {
   void Render(int width, int height, int camera_id,
               unsigned char* rgb) override {
     (void)camera_id;
+    if (!official_road_) {
+      throw std::runtime_error("reset before rendering");
+    }
     Fill(rgb, width, height, 100, 100, 100);
-    if (UseOfficialBackend()) {
-      const OfficialRenderTransform transform =
-          OfficialRenderCamera(width, height);
-      DrawOfficialRoad(rgb, width, height, transform);
-      for (const official::RoadObject& object : official_road_->objects) {
-        DrawOfficialObject(rgb, width, height, transform, object);
-      }
-      for (int i = 0; i < static_cast<int>(official_road_->vehicles.size());
-           ++i) {
-        const official::Vehicle& vehicle = official_road_->vehicles[i];
-        DrawOfficialVehicle(rgb, width, height, transform, vehicle);
-      }
-      return;
+    const auto transform = OfficialRenderCamera(width, height);
+    DrawOfficialRoad(rgb, width, height, transform);
+    for (const auto& object : official_road_->objects) {
+      DrawOfficialObject(rgb, width, height, transform, object);
     }
-    DrawScenario(rgb, width, height);
-    for (const Agent& agent : traffic_) {
-      DrawAgent(rgb, width, height, agent, 90, 190, 255);
+    for (const auto& vehicle : official_road_->vehicles) {
+      DrawOfficialVehicle(rgb, width, height, transform, vehicle);
     }
-    DrawAgent(rgb, width, height, agents_[0], agents_[0].crashed ? 255 : 50,
-              agents_[0].crashed ? 100 : 200, 0);
-    if (scenario_ == "intersection_multi") {
-      DrawAgent(rgb, width, height, agents_[1], agents_[1].crashed ? 255 : 255,
-                agents_[1].crashed ? 100 : 180, 20);
+    if constexpr (std::is_same_v<SpecT, RandomRoadSpec>) {
+      DrawSensors(rgb, width, height, transform);
     }
   }
 
   [[nodiscard]] HighwayDebugState DebugState() const {
+    if (!official_road_) {
+      throw std::runtime_error("reset before inspecting the road");
+    }
     HighwayDebugState state;
     state.scenario = scenario_;
     state.simulation_frequency = simulation_frequency_;
     state.policy_frequency = policy_frequency_;
-    state.elapsed_step = elapsed_step_;
+    state.elapsed_step = this->CurrentStep();
     state.time = time_;
-    if (UseOfficialBackend()) {
-      const std::vector<official::LaneIndex> lane_indexes =
-          official_road_->network.LaneIndexes();
-      state.road_lanes.reserve(lane_indexes.size());
-      for (const official::LaneIndex& lane_index : lane_indexes) {
-        const official::Lane& source =
-            official_road_->network.GetLane(lane_index);
-        HighwayLaneDebugState lane;
-        lane.from = lane_index.from;
-        lane.to = lane_index.to;
-        lane.index = lane_index.id;
-        lane.kind = static_cast<int>(source.Kind());
-        lane.start_x = source.Start().x;
-        lane.start_y = source.Start().y;
-        lane.end_x = source.End().x;
-        lane.end_y = source.End().y;
-        lane.center_x = source.Center().x;
-        lane.center_y = source.Center().y;
-        lane.width = source.Width();
-        const auto line_types = source.LineTypes();
-        lane.line_type0 = static_cast<int>(line_types[0]);
-        lane.line_type1 = static_cast<int>(line_types[1]);
-        lane.forbidden = source.Forbidden();
-        lane.speed_limit = source.SpeedLimit();
-        lane.priority = source.Priority();
-        lane.amplitude = source.Amplitude();
-        lane.pulsation = source.Pulsation();
-        lane.phase = source.Phase();
-        lane.radius = source.Radius();
-        lane.start_phase = source.StartPhase();
-        lane.end_phase = source.EndPhase();
-        lane.clockwise = source.Clockwise();
-        state.road_lanes.push_back(lane);
-      }
-      state.road_objects.reserve(official_road_->objects.size());
-      for (const official::RoadObject& source : official_road_->objects) {
-        HighwayRoadObjectDebugState object;
-        object.kind = static_cast<int>(source.kind);
-        object.x = source.position.x;
-        object.y = source.position.y;
-        object.heading = source.heading;
-        object.speed = source.speed;
-        object.length = source.length;
-        object.width = source.width;
-        object.collidable = source.collidable;
-        object.solid = source.solid;
-        object.check_collisions = source.check_collisions;
-        object.crashed = source.crashed;
-        object.hit = source.hit;
-        state.road_objects.push_back(object);
-      }
-      state.vehicles.reserve(official_road_->vehicles.size());
-      for (const official::Vehicle& source : official_road_->vehicles) {
-        HighwayVehicleDebugState vehicle;
-        vehicle.kind = static_cast<int>(source.kind);
-        vehicle.lane_from = source.lane_index.from;
-        vehicle.lane_to = source.lane_index.to;
-        vehicle.lane_index = source.lane_index.id;
-        vehicle.target_lane_from = source.target_lane_index.from;
-        vehicle.target_lane_to = source.target_lane_index.to;
-        vehicle.target_lane_index = source.target_lane_index.id;
-        vehicle.speed_index = source.speed_index;
-        vehicle.x = source.position.x;
-        vehicle.y = source.position.y;
-        vehicle.heading = source.heading;
-        vehicle.speed = source.speed;
-        vehicle.target_speed = source.target_speed;
-        vehicle.target_speed0 = source.target_speeds[0];
-        vehicle.target_speed1 = source.target_speeds[1];
-        vehicle.target_speed2 = source.target_speeds[2];
-        vehicle.has_goal = source.has_goal;
-        vehicle.goal_x = source.goal_position.x;
-        vehicle.goal_y = source.goal_position.y;
-        vehicle.goal_heading = source.goal_heading;
-        vehicle.goal_speed = source.goal_speed;
-        vehicle.idm_delta = source.idm_delta;
-        vehicle.timer = source.timer;
-        vehicle.crashed = source.crashed;
-        vehicle.on_road = official_road_->network.GetLane(source.lane_index)
-                              .OnLane(source.position);
-        vehicle.check_collisions = source.check_collisions;
-        vehicle.enable_lane_change = source.enable_lane_change;
-        vehicle.route_from.reserve(source.route.size());
-        vehicle.route_to.reserve(source.route.size());
-        vehicle.route_id.reserve(source.route.size());
-        for (const official::LaneIndex& lane_index : source.route) {
-          vehicle.route_from.push_back(lane_index.from);
-          vehicle.route_to.push_back(lane_index.to);
-          vehicle.route_id.push_back(lane_index.id);
-        }
-        state.vehicles.push_back(vehicle);
-      }
-      return state;
+    const std::vector<official::LaneIndex> lane_indexes =
+        official_road_->network.LaneIndexes();
+    state.road_lanes.reserve(lane_indexes.size());
+    for (const official::LaneIndex& lane_index : lane_indexes) {
+      const official::Lane& source =
+          official_road_->network.GetLane(lane_index);
+      HighwayLaneDebugState lane;
+      lane.from = lane_index.from;
+      lane.to = lane_index.to;
+      lane.index = lane_index.id;
+      lane.kind = static_cast<int>(source.Kind());
+      lane.start_x = source.Start().x;
+      lane.start_y = source.Start().y;
+      lane.end_x = source.End().x;
+      lane.end_y = source.End().y;
+      lane.center_x = source.Center().x;
+      lane.center_y = source.Center().y;
+      lane.width = source.Width();
+      const auto line_types = source.LineTypes();
+      lane.line_type0 = static_cast<int>(line_types[0]);
+      lane.line_type1 = static_cast<int>(line_types[1]);
+      lane.forbidden = source.Forbidden();
+      lane.speed_limit = source.SpeedLimit();
+      lane.priority = source.Priority();
+      lane.amplitude = source.Amplitude();
+      lane.pulsation = source.Pulsation();
+      lane.phase = source.Phase();
+      lane.radius = source.Radius();
+      lane.start_phase = source.StartPhase();
+      lane.end_phase = source.EndPhase();
+      lane.clockwise = source.Clockwise();
+      state.road_lanes.push_back(lane);
     }
-    state.vehicles.reserve(1 + traffic_.size());
-    const Agent& ego = agents_[0];
-    HighwayVehicleDebugState vehicle;
-    vehicle.kind = 0;
-    vehicle.x = ego.x;
-    vehicle.y = ego.y;
-    vehicle.heading = ego.heading;
-    vehicle.speed = ego.speed;
-    vehicle.target_speed = ego.speed;
-    vehicle.crashed = ego.crashed;
-    state.vehicles.push_back(vehicle);
-    for (const Agent& source : traffic_) {
-      HighwayVehicleDebugState other;
-      other.kind = 1;
-      other.x = source.x;
-      other.y = source.y;
-      other.heading = source.heading;
-      other.speed = source.speed;
-      other.target_speed = source.speed;
-      other.crashed = source.crashed;
-      state.vehicles.push_back(other);
+    state.road_objects.reserve(official_road_->objects.size());
+    for (const official::RoadObject& source : official_road_->objects) {
+      HighwayRoadObjectDebugState object;
+      object.kind = static_cast<int>(source.kind);
+      object.x = source.position.x;
+      object.y = source.position.y;
+      object.heading = source.heading;
+      object.speed = source.speed;
+      object.length = source.length;
+      object.width = source.width;
+      object.collidable = source.collidable;
+      object.solid = source.solid;
+      object.check_collisions = source.check_collisions;
+      object.crashed = source.crashed;
+      object.hit = source.hit;
+      state.road_objects.push_back(object);
+    }
+    state.vehicles.reserve(official_road_->vehicles.size());
+    for (const official::Vehicle& source : official_road_->vehicles) {
+      HighwayVehicleDebugState vehicle;
+      vehicle.kind = static_cast<int>(source.kind);
+      vehicle.lane_from = source.lane_index.from;
+      vehicle.lane_to = source.lane_index.to;
+      vehicle.lane_index = source.lane_index.id;
+      vehicle.target_lane_from = source.target_lane_index.from;
+      vehicle.target_lane_to = source.target_lane_index.to;
+      vehicle.target_lane_index = source.target_lane_index.id;
+      vehicle.speed_index = source.speed_index;
+      vehicle.x = source.position.x;
+      vehicle.y = source.position.y;
+      vehicle.heading = source.heading;
+      vehicle.speed = source.speed;
+      vehicle.target_speed = source.target_speed;
+      vehicle.target_speed0 = source.target_speeds[0];
+      vehicle.target_speed1 = source.target_speeds[1];
+      vehicle.target_speed2 = source.target_speeds[2];
+      vehicle.has_goal = source.has_goal;
+      vehicle.goal_x = source.goal_position.x;
+      vehicle.goal_y = source.goal_position.y;
+      vehicle.goal_heading = source.goal_heading;
+      vehicle.goal_speed = source.goal_speed;
+      vehicle.idm_delta = source.idm_delta;
+      vehicle.timer = source.timer;
+      vehicle.crashed = source.crashed;
+      vehicle.on_road = official_road_->network.GetLane(source.lane_index)
+                            .OnLane(source.position);
+      vehicle.check_collisions = source.check_collisions;
+      vehicle.enable_lane_change = source.enable_lane_change;
+      vehicle.route_from.reserve(source.route.size());
+      vehicle.route_to.reserve(source.route.size());
+      vehicle.route_id.reserve(source.route.size());
+      for (const official::LaneIndex& lane_index : source.route) {
+        vehicle.route_from.push_back(lane_index.from);
+        vehicle.route_to.push_back(lane_index.to);
+        vehicle.route_id.push_back(lane_index.id);
+      }
+      state.vehicles.push_back(vehicle);
     }
     return state;
   }
 
- protected:
-  [[nodiscard]] int CurrentMaxEpisodeSteps() const override {
-    return max_episode_steps_;
-  }
-
  private:
   std::string scenario_;
-  int max_episode_steps_;
   int simulation_frequency_;
   int policy_frequency_;
-  bool connected_lane_neighbors_;
-  int elapsed_step_{0};
   double time_{0.0};
-  bool done_{true};
-  bool terminated_{false};
-  std::array<Agent, 2> agents_;
-  std::array<Agent, 2> goals_;
-  std::vector<Agent> traffic_;
   std::optional<official::Road> official_road_;
   int official_ego_index_{0};
   int official_player_count_{1};
-  int official_last_action_{1};
-  double official_last_continuous_action_norm_{0.0};
-  official::LaneIndex official_active_lane_index_{"c", "d", 0};
 
-  [[nodiscard]] bool UseOfficialBackend() const {
-    return IsMergeScenario() || IsRoundaboutScenario() ||
-           scenario_ == "two_way" || scenario_ == "u_turn" ||
-           scenario_ == "exit" || scenario_ == "intersection" ||
-           scenario_ == "intersection_continuous" ||
-           scenario_ == "intersection_multi" || scenario_ == "lane_keeping" ||
-           scenario_.find("racetrack") == 0 || IsParkingScenario();
+  [[nodiscard]] bool SupportsScenario() const {
+    return (std::is_same_v<SpecT, NativeK5Spec> &&
+            (IsMergeScenario() || IsRoundaboutScenario())) ||
+           (std::is_same_v<SpecT, NativeK75Spec> && scenario_ == "exit") ||
+           (std::is_same_v<SpecT, NativeK73Spec> &&
+            scenario_ == "intersection") ||
+           (std::is_same_v<SpecT, NativeK8CSpec> &&
+            scenario_ == "intersection_continuous") ||
+           (std::is_same_v<SpecT, NativeMultiAgentSpec> &&
+            scenario_ == "intersection_multi") ||
+           (std::is_same_v<SpecT, NativeTTC5Spec> && scenario_ == "two_way") ||
+           (std::is_same_v<SpecT, NativeTTC16Spec> && scenario_ == "u_turn") ||
+           (std::is_same_v<SpecT, NativeAttributesSpec> &&
+            scenario_ == "lane_keeping") ||
+           (std::is_same_v<SpecT, NativeGoalSpec> && IsParkingScenario()) ||
+           (std::is_same_v<SpecT, RandomRoadSpec> &&
+            scenario_ == "random_road") ||
+           (std::is_same_v<SpecT, NativeOccupancySpec> &&
+            (scenario_ == "racetrack" || scenario_ == "racetrack_oval" ||
+             scenario_ == "racetrack_large"));
   }
 
   [[nodiscard]] bool IsParkingScenario() const {
@@ -857,6 +759,8 @@ class NativeTaskEnv : public Env<SpecT>, public RenderableEnv {
   }
 
   void ResetOfficialBackend() {
+    const bool connected =
+        this->spec_.config["neighbour_vehicles_connected_lanes"_];
     official_player_count_ = 1;
     if (IsParkingScenario()) {
       official_road_ = official::MakeParkingRoad();
@@ -872,24 +776,22 @@ class NativeTaskEnv : public Env<SpecT>, public RenderableEnv {
     } else if (scenario_ == "intersection" ||
                scenario_ == "intersection_continuous") {
       official_road_ = official::MakeIntersectionRoad();
-      official_road_->connected_lane_neighbors = connected_lane_neighbors_;
+      official_road_->connected_lane_neighbors = connected;
       official_ego_index_ = official::ResetIntersectionVehicles(
           &*official_road_, &this->gen_, 1, simulation_frequency_);
     } else if (scenario_ == "intersection_multi") {
       official_road_ = official::MakeIntersectionRoad();
-      official_road_->connected_lane_neighbors = connected_lane_neighbors_;
+      official_road_->connected_lane_neighbors = connected;
       official_ego_index_ = official::ResetIntersectionVehicles(
           &*official_road_, &this->gen_, 2, simulation_frequency_);
       official_player_count_ = 2;
     } else if (scenario_ == "lane_keeping") {
       official_road_ = official::MakeLaneKeepingRoad();
       official_ego_index_ = official::ResetLaneKeepingVehicle(&*official_road_);
-      official_active_lane_index_ = {"c", "d", 0};
     } else if (scenario_.find("racetrack") == 0) {
       official_road_ = official::MakeRacetrackRoad(scenario_);
       official_ego_index_ =
           official::ResetRacetrackVehicles(&*official_road_, &this->gen_);
-      official_active_lane_index_ = OfficialEgo().lane_index;
     } else if (IsRoundaboutScenario()) {
       if (scenario_ == "roundabout_generic") {
         official_road_ = official::MakeRoundaboutGenericRoad(
@@ -933,56 +835,18 @@ class NativeTaskEnv : public Env<SpecT>, public RenderableEnv {
       official_ego_index_ = official::ResetMergeVehicles(&*official_road_, p0,
                                                          p1, p2, v0, v1, v2);
     }
-    official_road_->connected_lane_neighbors = connected_lane_neighbors_;
-    official_last_action_ = 1;
-    official_last_continuous_action_norm_ = 0.0;
+    official_road_->connected_lane_neighbors = connected;
   }
 
-  void StepOfficialBackend(const Action& action) {
-    if (IsParkingScenario()) {
-      if constexpr (std::is_same_v<SpecT, NativeGoalSpec>) {
-        StepOfficialParking(action);
-        return;
-      }
-    }
-    if (scenario_ == "intersection_continuous") {
-      if constexpr (std::is_same_v<SpecT, NativeK8CSpec>) {
-        StepOfficialContinuous(action, -5.0, 5.0, -kPi / 3.0, kPi / 3.0);
-        return;
-      }
-    }
-    if (scenario_ == "intersection_multi") {
-      if constexpr (std::is_same_v<AdapterT, MultiAgentAdapter>) {
-        StepOfficialMultiAgentIntersection(action);
-        return;
-      }
-    }
-    if (scenario_ == "lane_keeping") {
-      if constexpr (std::is_same_v<SpecT, NativeAttributesSpec>) {
-        StepOfficialLaneKeeping(action);
-        return;
-      }
-    }
-    if (scenario_.find("racetrack") == 0) {
-      if constexpr (std::is_same_v<SpecT, NativeOccupancySpec>) {
-        StepOfficialRacetrack(action);
-        return;
-      }
-    }
-    ++elapsed_step_;
-    official_last_action_ = OfficialMetaAction(action);
-    const int frames = std::max(1, simulation_frequency_ / policy_frequency_);
-    const double dt = 1.0 / static_cast<double>(simulation_frequency_);
-    for (int frame = 0; frame < frames; ++frame) {
-      if (frame == 0) {
-        official::ActMDP(&OfficialEgo(), official_road_->network,
-                         ToMetaAction(official_last_action_));
-      }
-      official_road_->Act();
-      official_road_->Step(dt);
-    }
-    time_ += 1.0 / static_cast<double>(policy_frequency_);
-    terminated_ =
+  void StepOfficialDiscrete(const Action& action) {
+    const int index = ClipInt(static_cast<int>(action["action"_]), 0, 4);
+    const int meta_action = scenario_ == "intersection"
+                                ? IntersectionLongitudinalAction(index)
+                                : index;
+    official::ActMDP(&OfficialEgo(), official_road_->network,
+                     ToMetaAction(meta_action));
+    StepOfficialRoadFrames();
+    const bool terminated =
         OfficialEgo().crashed ||
         (IsMergeScenario() &&
          OfficialEgo().position.x >
@@ -992,32 +856,20 @@ class NativeTaskEnv : public Env<SpecT>, public RenderableEnv {
                         this->spec_.config["parallel_merge_length"_] +
                         this->spec_.config["after_merge_length"_] - 90.0
                   : 370.0)) ||
-        ((scenario_ == "intersection" ||
-          scenario_ == "intersection_continuous") &&
+        (scenario_ == "intersection" &&
          OfficialIntersectionArrived(OfficialEgo()));
-    done_ = terminated_ || elapsed_step_ >= max_episode_steps_;
-    WriteState(static_cast<float>(OfficialReward()));
+    WriteState(static_cast<float>(OfficialReward(meta_action)), terminated);
     UpdateOfficialTraffic();
   }
 
   void StepOfficialMultiAgentIntersection(const Action& action) {
-    ++elapsed_step_;
-    const int frames = std::max(1, simulation_frequency_ / policy_frequency_);
-    const double dt = 1.0 / static_cast<double>(simulation_frequency_);
-    for (int frame = 0; frame < frames; ++frame) {
-      if (frame == 0) {
-        for (int player = 0; player < official_player_count_; ++player) {
-          const int action_id = ClipInt(
-              static_cast<int>(action["players.action"_][player]), 0, 2);
-          official::ActMDP(
-              &OfficialPlayer(player), official_road_->network,
-              ToMetaAction(IntersectionLongitudinalAction(action_id)));
-        }
-      }
-      official_road_->Act();
-      official_road_->Step(dt);
+    for (int player = 0; player < official_player_count_; ++player) {
+      const int index =
+          ClipInt(static_cast<int>(action["players.action"_][player]), 0, 2);
+      official::ActMDP(&OfficialPlayer(player), official_road_->network,
+                       ToMetaAction(IntersectionLongitudinalAction(index)));
     }
-    time_ += 1.0 / static_cast<double>(policy_frequency_);
+    StepOfficialRoadFrames();
     bool any_player_crashed = false;
     bool all_players_arrived = true;
     bool all_players_done = true;
@@ -1029,83 +881,71 @@ class NativeTaskEnv : public Env<SpecT>, public RenderableEnv {
       all_players_done = all_players_done && (vehicle.crashed || arrived);
     }
     // v0 reports joint termination; v1/v2 expose each player's termination.
-    terminated_ = this->spec_.config["terminate_on_any_crash"_]
-                      ? any_player_crashed || all_players_arrived
-                      : all_players_done;
-    done_ = elapsed_step_ >= max_episode_steps_ || terminated_;
-    WriteOfficialMultiAgentState();
+    const bool terminated = this->spec_.config["terminate_on_any_crash"_]
+                                ? any_player_crashed || all_players_arrived
+                                : all_players_done;
+    WriteOfficialMultiAgentState(terminated);
     UpdateOfficialTraffic();
   }
 
   void StepOfficialLaneKeeping(const Action& action) {
-    ++elapsed_step_;
+    // Once the car leaves the straight lane, track the sine lane for the
+    // rest of the episode, even if the closest lane changes again.
+    auto& ego = OfficialEgo();
+    auto& target = ego.target_lane_index;
+    if (target.from == "c" &&
+        !official_road_->network.GetLane(target).OnLane(ego.position)) {
+      target = {"a", "b", 0};
+    }
     official::LowLevelAction low_level;
     const double steering = ClippedContinuousAction(action, 0);
-    official_last_continuous_action_norm_ = std::abs(steering);
     low_level.steering = OfficialContinuousMap(steering, -kPi / 3.0, kPi / 3.0);
     low_level.acceleration = 0.0;
-    OfficialEgo().Act(low_level);
+    ego.Act(low_level);
 
-    State state = this->Allocate();
-    state["terminated"_] = false;
+    // The observation describes the new control before the car moves.
+    State state = this->Transition(0, false);
     WriteOfficialAttributes(&state);
-
-    const double dt = 1.0 / static_cast<double>(simulation_frequency_);
-    OfficialBicycleStep(&OfficialEgo(), dt);
-    time_ += 1.0 / static_cast<double>(policy_frequency_);
-    done_ = false;
+    StepOfficialRoadFrames();
     state["reward"_] = static_cast<float>(OfficialLaneKeepingReward());
   }
 
   void StepOfficialRacetrack(const Action& action) {
-    ++elapsed_step_;
     official::LowLevelAction low_level;
     const double steering = ClippedContinuousAction(action, 0);
-    official_last_continuous_action_norm_ = std::abs(steering);
     low_level.steering = OfficialContinuousMap(steering, -kPi / 4.0, kPi / 4.0);
     low_level.acceleration = 0.0;
     OfficialEgo().Act(low_level);
 
     StepOfficialRoadFrames();
-    terminated_ = OfficialEgo().crashed || !OfficialOnRoad(OfficialEgo());
-    done_ = terminated_ || elapsed_step_ >= max_episode_steps_;
-    WriteState(static_cast<float>(OfficialRacetrackReward()));
+    const bool terminated =
+        OfficialEgo().crashed || !OfficialOnRoad(OfficialEgo());
+    WriteState(static_cast<float>(OfficialRacetrackReward(steering)),
+               terminated);
   }
 
-  void StepOfficialParking(const Action& action) {
-    ++elapsed_step_;
+  void StepOfficialContinuous(const Action& action) {
+    constexpr double kLimit =
+        std::is_same_v<SpecT, NativeK8CSpec> ? kPi / 3 : kPi / 4;
     official::LowLevelAction low_level;
     low_level.acceleration =
         OfficialContinuousMap(ClippedContinuousAction(action, 0), -5.0, 5.0);
     low_level.steering = OfficialContinuousMap(
-        ClippedContinuousAction(action, 1), -kPi / 4.0, kPi / 4.0);
+        ClippedContinuousAction(action, 1), -kLimit, kLimit);
     OfficialEgo().Act(low_level);
-
     StepOfficialRoadFrames();
-    terminated_ = OfficialEgo().crashed || OfficialParkingSuccess();
-    done_ = terminated_ || elapsed_step_ >= max_episode_steps_;
-    WriteState(static_cast<float>(OfficialReward()));
-  }
-
-  void StepOfficialContinuous(const Action& action, double acceleration_low,
-                              double acceleration_high, double steering_low,
-                              double steering_high) {
-    ++elapsed_step_;
-    official::LowLevelAction low_level;
-    low_level.acceleration =
-        OfficialContinuousMap(ClippedContinuousAction(action, 0),
-                              acceleration_low, acceleration_high);
-    low_level.steering = OfficialContinuousMap(
-        ClippedContinuousAction(action, 1), steering_low, steering_high);
-    OfficialEgo().Act(low_level);
-
-    StepOfficialRoadFrames();
-    terminated_ =
-        OfficialEgo().crashed || (scenario_ == "intersection_continuous" &&
-                                  OfficialIntersectionArrived(OfficialEgo()));
-    done_ = terminated_ || elapsed_step_ >= max_episode_steps_;
-    WriteState(static_cast<float>(OfficialReward()));
-    UpdateOfficialTraffic();
+    if constexpr (std::is_same_v<SpecT, RandomRoadSpec>) {
+      const auto [reward, ended] = RandomRoadReward();
+      WriteState(static_cast<float>(reward), ended);
+    } else if constexpr (std::is_same_v<SpecT, NativeGoalSpec>) {
+      WriteState(static_cast<float>(OfficialParkingReward()),
+                 OfficialEgo().crashed || OfficialParkingSuccess());
+    } else {
+      WriteState(
+          static_cast<float>(OfficialIntersectionReward(OfficialEgo())),
+          OfficialEgo().crashed || OfficialIntersectionArrived(OfficialEgo()));
+      UpdateOfficialTraffic();
+    }
   }
 
   void UpdateOfficialTraffic() {
@@ -1119,11 +959,15 @@ class NativeTaskEnv : public Env<SpecT>, public RenderableEnv {
   }
 
   void StepOfficialRoadFrames() {
-    const int frames = std::max(1, simulation_frequency_ / policy_frequency_);
+    const int frames = simulation_frequency_ / policy_frequency_;
     const double dt = 1.0 / static_cast<double>(simulation_frequency_);
     for (int frame = 0; frame < frames; ++frame) {
-      official_road_->Act();
-      official_road_->Step(dt);
+      if constexpr (std::is_same_v<SpecT, NativeAttributesSpec>) {
+        OfficialBicycleStep(&OfficialEgo(), dt);
+      } else {
+        official_road_->Act();
+        official_road_->Step(dt);
+      }
     }
     time_ += 1.0 / static_cast<double>(policy_frequency_);
   }
@@ -1131,18 +975,6 @@ class NativeTaskEnv : public Env<SpecT>, public RenderableEnv {
   [[nodiscard]] double ClippedContinuousAction(const Action& action,
                                                int index) const {
     return Clip(action["action"_][index], -1.0, 1.0);
-  }
-
-  [[nodiscard]] int OfficialMetaAction(const Action& action) const {
-    if constexpr (std::is_same_v<AdapterT, MultiAgentAdapter>) {
-      return ClipInt(static_cast<int>(action["players.action"_][0]), 0, 4);
-    } else {
-      const int action_id = ClipInt(static_cast<int>(action["action"_]), 0, 4);
-      if (scenario_ == "intersection") {
-        return IntersectionLongitudinalAction(action_id);
-      }
-      return action_id;
-    }
   }
 
   [[nodiscard]] static int IntersectionLongitudinalAction(int action_id) {
@@ -1164,125 +996,10 @@ class NativeTaskEnv : public Env<SpecT>, public RenderableEnv {
                                            (1.0f - -1.0f));
   }
 
-  void ResetAgents() {
-    agents_[0] = {};
-    agents_[1] = {};
-    goals_[0] = {};
-    goals_[1] = {};
-    if (scenario_.find("parking") == 0) {
-      agents_[0] = {-30.0 + Uniform(&this->gen_, -3.0, 3.0),
-                    Uniform(&this->gen_, -2.0, 2.0), 0.0, 0.0, false};
-      goals_[0] = {0.0, 14.0, 0.0, 0.0, false};
-    } else if (scenario_ == "intersection" ||
-               scenario_ == "intersection_continuous" ||
-               scenario_ == "intersection_multi") {
-      agents_[0] = {0.0, 45.0, -kPi / 2.0, 7.0, false};
-      agents_[1] = {-45.0, 0.0, 0.0, 7.0, false};
-      goals_[0] = {0.0, -45.0, -kPi / 2.0, 0.0, false};
-      goals_[1] = {45.0, 0.0, 0.0, 0.0, false};
-    } else if (scenario_.find("racetrack") == 0) {
-      agents_[0] = {-35.0, 0.0, 0.0, 8.0, false};
-    } else if (IsRoundaboutScenario()) {
-      agents_[0] = {-55.0, 0.0, 0.0, 12.0, false};
-    } else if (scenario_ == "two_way") {
-      agents_[0] = {0.0, 0.0, 0.0, 22.0, false};
-    } else if (scenario_ == "u_turn") {
-      agents_[0] = {-45.0, 4.0, 0.0, 12.0, false};
-    } else if (scenario_ == "lane_keeping") {
-      agents_[0] = {0.0, Uniform(&this->gen_, -0.2, 0.2),
-                    Uniform(&this->gen_, -0.04, 0.04), 12.0, false};
-    } else {
-      agents_[0] = {0.0, 0.0, 0.0, 24.0, false};
-    }
-  }
-
-  void ResetTraffic() {
-    traffic_.clear();
-    const int traffic_count =
-        scenario_ == "exit" || scenario_ == "intersection" ? 12 : 4;
-    for (int i = 0; i < traffic_count; ++i) {
-      Agent agent;
-      if (scenario_ == "intersection" || scenario_ == "intersection_multi") {
-        agent.x = Uniform(&this->gen_, -70.0, 70.0);
-        agent.y = (i % 2 == 0) ? -8.0 : 8.0;
-        agent.heading = (i % 2 == 0) ? 0.0 : kPi;
-        agent.speed = 5.0 + Uniform(&this->gen_, 0.0, 3.0);
-      } else {
-        agent.x = 30.0 + i * 28.0 + Uniform(&this->gen_, -3.0, 3.0);
-        agent.y = (i % 3 - 1) * kLaneWidth;
-        agent.speed = 15.0 + Uniform(&this->gen_, 0.0, 8.0);
-      }
-      traffic_.push_back(agent);
-    }
-  }
-
-  void Simulate(const Command& command, double dt) {
-    const int agents = scenario_ == "intersection_multi" ? 2 : 1;
-    for (int i = 0; i < agents; ++i) {
-      StepAgent(command, i, dt);
-    }
-    for (Agent& agent : traffic_) {
-      agent.x += agent.speed * std::cos(agent.heading) * dt;
-      agent.y += agent.speed * std::sin(agent.heading) * dt;
-    }
-    for (int i = 0; i < agents; ++i) {
-      for (const Agent& traffic : traffic_) {
-        if (Distance(agents_[i], traffic) < 3.0) {
-          agents_[i].crashed = true;
-        }
-      }
-    }
-  }
-
-  void StepAgent(const Command& command, int index, double dt) {
-    Agent& agent = agents_[index];
-    agent.speed = Clip(agent.speed + command.acceleration[index] * dt, 0.0,
-                       scenario_.find("racetrack") == 0 ? 12.0 : 35.0);
-    agent.heading += command.steering[index] * dt;
-    agent.x += agent.speed * std::cos(agent.heading) * dt;
-    agent.y += agent.speed * std::sin(agent.heading) * dt;
-  }
-
-  [[nodiscard]] static double Distance(const Agent& lhs, const Agent& rhs) {
-    const double dx = lhs.x - rhs.x;
-    const double dy = lhs.y - rhs.y;
-    return std::sqrt(dx * dx + dy * dy);
-  }
-
-  [[nodiscard]] double Reward() const {
-    if (UseOfficialBackend()) {
-      return OfficialReward();
-    }
-    if (agents_[0].crashed) {
-      return -1.0;
-    }
-    if (scenario_.find("parking") == 0) {
-      return -0.02 * Distance(agents_[0], goals_[0]);
-    }
-    return 0.02 * agents_[0].speed;
-  }
-
-  [[nodiscard]] double OfficialReward() const {
+  [[nodiscard]] double OfficialReward(int action) const {
     const official::Vehicle& ego = OfficialEgo();
-    if (IsParkingScenario()) {
-      return OfficialParkingReward();
-    }
-    if (scenario_ == "lane_keeping") {
-      return OfficialLaneKeepingReward();
-    }
-    if (scenario_.find("racetrack") == 0) {
-      return OfficialRacetrackReward();
-    }
-    if (scenario_ == "intersection" || scenario_ == "intersection_continuous") {
-      if (OfficialIntersectionArrived(ego)) {
-        return 1.0;
-      }
-      const double speed_reward =
-          Clip(LMap(ego.speed, 7.0, 9.0, 0.0, 1.0), 0.0, 1.0);
-      const bool on_road =
-          official_road_->network.GetLane(ego.lane_index).OnLane(ego.position);
-      return (-5.0 * static_cast<double>(ego.crashed) + speed_reward) *
-             static_cast<double>(on_road);
+    if (scenario_ == "intersection") {
+      return OfficialIntersectionReward(ego);
     }
     if (scenario_ == "two_way") {
       const std::vector<official::LaneIndex> neighbours =
@@ -1316,8 +1033,8 @@ class NativeTaskEnv : public Env<SpecT>, public RenderableEnv {
       const double high_speed_reward =
           static_cast<double>(ego.speed_index) /
           static_cast<double>(ego.target_speeds.size() - 1);
-      const double lane_change_reward = static_cast<double>(
-          official_last_action_ == 0 || official_last_action_ == 2);
+      const double lane_change_reward =
+          static_cast<double>(action == 0 || action == 2);
       const double on_road_reward =
           official_road_->network.GetLane(ego.lane_index).OnLane(ego.position)
               ? 1.0
@@ -1352,8 +1069,7 @@ class NativeTaskEnv : public Env<SpecT>, public RenderableEnv {
     const double weighted =
         -1.0 * static_cast<double>(ego.crashed) +
         0.1 * static_cast<double>(ego.lane_index.id) + 0.2 * scaled_speed +
-        -0.05 * static_cast<double>(official_last_action_ == 0 ||
-                                    official_last_action_ == 2) +
+        -0.05 * static_cast<double>(action == 0 || action == 2) +
         -0.5 * merging_speed_reward;
     return LMap(weighted, -1.0 + -0.5, 0.2 + 0.1, 0.0, 1.0);
   }
@@ -1378,20 +1094,19 @@ class NativeTaskEnv : public Env<SpecT>, public RenderableEnv {
 
   [[nodiscard]] double OfficialLaneKeepingReward() const {
     const official::Lane& lane =
-        official_road_->network.GetLane(official_active_lane_index_);
+        official_road_->network.GetLane(OfficialEgo().target_lane_index);
     const double lateral =
         lane.LocalCoordinates(OfficialEgo().position).lateral;
     return 1.0 - std::pow(lateral / lane.Width(), 2.0);
   }
 
-  [[nodiscard]] double OfficialRacetrackReward() const {
+  [[nodiscard]] double OfficialRacetrackReward(double steering) const {
     const official::Vehicle& ego = OfficialEgo();
     const official::Lane& lane =
         official_road_->network.GetLane(ego.lane_index);
     const double lateral = lane.LocalCoordinates(ego.position).lateral;
     const double lane_centering_reward = 1.0 / (1.0 + 4.0 * lateral * lateral);
-    const double weighted = lane_centering_reward -
-                            0.3 * official_last_continuous_action_norm_ -
+    const double weighted = lane_centering_reward - 0.3 * std::abs(steering) -
                             static_cast<double>(ego.crashed);
     const double normalized = LMap(weighted, -1.0, 1.0, 0.0, 1.0);
     return normalized * static_cast<double>(OfficialOnRoad(ego));
@@ -1507,6 +1222,31 @@ class NativeTaskEnv : public Env<SpecT>, public RenderableEnv {
            -5.0 * static_cast<double>(OfficialEgo().crashed);
   }
 
+  std::pair<double, bool> RandomRoadReward() {
+    auto& ego = OfficialEgo();
+    const auto& c = this->spec_.config;
+    const double cost = c["timestep_reward"_];
+    if (official_road_->TouchesCurb(ego)) {
+      ego.crashed = true;
+      const double remaining = c["max_timesteps"_] + 1.0 - time_;
+      return {c["curb_collision_reward"_] + std::min(remaining * cost, 0.0),
+              true};
+    }
+    const auto delta = ego.goal_position - ego.position;
+    const double distance = Norm(delta);
+    const auto& w = c["parking_score_weights"_];
+    const double alignment =
+        1 - std::abs(std::cos(ego.heading - ego.goal_heading));
+    const double score = std::sqrt(
+        w[0] * distance + w[1] * std::abs(ego.speed) + w[2] * alignment);
+    if (score < c["parking_score_threshold"_]) {
+      return {c["parking_reward"_], true};
+    }
+    const double progress =
+        distance == 0 ? 0 : Dot(delta, ego.Velocity()) / distance;
+    return {cost + c["route_following_reward_scalar"_] * progress, false};
+  }
+
   [[nodiscard]] bool OfficialParkingSuccess() const {
     return OfficialParkingComputeReward() > -0.12;
   }
@@ -1522,197 +1262,51 @@ class NativeTaskEnv : public Env<SpecT>, public RenderableEnv {
     return lane.LocalCoordinates(ego.position).longitudinal >= 25.0;
   }
 
-  template <typename Row>
-  void WriteKinematicRow(Row obs, int row, const Agent& agent, const Agent& ego,
-                         int features) {
-    obs(row, 0) = 1.0f;
-    obs(row, 1) = static_cast<float>((agent.x - ego.x) / 100.0);
-    obs(row, 2) = static_cast<float>((agent.y - ego.y) / 100.0);
-    obs(row, 3) = static_cast<float>((agent.speed * std::cos(agent.heading) -
-                                      ego.speed * std::cos(ego.heading)) /
-                                     40.0);
-    obs(row, 4) = static_cast<float>((agent.speed * std::sin(agent.heading) -
-                                      ego.speed * std::sin(ego.heading)) /
-                                     40.0);
-    if (features >= 7) {
-      obs(row, 5) = static_cast<float>(std::cos(agent.heading));
-      obs(row, 6) = static_cast<float>(std::sin(agent.heading));
-    }
-    if (features >= 8) {
-      obs(row, 7) = static_cast<float>(agent.heading / kPi);
-    }
-  }
-
-  void WriteState(float reward) {
-    if constexpr (std::is_same_v<AdapterT, MultiAgentAdapter>) {
-      if (UseOfficialBackend()) {
-        WriteOfficialMultiAgentState(reward);
-        return;
-      }
-      State state = this->Allocate(2);
-      state["terminated"_] = terminated_;
-      for (int player = 0; player < 2; ++player) {
-        auto obs = state["obs:players.obs"_];
-        for (int r = 0; r < 5; ++r) {
-          for (int c = 0; c < 5; ++c) {
-            obs(player, r, c) = 0.0f;
-          }
-        }
-        WriteKinematicRow(obs[player], 0, agents_[player], agents_[player], 5);
-        state["reward"_][player] = reward;
-        state["info:players.speed"_][player] =
-            static_cast<float>(agents_[player].speed);
-        state["info:players.crashed"_][player] = agents_[player].crashed;
-      }
-    } else {
-      State state = this->Allocate();
-      state["reward"_] = reward;
-      state["terminated"_] = terminated_;
-      WriteObs(&state);
-    }
-  }
-
-  void WriteOfficialMultiAgentState(std::optional<float> reset_reward = {}) {
-    State state = this->Allocate(official_player_count_);
-    state["terminated"_] = terminated_;
+  void WriteOfficialMultiAgentState(bool terminated) {
+    State state = this->Transition(0, terminated, official_player_count_);
     auto obs = state["obs:players.obs"_];
-    official::KinematicObservationConfig config;
-    config.vehicles_count = 15;
-    config.features = {
-        official::KinematicFeature::kPresence,
-        official::KinematicFeature::kX,
-        official::KinematicFeature::kY,
-        official::KinematicFeature::kVx,
-        official::KinematicFeature::kVy,
-        official::KinematicFeature::kCosH,
-        official::KinematicFeature::kSinH,
-    };
-    config.absolute = true;
-    config.x_min = -100.0;
-    config.x_max = 100.0;
-    config.y_min = -100.0;
-    config.y_max = 100.0;
-    config.vx_min = -20.0;
-    config.vx_max = 20.0;
-    config.vy_min = -20.0;
-    config.vy_max = 20.0;
-    config.include_obstacles = false;
     for (int player = 0; player < official_player_count_; ++player) {
-      const official::Vehicle& vehicle = OfficialPlayer(player);
-      const std::vector<float> rows =
-          official::ObserveKinematics(*official_road_, vehicle, config);
-      for (int r = 0; r < 15; ++r) {
-        for (int c = 0; c < 7; ++c) {
-          obs(player, r, c) = rows[7 * r + c];
-        }
+      const auto& vehicle = OfficialPlayer(player);
+      WriteIntersectionKinematics(vehicle, obs[player]);
+      if (this->CurrentStep() > 0) {
+        state["reward"_][player] =
+            static_cast<float>(OfficialIntersectionReward(vehicle));
       }
-      state["reward"_][player] = reset_reward.value_or(
-          static_cast<float>(OfficialIntersectionReward(vehicle)));
       state["info:players.speed"_][player] = static_cast<float>(vehicle.speed);
       state["info:players.crashed"_][player] = vehicle.crashed;
     }
   }
 
-  void WriteObs(State* state) {
-    if constexpr (std::is_same_v<SpecT, NativeK5Spec>) {
-      if (UseOfficialBackend()) {
-        WriteOfficialKinematics(state);
-        return;
-      }
-      WriteKinematics(state, 5, 5);
-      return;
-    }
-    if constexpr (std::is_same_v<SpecT, NativeK75Spec>) {
-      if (scenario_ == "exit") {
-        WriteOfficialExitKinematics(state);
-        return;
-      }
-      WriteKinematics(state, 15, 7);
-      return;
-    }
-    if constexpr (std::is_same_v<SpecT, NativeK73Spec>) {
-      if (scenario_ == "intersection") {
-        WriteOfficialIntersectionKinematics(state);
-        return;
-      }
-      WriteKinematics(state, 15, 7);
-      return;
-    }
-    if constexpr (std::is_same_v<SpecT, NativeK8CSpec>) {
-      if (scenario_ == "intersection_continuous") {
-        WriteOfficialIntersectionContinuousKinematics(state);
-        return;
-      }
-      WriteKinematics8(state);
-      return;
-    }
-    if constexpr (std::is_same_v<SpecT, NativeGoalSpec>) {
-      if (UseOfficialBackend()) {
-        WriteOfficialGoal(state);
-        return;
-      }
-      WriteGoal(state);
-      return;
-    }
+  void WriteState(float reward, bool terminated) {
+    auto state = this->Transition(reward, terminated);
     if constexpr (std::is_same_v<SpecT, NativeAttributesSpec>) {
-      if (scenario_ == "lane_keeping") {
-        WriteOfficialAttributes(state);
-        return;
+      WriteOfficialAttributes(&state);
+    } else {
+      state["info:speed"_] = static_cast<float>(OfficialEgo().speed);
+      state["info:crashed"_] = OfficialEgo().crashed;
+      if constexpr (std::is_same_v<SpecT, NativeK73Spec> ||
+                    std::is_same_v<SpecT, NativeK8CSpec>) {
+        WriteIntersectionKinematics(OfficialEgo(), state["obs"_]);
+      } else if constexpr (std::is_same_v<SpecT, NativeK5Spec>) {
+        WriteOfficialKinematics(&state);
+      } else if constexpr (std::is_same_v<SpecT, NativeK75Spec>) {
+        WriteOfficialExitKinematics(&state);
+      } else if constexpr (std::is_same_v<SpecT, NativeGoalSpec>) {
+        WriteOfficialGoal(&state);
+      } else if constexpr (std::is_same_v<SpecT, NativeOccupancySpec>) {
+        WriteOfficialOccupancy(&state);
+      } else if constexpr (std::is_same_v<SpecT, RandomRoadSpec>) {
+        WriteRandomRoad(&state, terminated && !OfficialEgo().crashed);
+      } else {
+        static_assert(std::is_same_v<SpecT, NativeTTC5Spec> ||
+                      std::is_same_v<SpecT, NativeTTC16Spec>);
+        WriteOfficialTTC(&state);
       }
-      WriteAttributes(state);
-      return;
-    }
-    if constexpr (std::is_same_v<SpecT, NativeOccupancySpec>) {
-      if (scenario_.find("racetrack") == 0) {
-        WriteOfficialOccupancy(state);
-        return;
-      }
-      WriteOccupancy(state);
-      return;
-    }
-    if constexpr (std::is_same_v<SpecT, NativeTTC5Spec>) {
-      if (UseOfficialBackend()) {
-        WriteOfficialTTC<5>(state);
-        return;
-      }
-      WriteTTC<5>(state);
-      return;
-    }
-    if constexpr (std::is_same_v<SpecT, NativeTTC16Spec>) {
-      if (UseOfficialBackend()) {
-        WriteOfficialTTC<16>(state);
-        return;
-      }
-      WriteTTC<16>(state);
     }
   }
-
-  void WriteKinematics(State* state, int rows, int features) {
-    auto obs = (*state)["obs"_];
-    for (int r = 0; r < rows; ++r) {
-      for (int c = 0; c < features; ++c) {
-        obs(r, c) = 0.0f;
-      }
-    }
-    WriteKinematicRow(obs, 0, agents_[0], agents_[0], features);
-    const int n = std::min(static_cast<int>(traffic_.size()), rows - 1);
-    for (int i = 0; i < n; ++i) {
-      WriteKinematicRow(obs, i + 1, traffic_[i], agents_[0], features);
-    }
-    (*state)["info:speed"_] = static_cast<float>(agents_[0].speed);
-    (*state)["info:crashed"_] = agents_[0].crashed;
-  }
-
-  void WriteKinematics8(State* state) { WriteKinematics(state, 5, 8); }
 
   void WriteOfficialKinematics(State* state) {
     official::KinematicObservationConfig config;
-    config.vehicles_count = 5;
-    config.features = {
-        official::KinematicFeature::kPresence, official::KinematicFeature::kX,
-        official::KinematicFeature::kY,        official::KinematicFeature::kVx,
-        official::KinematicFeature::kVy,
-    };
     if (IsRoundaboutScenario()) {
       config.absolute = true;
       config.x_min = -100.0;
@@ -1729,28 +1323,15 @@ class NativeTaskEnv : public Env<SpecT>, public RenderableEnv {
     }
     const std::vector<float> rows =
         official::ObserveKinematics(*official_road_, OfficialEgo(), config);
-    auto obs = (*state)["obs"_];
-    for (int r = 0; r < 5; ++r) {
-      for (int c = 0; c < 5; ++c) {
-        obs(r, c) = rows[5 * r + c];
-      }
-    }
-    (*state)["info:speed"_] = static_cast<float>(OfficialEgo().speed);
-    (*state)["info:crashed"_] = OfficialEgo().crashed;
+    (*state)["obs"_].Assign(rows.data(), rows.size());
   }
 
   void WriteOfficialExitKinematics(State* state) {
     official::KinematicObservationConfig config;
     config.vehicles_count = 15;
-    config.features = {
-        official::KinematicFeature::kPresence,
-        official::KinematicFeature::kX,
-        official::KinematicFeature::kY,
-        official::KinematicFeature::kVx,
-        official::KinematicFeature::kVy,
-        official::KinematicFeature::kCosH,
-        official::KinematicFeature::kSinH,
-    };
+    config.features.insert(
+        config.features.end(),
+        {official::KinematicFeature::kCosH, official::KinematicFeature::kSinH});
     config.clip = false;
     config.y_min = -24.0;
     config.y_max = 24.0;
@@ -1760,125 +1341,74 @@ class NativeTaskEnv : public Env<SpecT>, public RenderableEnv {
         exit_pre_lane.LocalCoordinates(OfficialEgo().position).longitudinal;
     const std::vector<float> rows =
         official::ObserveKinematics(*official_road_, OfficialEgo(), config);
-    auto obs = (*state)["obs"_];
-    for (int r = 0; r < 15; ++r) {
-      for (int c = 0; c < 7; ++c) {
-        obs(r, c) = rows[7 * r + c];
-      }
-    }
-    (*state)["info:speed"_] = static_cast<float>(OfficialEgo().speed);
-    (*state)["info:crashed"_] = OfficialEgo().crashed;
+    (*state)["obs"_].Assign(rows.data(), rows.size());
   }
 
-  void WriteOfficialIntersectionKinematics(State* state) {
-    official::KinematicObservationConfig config;
-    config.vehicles_count = 15;
-    config.features = {
-        official::KinematicFeature::kPresence,
-        official::KinematicFeature::kX,
-        official::KinematicFeature::kY,
-        official::KinematicFeature::kVx,
-        official::KinematicFeature::kVy,
-        official::KinematicFeature::kCosH,
-        official::KinematicFeature::kSinH,
-    };
-    config.absolute = true;
-    config.x_min = -100.0;
-    config.x_max = 100.0;
-    config.y_min = -100.0;
-    config.y_max = 100.0;
-    config.vx_min = -20.0;
-    config.vx_max = 20.0;
-    config.vy_min = -20.0;
-    config.vy_max = 20.0;
-    config.include_obstacles = false;
-    const std::vector<float> rows =
-        official::ObserveKinematics(*official_road_, OfficialEgo(), config);
-    auto obs = (*state)["obs"_];
-    for (int r = 0; r < 15; ++r) {
-      for (int c = 0; c < 7; ++c) {
-        obs(r, c) = rows[7 * r + c];
+  void WriteIntersectionKinematics(const official::Vehicle& vehicle,
+                                   const TArray<float>& obs) const {
+    static const auto config = [] {
+      using Feature = official::KinematicFeature;
+      official::KinematicObservationConfig c;
+      if constexpr (std::is_same_v<SpecT, NativeK8CSpec>) {
+        c.features.insert(
+            c.features.end(),
+            {Feature::kLongOff, Feature::kLatOff, Feature::kAngOff});
+      } else {
+        c.vehicles_count = 15;
+        c.features.insert(c.features.end(), {Feature::kCosH, Feature::kSinH});
       }
-    }
-    (*state)["info:speed"_] = static_cast<float>(OfficialEgo().speed);
-    (*state)["info:crashed"_] = OfficialEgo().crashed;
+      c.absolute = true;
+      c.include_obstacles = false;
+      c.x_min = c.y_min = -100.0;
+      c.x_max = c.y_max = 100.0;
+      c.vx_min = c.vy_min = -20.0;
+      c.vx_max = c.vy_max = 20.0;
+      return c;
+    }();
+    const auto rows =
+        official::ObserveKinematics(*official_road_, vehicle, config);
+    obs.Assign(rows.data(), rows.size());
   }
 
-  void WriteOfficialIntersectionContinuousKinematics(State* state) {
-    official::KinematicObservationConfig config;
-    config.vehicles_count = 5;
-    config.features = {
-        official::KinematicFeature::kPresence,
-        official::KinematicFeature::kX,
-        official::KinematicFeature::kY,
-        official::KinematicFeature::kVx,
-        official::KinematicFeature::kVy,
-        official::KinematicFeature::kLongOff,
-        official::KinematicFeature::kLatOff,
-        official::KinematicFeature::kAngOff,
-    };
-    config.absolute = true;
-    config.x_min = -100.0;
-    config.x_max = 100.0;
-    config.y_min = -100.0;
-    config.y_max = 100.0;
-    config.vx_min = -20.0;
-    config.vx_max = 20.0;
-    config.vy_min = -20.0;
-    config.vy_max = 20.0;
-    config.include_obstacles = false;
-    const std::vector<float> rows =
-        official::ObserveKinematics(*official_road_, OfficialEgo(), config);
-    auto obs = (*state)["obs"_];
-    for (int r = 0; r < 5; ++r) {
-      for (int c = 0; c < 8; ++c) {
-        obs(r, c) = rows[8 * r + c];
-      }
-    }
-    (*state)["info:speed"_] = static_cast<float>(OfficialEgo().speed);
-    (*state)["info:crashed"_] = OfficialEgo().crashed;
-  }
-
-  template <int Horizon>
   void WriteOfficialTTC(State* state) {
-    const std::vector<float> rows = official::ObserveTimeToCollision(
-        *official_road_, OfficialEgo(),
-        1.0 / static_cast<double>(policy_frequency_),
-        static_cast<double>(Horizon));
-    auto obs = (*state)["obs"_];
-    for (int i = 0; i < 3; ++i) {
-      for (int j = 0; j < 3; ++j) {
-        for (int k = 0; k < Horizon; ++k) {
-          obs(i, j, k) = rows[(i * 3 + j) * Horizon + k];
-        }
-      }
-    }
-    (*state)["info:speed"_] = static_cast<float>(OfficialEgo().speed);
-    (*state)["info:crashed"_] = OfficialEgo().crashed;
+    const auto& obs = (*state)["obs"_];
+    const auto rows = official::ObserveTimeToCollision(
+        *official_road_, OfficialEgo(), 1.0 / policy_frequency_,
+        static_cast<int>(obs.Shape(2)));
+    obs.Assign(rows.data(), rows.size());
   }
 
-  void WriteGoal(State* state) {
-    auto observation = (*state)["obs:observation"_];
-    auto achieved_goal = (*state)["obs:achieved_goal"_];
-    auto desired_goal = (*state)["obs:desired_goal"_];
-    const std::array<double, 6> achieved = {
-        agents_[0].x / 100.0,
-        agents_[0].y / 100.0,
-        agents_[0].speed * std::cos(agents_[0].heading) / 5.0,
-        agents_[0].speed * std::sin(agents_[0].heading) / 5.0,
-        std::cos(agents_[0].heading),
-        std::sin(agents_[0].heading)};
-    const std::array<double, 6> desired = {
-        goals_[0].x / 100.0,         goals_[0].y / 100.0,        0.0, 0.0,
-        std::cos(goals_[0].heading), std::sin(goals_[0].heading)};
-    for (int i = 0; i < 6; ++i) {
-      observation[i] = achieved[i];
-      achieved_goal[i] = achieved[i];
-      desired_goal[i] = desired[i];
+  [[nodiscard]] std::pair<official::Vec2, double> LaneRay(int index) const {
+    const auto& ego = OfficialEgo();
+    const double angle = ego.heading + 2 * kPi * index / kLidarCells;
+    const official::Vec2 ray{std::cos(angle), std::sin(angle)};
+    return {ray, official_road_->CurbDistance(ego.position, ray, kLidarRange)};
+  }
+
+  void WriteRandomRoad(State* state, bool parked) {
+    const auto& ego = OfficialEgo();
+    const auto delta = ego.goal_position - ego.position;
+    const auto facing = ego.Direction();
+    const double bearing = std::atan2(delta.y, delta.x) - ego.heading;
+    auto nav = (*state)["obs:navigation"_];
+    nav[0] = Norm(delta) / 100;
+    nav[1] = std::cos(bearing);
+    nav[2] = std::sin(bearing);
+    auto goal = (*state)["obs:relative_goal"_];
+    goal[0] = Dot(delta, facing) / 100;
+    goal[1] = Dot(delta, {-facing.y, facing.x}) / 100;
+    goal[2] = std::cos(ego.goal_heading - ego.heading);
+    goal[3] = std::sin(ego.goal_heading - ego.heading);
+    // Parking spots are non-solid. Only the lane sensor has targets.
+    (*state)["obs:lidar"_].Fill(1.0f);
+    auto lidar = (*state)["obs:lane_lidar"_];
+    const auto velocity = ego.Velocity();
+    for (int i = 0; i < kLidarCells; ++i) {
+      const auto [ray, distance] = LaneRay(i);
+      lidar(i, 0) = distance / kLidarRange;
+      lidar(i, 1) = -Dot(velocity, ray) / kLidarRange;
     }
-    (*state)["info:is_success"_] = Distance(agents_[0], goals_[0]) < 3.0;
-    (*state)["info:speed"_] = static_cast<float>(agents_[0].speed);
-    (*state)["info:crashed"_] = agents_[0].crashed;
+    (*state)["info:parked"_] = parked;
   }
 
   void WriteOfficialGoal(State* state) {
@@ -1893,24 +1423,6 @@ class NativeTaskEnv : public Env<SpecT>, public RenderableEnv {
       desired_goal[i] = desired[i];
     }
     (*state)["info:is_success"_] = OfficialParkingSuccess();
-    (*state)["info:speed"_] = static_cast<float>(OfficialEgo().speed);
-    (*state)["info:crashed"_] = OfficialEgo().crashed;
-  }
-
-  void WriteAttributes(State* state) {
-    auto s = (*state)["obs:state"_];
-    auto d = (*state)["obs:derivative"_];
-    auto r = (*state)["obs:reference_state"_];
-    const std::array<double, 4> state_values = {
-        agents_[0].y, agents_[0].heading, agents_[0].speed, 0.0};
-    const std::array<double, 4> deriv_values = {
-        agents_[0].speed * std::sin(agents_[0].heading), agents_[0].heading,
-        0.0, 0.0};
-    for (int i = 0; i < 4; ++i) {
-      s(i, 0) = state_values[i];
-      d(i, 0) = deriv_values[i];
-      r(i, 0) = 0.0;
-    }
   }
 
   void WriteOfficialAttributes(State* state) {
@@ -1924,7 +1436,7 @@ class NativeTaskEnv : public Env<SpecT>, public RenderableEnv {
     const std::array<double, 6> derivative =
         OfficialBicycleDerivative(ego, bicycle_state);
     const official::Lane& lane =
-        official_road_->network.GetLane(official_active_lane_index_);
+        official_road_->network.GetLane(ego.target_lane_index);
     const official::LaneCoordinates local = lane.LocalCoordinates(ego.position);
     const double reference_heading = lane.HeadingAt(local.longitudinal);
     const double reference_y = ego.position.y - local.lateral;
@@ -1945,20 +1457,6 @@ class NativeTaskEnv : public Env<SpecT>, public RenderableEnv {
       d(i, 0) = derivative_values[i] +
                 Uniform(&this->gen_, -derivative_noise, derivative_noise);
     }
-  }
-
-  void WriteOccupancy(State* state) {
-    auto obs = (*state)["obs"_];
-    for (int c = 0; c < 2; ++c) {
-      for (int i = 0; i < 12; ++i) {
-        for (int j = 0; j < 12; ++j) {
-          obs(c, i, j) = c == 1 ? 1.0f : 0.0f;
-        }
-      }
-    }
-    obs(0, 6, 6) = 1.0f;
-    (*state)["info:speed"_] = static_cast<float>(agents_[0].speed);
-    (*state)["info:crashed"_] = agents_[0].crashed;
   }
 
   [[nodiscard]] std::pair<int, int> OfficialOccupancyIndex(
@@ -2008,34 +1506,6 @@ class NativeTaskEnv : public Env<SpecT>, public RenderableEnv {
         SetOfficialOccupancy(obs, 1, lane->Position(clipped, 0.0), 1.0f);
       }
     }
-    (*state)["info:speed"_] = static_cast<float>(OfficialEgo().speed);
-    (*state)["info:crashed"_] = OfficialEgo().crashed;
-  }
-
-  template <int Horizon>
-  void WriteTTC(State* state) {
-    auto obs = (*state)["obs"_];
-    for (int i = 0; i < 3; ++i) {
-      for (int j = 0; j < 3; ++j) {
-        for (int k = 0; k < Horizon; ++k) {
-          obs(i, j, k) = 0.0f;
-        }
-      }
-    }
-    obs(1, 1, 0) = 1.0f;
-    (*state)["info:speed"_] = static_cast<float>(agents_[0].speed);
-    (*state)["info:crashed"_] = agents_[0].crashed;
-  }
-
-  [[nodiscard]] std::pair<int, int> WorldToScreen(int width, int height,
-                                                  double x, double y) const {
-    const double scale = scenario_ == "intersection" ||
-                                 scenario_ == "intersection_multi" ||
-                                 scenario_ == "intersection_continuous"
-                             ? 5.0
-                             : 4.0;
-    return {static_cast<int>(std::lround(width * 0.5 + x * scale)),
-            static_cast<int>(std::lround(height * 0.5 + y * scale))};
   }
 
   struct OfficialRenderTransform {
@@ -2104,10 +1574,44 @@ class NativeTaskEnv : public Env<SpecT>, public RenderableEnv {
     if (std::abs(start - end) <= 1.5) {
       return;
     }
-    const auto [x0, y0] = transform.Pos2Pix(lane.Position(start, lateral));
-    const auto [x1, y1] = transform.Pos2Pix(lane.Position(end, lateral));
+    DrawBoundary(rgb, width, height, transform, lane.Position(start, lateral),
+                 lane.Position(end, lateral));
+  }
+
+  void DrawBoundary(unsigned char* rgb, int width, int height,
+                    const OfficialRenderTransform& transform, official::Vec2 a,
+                    official::Vec2 b) const {
+    const auto [x0, y0] = transform.Pos2Pix(a);
+    const auto [x1, y1] = transform.Pos2Pix(b);
     DrawLine(rgb, width, height, x0, y0, x1, y1, 255, 255, 255,
              std::max(1, transform.Pix(0.3)));
+  }
+
+  void DrawSensors(unsigned char* rgb, int width, int height,
+                   const OfficialRenderTransform& transform) const {
+    const auto& ego = OfficialEgo();
+    const auto [x, y] = transform.Pos2Pix(ego.position);
+    for (int i = 0; i < kLidarCells; ++i) {
+      const auto [ray, distance] = LaneRay(i);
+      const auto [u, v] = transform.Pos2Pix(ego.position + distance * ray);
+      DrawLine(rgb, width, height, x, y, u, v, 0, 0, 0);
+    }
+    const auto [gx, gy] = transform.Pos2Pix(ego.goal_position);
+    DrawLine(rgb, width, height, x, y, gx, gy, 200, 200, 0);
+
+    // The object sensor uses world-aligned sectors, all at maximum range.
+    auto edge = [&](int i) {
+      const double angle = 2 * kPi * (i - 0.5) / kLidarCells;
+      const official::Vec2 ray{std::cos(angle), std::sin(angle)};
+      return transform.Pos2Pix(ego.position + kLidarRange * ray);
+    };
+    auto previous = edge(kLidarCells - 1);
+    for (int i = 0; i < kLidarCells; ++i) {
+      auto point = edge(i);
+      DrawLine(rgb, width, height, previous.first, previous.second, point.first,
+               point.second, 0, 0, 0);
+      previous = point;
+    }
   }
 
   void DrawOfficialLane(unsigned char* rgb, int width, int height,
@@ -2150,6 +1654,12 @@ class NativeTaskEnv : public Env<SpecT>, public RenderableEnv {
 
   void DrawOfficialRoad(unsigned char* rgb, int width, int height,
                         const OfficialRenderTransform& transform) const {
+    if constexpr (std::is_same_v<SpecT, RandomRoadSpec>) {
+      for (const auto& [a, b] : official_road_->curbs) {
+        DrawBoundary(rgb, width, height, transform, a, b);
+      }
+      return;
+    }
     for (const official::Lane* lane : official_road_->network.Lanes()) {
       DrawOfficialLane(rgb, width, height, transform, *lane);
     }
@@ -2270,80 +1780,18 @@ class NativeTaskEnv : public Env<SpecT>, public RenderableEnv {
     }
     BlitRotatedSprite(rgb, width, height, vehicle_sprite, cx, cy, heading);
   }
-
-  void DrawScenario(unsigned char* rgb, int width, int height) const {
-    const int cx = width / 2;
-    const int cy = height / 2;
-    if (scenario_ == "intersection" || scenario_ == "intersection_multi" ||
-        scenario_ == "intersection_continuous") {
-      FillRect(rgb, width, height, cx - 28, 0, 56, height, 70, 70, 70);
-      FillRect(rgb, width, height, 0, cy - 28, width, 56, 70, 70, 70);
-      DrawLine(rgb, width, height, cx, 0, cx, height, 255, 255, 255, 2);
-      DrawLine(rgb, width, height, 0, cy, width, cy, 255, 255, 255, 2);
-      return;
-    }
-    if (IsRoundaboutScenario()) {
-      DrawCircle(rgb, width, height, cx, cy, 125, 70, 70, 70, 55);
-      DrawCircle(rgb, width, height, cx, cy, 95, 255, 255, 255, 2);
-      DrawCircle(rgb, width, height, cx, cy, 150, 255, 255, 255, 2);
-      return;
-    }
-    if (scenario_.find("parking") == 0) {
-      for (int i = -4; i <= 4; ++i) {
-        const int x = cx + i * 36;
-        DrawLine(rgb, width, height, x, cy - 90, x, cy - 35, 255, 255, 255);
-        DrawLine(rgb, width, height, x, cy + 35, x, cy + 90, 255, 255, 255);
-      }
-      DrawLine(rgb, width, height, 0, cy, width, cy, 255, 255, 255, 2);
-      return;
-    }
-    if (scenario_.find("racetrack") == 0) {
-      DrawCircle(rgb, width, height, cx, cy, 190, 70, 70, 70, 75);
-      DrawCircle(rgb, width, height, cx, cy, 150, 255, 255, 255, 2);
-      DrawCircle(rgb, width, height, cx, cy, 225, 255, 255, 255, 2);
-      return;
-    }
-    if (scenario_ == "u_turn") {
-      DrawLine(rgb, width, height, 0, cy - 30, width - 170, cy - 30, 255, 255,
-               255, 2);
-      DrawLine(rgb, width, height, 0, cy + 30, width - 170, cy + 30, 255, 255,
-               255, 2);
-      DrawCircle(rgb, width, height, width - 170, cy, 60, 255, 255, 255, 2);
-      return;
-    }
-    for (int lane = -1; lane <= 1; ++lane) {
-      const int y = cy + lane * 24;
-      DrawLine(rgb, width, height, 0, y, width, y, 255, 255, 255,
-               lane == -1 || lane == 1 ? 2 : 1);
-    }
-    if (IsMergeScenario() || scenario_ == "exit") {
-      DrawLine(rgb, width, height, width / 2, cy + 70, width - 40, cy + 24, 255,
-               255, 255, 2);
-    }
-  }
-
-  void DrawAgent(unsigned char* rgb, int width, int height, const Agent& agent,
-                 std::uint8_t r, std::uint8_t g, std::uint8_t b) const {
-    auto [x, y] = WorldToScreen(width, height, agent.x, agent.y);
-    FillRect(rgb, width, height, x - 12, y - 6, 24, 12, r, g, b);
-    const int nose_x =
-        x + static_cast<int>(std::lround(16.0 * std::cos(agent.heading)));
-    const int nose_y =
-        y + static_cast<int>(std::lround(16.0 * std::sin(agent.heading)));
-    DrawLine(rgb, width, height, x, y, nose_x, nose_y, 30, 30, 30, 2);
-  }
 };
 
-using NativeK5Env = NativeTaskEnv<NativeK5Spec, Discrete5Adapter>;
-using NativeK75Env = NativeTaskEnv<NativeK75Spec, Discrete5Adapter>;
-using NativeK73Env = NativeTaskEnv<NativeK73Spec, Discrete3Adapter>;
-using NativeK8CEnv = NativeTaskEnv<NativeK8CSpec, Continuous2Adapter>;
-using NativeTTC5Env = NativeTaskEnv<NativeTTC5Spec, Discrete5Adapter>;
-using NativeTTC16Env = NativeTaskEnv<NativeTTC16Spec, Discrete5Adapter>;
-using NativeGoalEnv = NativeTaskEnv<NativeGoalSpec, Continuous2Adapter>;
-using NativeAttrsEnv = NativeTaskEnv<NativeAttributesSpec, Continuous1Adapter>;
-using NativeOccEnv = NativeTaskEnv<NativeOccupancySpec, Continuous1Adapter>;
-using NativeMultiEnv = NativeTaskEnv<NativeMultiAgentSpec, MultiAgentAdapter>;
+using NativeK5Env = NativeTaskEnv<NativeK5Spec>;
+using NativeK75Env = NativeTaskEnv<NativeK75Spec>;
+using NativeK73Env = NativeTaskEnv<NativeK73Spec>;
+using NativeK8CEnv = NativeTaskEnv<NativeK8CSpec>;
+using NativeTTC5Env = NativeTaskEnv<NativeTTC5Spec>;
+using NativeTTC16Env = NativeTaskEnv<NativeTTC16Spec>;
+using NativeGoalEnv = NativeTaskEnv<NativeGoalSpec>;
+using NativeAttrsEnv = NativeTaskEnv<NativeAttributesSpec>;
+using NativeOccEnv = NativeTaskEnv<NativeOccupancySpec>;
+using NativeMultiEnv = NativeTaskEnv<NativeMultiAgentSpec>;
 
 template <typename EnvT>
 class NativeTaskPool : public AsyncEnvPool<EnvT> {
@@ -2355,7 +1803,7 @@ class NativeTaskPool : public AsyncEnvPool<EnvT> {
     std::vector<HighwayDebugState> states;
     states.reserve(env_ids.size());
     for (int env_id : env_ids) {
-      states.emplace_back(this->envs_[env_id]->DebugState());
+      states.emplace_back(this->envs_.at(env_id)->DebugState());
     }
     return states;
   }
@@ -2368,6 +1816,7 @@ using NativeK8CPool = NativeTaskPool<NativeK8CEnv>;
 using NativeTTC5Pool = NativeTaskPool<NativeTTC5Env>;
 using NativeTTC16Pool = NativeTaskPool<NativeTTC16Env>;
 using NativeGoalPool = NativeTaskPool<NativeGoalEnv>;
+using RandomRoadPool = NativeTaskPool<NativeTaskEnv<RandomRoadSpec>>;
 using NativeAttributesPool = NativeTaskPool<NativeAttrsEnv>;
 using NativeOccupancyPool = NativeTaskPool<NativeOccEnv>;
 using NativeMultiAgentPool = NativeTaskPool<NativeMultiEnv>;

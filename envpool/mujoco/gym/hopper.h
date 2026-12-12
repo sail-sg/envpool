@@ -82,7 +82,6 @@ class HopperEnvBase : public LocomotionEnv<EnvSpecT>, public MujocoEnv {
   using Base::spec_;
 
   bool no_pos_;
-  bool gymnasium_v5_render_camera_;
   mjtNum healthy_z_min_;
   mjtNum velocity_min_, velocity_max_;
   mjtNum healthy_state_min_, healthy_state_max_;
@@ -95,16 +94,8 @@ class HopperEnvBase : public LocomotionEnv<EnvSpecT>, public MujocoEnv {
 
   HopperEnvBase(const Spec& spec, int env_id)
       : LocomotionEnv<EnvSpecT>(spec, env_id),
-        MujocoEnv(
-            std::string(spec.config["base_path"_]) + "/mujoco/assets_gym/" +
-                std::string(spec.config["xml_file"_]),
-            spec.config["frame_skip"_], spec.config["post_constraint"_],
-            spec.config["max_episode_steps"_], spec.config["frame_stack"_],
-            RenderWidthOrDefault<kFromPixels>(spec.config),
-            RenderHeightOrDefault<kFromPixels>(spec.config),
-            RenderCameraIdOrDefault<kFromPixels>(spec.config)),
+        MujocoEnv(spec.config),
         no_pos_(spec.config["exclude_current_positions_from_observation"_]),
-        gymnasium_v5_render_camera_(spec.config["gymnasium_v5_render_camera"_]),
         healthy_z_min_(spec.config["healthy_z_min"_]),
         velocity_min_(spec.config["velocity_min"_]),
         velocity_max_(spec.config["velocity_max"_]),
@@ -128,18 +119,8 @@ class HopperEnvBase : public LocomotionEnv<EnvSpecT>, public MujocoEnv {
 #endif
   }
 
-  bool RenderCamera(mjvCamera* camera) override {
-    if (!gymnasium_v5_render_camera_) {
-      return false;
-    }
-    camera->trackbodyid = 2;
-    camera->distance = 3.0;
-    camera->lookat[0] = 0.0;
-    camera->lookat[1] = 0.0;
-    camera->lookat[2] = 1.15;
-    camera->elevation = -20.0;
-    ApplyGymnasiumDefaultCameraId(camera);
-    return true;
+  void ConfigureCamera(mjvCamera* camera) const override {
+    SetBodyCamera(camera, 2, 3.0, 1.15);
   }
 
   void Reset() override {

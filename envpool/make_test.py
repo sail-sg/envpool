@@ -56,7 +56,7 @@ _FAMILY_SMOKE_TASKS: dict[str, tuple[str, ...]] = {
     "envpool.gfootball": ("gfootball/academy_empty_goal_close-v1",),
     "envpool.gymnax": ("Gymnax/Breakout-MinAtar",),
     "envpool.mo_gymnasium": ("mo-reacher-v5", "deep-sea-treasure-v0"),
-    "envpool.highway": ("HighwayFast-v0",),
+    "envpool.highway": ("HighwayFast-v0", "random-road-v0"),
     "envpool.jaxmarl": ("JaxMARL/HeuristicEnemySMAX/3m",),
     "envpool.jumanji": ("Game2048-v1",),
     "envpool.lab2d": ("Lab2D/pushbox", "MeltingPot/coins"),
@@ -244,7 +244,7 @@ class _MakeTest(parameterized.TestCase):
                 )
 
     def test_pettingzoo_public_resets(self) -> None:
-        from envpool.pettingzoo.catalog import TASKS
+        from envpool.pettingzoo import TASKS
 
         # Some games have a random hidden state but a fixed first frame.
         # Their RAM, serves and spawn events are covered by the family tests.
@@ -261,11 +261,14 @@ class _MakeTest(parameterized.TestCase):
                 check_seeded_resets(self, task, expected=(varies,) * 3)
 
     def test_mpe2_public_resets(self) -> None:
+        from envpool.mpe2 import TASKS
+
         tasks = registered_task_ids(prefix="MPE2/")
-        self.assertLen(tasks, 12)
+        self.assertLen(tasks, 16)
         self.check_public_resets(tasks)
         for task_id in tasks:
             check_seeded_resets(self, task_id)
+        for _, task_id, _ in TASKS:
             for continuous in (False, True):
                 env = envpool.make_gymnasium(
                     task_id,
@@ -343,7 +346,7 @@ class _MakeTest(parameterized.TestCase):
     def test_make_vizdoom(self) -> None:
         with tempfile.TemporaryDirectory() as directory, chdir(directory):
             self.check_render(
-                "MyWayHome-v1",
+                "BasicAudio-v1",
                 render_width=320,
                 render_height=240,
                 use_combined_action=True,
@@ -488,7 +491,7 @@ class _MakeTest(parameterized.TestCase):
             for task_id in envpool.list_all_envs()
             if task_id.startswith("BabyAI-")
         )
-        self.assertLen(task_ids, 96)
+        self.assertLen(task_ids, 103)
         self.check_public_resets(task_ids)
 
     def test_make_gfootball(self) -> None:

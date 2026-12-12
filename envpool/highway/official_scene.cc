@@ -220,9 +220,19 @@ bool IntersectsRegulationBox(PositionHeading lhs, PositionHeading rhs) {
          HasRegulationCornerInside(rhs_box, lhs_box);
 }
 
-template <typename OtherT>
-CollisionResult CheckBoxCollision(const Vehicle& a, const OtherT& b,
-                                  double dt) {
+bool IntersectsCurb(const Road& road, const CollisionBox& box) {
+  const auto corners = Corners(box);
+  return std::any_of(
+      road.curbs.begin(), road.curbs.end(), [&](const auto& curb) {
+        const auto& [a, b] = curb;
+        // A segment is a zero-width polygon. CollidePolygons skips zero edges.
+        return CollidePolygons(corners, {a, b, b, a}, {}, {}, box.center, a)
+            .intersecting;
+      });
+}
+
+template <typename T, typename OtherT>
+CollisionResult CheckBoxCollision(const T& a, const OtherT& b, double dt) {
   const auto box_a = ToCollisionBox(a);
   const auto box_b = ToCollisionBox(b);
   // The official spherical precheck uses signed speed, including reversing.
@@ -458,6 +468,36 @@ int RespectPriorities(const RoadNetwork& network, const Vehicle& lhs,
 }
 
 }  // namespace
+
+double Road::CurbDistance(Vec2 origin, Vec2 ray, double range) const {
+  const Vec2 normal{-ray.y, ray.x};
+  for (const auto& [a, b] : curbs) {
+    const Vec2 edge = b - a;
+    const double cross = Dot(edge, normal);
+    if (cross == 0.0) {
+      continue;
+    }
+    const double t = Dot(origin - a, normal) / cross;
+    if (t >= 0 && t <= 1) {
+      const double distance = Dot(a + t * edge - origin, ray);
+      if (distance >= 0) {
+        range = std::min(range, distance);
+      }
+    }
+  }
+  return range;
+}
+
+bool Road::TouchesCurb(const Vehicle& vehicle) const {
+  return IntersectsCurb(*this, ToCollisionBox(vehicle));
+}
+
+bool Road::CanPark(const RoadObject& spot) const {
+  return !IntersectsCurb(*this, ToCollisionBox(spot)) &&
+         std::none_of(objects.begin(), objects.end(), [&](const auto& other) {
+           return CheckBoxCollision(spot, other, 0.0).intersecting;
+         });
+}
 
 void Road::Act() {
   for (int i = 0; static_cast<std::size_t>(i) < vehicles.size(); ++i) {

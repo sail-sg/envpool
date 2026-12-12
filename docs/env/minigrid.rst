@@ -1,11 +1,11 @@
 Minigrid
 ========
 
-We use ``minigrid==3.1.0`` as the codebase.
-See https://github.com/Farama-Foundation/Minigrid/tree/v3.1.0
+We use ``minigrid==3.3.0`` as the codebase.
+See https://github.com/Farama-Foundation/Minigrid/tree/v3.3.0
 
 EnvPool supports all 82 non-BabyAI ``MiniGrid-*`` environments and all 96
-``BabyAI-*`` environments registered by upstream ``minigrid==3.1.0``.
+``BabyAI-*`` environments registered by upstream ``minigrid==3.3.0``.
 
 
 Render Compare
@@ -85,12 +85,26 @@ Most tasks expose the standard MiniGrid discrete action space with values in
 ``MiniGrid-Dynamic-Obstacles-*`` follows upstream and only uses the movement
 subset ``[0, 2]``.
 
+Reaching the goal or failing the mission on the last allowed step sets both
+``terminated`` and ``truncated``. A time limit alone preserves the dm_env
+discount. BabyAI computes the default limit for each sampled mission.
+
 
 Available Tasks
 ---------------
 
-All upstream ``BabyAI-*`` task IDs from ``minigrid==3.1.0`` are available in
-addition to the ``MiniGrid-*`` task IDs listed below.
+MiniGrid 3.3 introduces seven BabyAI v1 IDs. The v0 IDs remain available.
+
+* ``BabyAI-GoToImpUnlock-v1`` and ``BabyAI-Unlock-v1`` share their v0
+  implementations. EnvPool already placed the key outside the locked room.
+* In ``BabyAI-OpenDoorsOrderN2Debug-v1`` and
+  ``BabyAI-OpenDoorsOrderN4Debug-v1``, correctly opening the first door
+  advances the mission. In v0 the same action could fail the second
+  instruction. Opening the wrong door still fails the mission.
+* ``BabyAI-PutNextS5N2Carrying-v1``, ``BabyAI-PutNextS6N3Carrying-v1``
+  and ``BabyAI-PutNextS7N4Carrying-v1`` can succeed by dropping the
+  carried object on the first step. EnvPool already showed it at reset
+  in v0, but v0 does not award success on that first drop.
 
 Empty
 ~~~~~

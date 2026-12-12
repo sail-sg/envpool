@@ -88,58 +88,6 @@ float Game::DamagePlayer(std::array<float, 3> damage) const {
   return total;
 }
 
-bool Game::Attack(Pos pos, const std::array<float, 3>& damage, bool can_eat) {
-  const std::array<std::vector<Mob>*, 3> groups{
-      &state.melee_mobs, &state.passive_mobs, &state.ranged_mobs};
-  const std::array<int, 3> counts{
-      params.max_melee_mobs, params.max_passive_mobs, params.max_ranged_mobs};
-  const std::array<int, 3> classes{1, 0, 2};
-  bool attacked = false;
-  bool killed = false;
-  bool killed_monster = false;
-  for (int g = 0; g < 3; ++g) {
-    auto& mobs = *groups[g];
-    const int base = state.player_level * counts[g];
-    int target = base;
-    bool hit = false;
-    for (int i = base; i < base + counts[g]; ++i) {
-      if (mobs[i].mask && mobs[i].position == pos) {
-        target = i;
-        hit = true;
-        break;
-      }
-    }
-    auto& mob = mobs[target];
-    const bool old_mask = mob.mask;
-    float amount = 0;
-    for (int i = 0; i < 3; ++i) {
-      amount +=
-          (1.0f - full::MOB_TYPE_DEFENSE_MAPPING[mob.type_id][classes[g]][i]) *
-          damage[i];
-    }
-    mob.health -= hit ? amount : 0.0f;
-    for (auto& m : mobs) {
-      m.mask &= m.health > 0;
-    }
-    const bool kill = old_mask && !mob.mask;
-    attacked |= hit;
-    killed |= kill;
-    killed_monster |= kill && g != 1;
-    if (kill && (g != 1 || can_eat)) {
-      state.achievements[full::MOB_ACHIEVEMENT_MAP[classes[g]][mob.type_id]] =
-          1u;
-    }
-    if (g == 1 && kill && can_eat) {
-      state.player_food =
-          std::min(7 + 2 * state.player_dexterity, state.player_food + 6);
-      state.player_hunger = 0;
-    }
-  }
-  SetMob(pos, (state.mob_map[Index(pos)] != 0u) && !killed);
-  state.monsters_killed[state.player_level] += static_cast<int>(killed_monster);
-  return attacked;
-}
-
 bool Game::Projectile(Pos pos, Pos direction, int type, bool player) {
   auto& mobs = player ? state.player_projectiles : state.mob_projectiles;
   auto& directions = player ? state.player_projectile_directions

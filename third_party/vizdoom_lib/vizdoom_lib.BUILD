@@ -13,6 +13,7 @@
 # limitations under the License.
 
 load("@envpool//third_party:common.bzl", "template_rule")
+load("@envpool//third_party/vizdoom:repo.bzl", "VIZDOOM_VERSION")
 load("@rules_cc//cc:defs.bzl", "cc_library")
 
 package(default_visibility = ["//visibility:public"])
@@ -22,8 +23,8 @@ template_rule(
     src = "src/lib/ViZDoomVersion.h.in",
     out = "ViZDoomVersion.h",
     substitutions = {
-        "@ViZDoom_VERSION_ID@": "1300",
-        "@ViZDoom_VERSION_STR@": "1.3.0",
+        "@ViZDoom_VERSION_ID@": VIZDOOM_VERSION.replace(".", ""),
+        "@ViZDoom_VERSION_STR@": VIZDOOM_VERSION,
     },
 )
 

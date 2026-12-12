@@ -15,6 +15,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -36,6 +38,9 @@ inline auto LookupTask(std::string_view name) {
     name = "simple_tag";
   }
   for (const auto& t : kTasks) {
+    if (name == t.id) {
+      return std::pair{&t, Variant::kSuccessFirst};
+    }
     if (name == t.name) {
       return std::pair{&t, variant};
     }
@@ -51,10 +56,12 @@ Options ReadOptions(const Config& c) {
             c["num_obstacles"_], c["num_food"_],
             c["num_forests"_],   c["num_collectors"_],
             c["num_deposits"_],  c["num_treasures"_]};
-  o.agent_neighbors = c["num_agent_neighbors"_];
+  o.agent_neighbors = c["num_agent_neighbors"_].value_or(-1);
+  o.landmark_neighbors = c["num_landmark_neighbors"_].value_or(-1);
+  o.radius = c["radius"_];
+  o.masked = c["knn_mode"_] == "masked";
   o.variant = variant;
   o.landmark_range = c["landmark_range"_];
-  o.landmark_neighbors = c["num_landmark_neighbors"_];
   o.local_ratio = c["local_ratio"_];
   o.continuous = c["continuous_actions"_];
   o.rescaling = c["dynamic_rescaling"_];
@@ -74,11 +81,13 @@ class MPE2EnvFns {
         "num_obstacles"_.Bind(-1), "num_food"_.Bind(-1),
         "num_forests"_.Bind(-1), "num_collectors"_.Bind(-1),
         "num_deposits"_.Bind(-1), "num_treasures"_.Bind(-1),
-        "num_agent_neighbors"_.Bind(-1), "num_landmark_neighbors"_.Bind(-1),
-        "landmark_range"_.Bind(0.9), "local_ratio"_.Bind(0.5),
-        "continuous_actions"_.Bind(Continuous), "dynamic_rescaling"_.Bind(true),
-        "benchmark_data"_.Bind(false), "curriculum"_.Bind(false),
-        "terminate_on_success"_.Bind(false));
+        "num_agent_neighbors"_.Bind(std::optional<int>{-1}),
+        "num_landmark_neighbors"_.Bind(std::optional<int>{-1}),
+        "radius"_.Bind(std::optional<double>{}),
+        "knn_mode"_.Bind(std::string("compact")), "landmark_range"_.Bind(0.9),
+        "local_ratio"_.Bind(0.5), "continuous_actions"_.Bind(Continuous),
+        "dynamic_rescaling"_.Bind(true), "benchmark_data"_.Bind(false),
+        "curriculum"_.Bind(false), "terminate_on_success"_.Bind(false));
   }
   template <typename Config>
   static auto StateSpec(const Config& c) {
@@ -140,6 +149,9 @@ class MPE2EnvFns {
     }
     Options o = ReadOptions(c);
     o.Validate();
+    if (!o.masked && c["knn_mode"_] != "compact") {
+      throw std::invalid_argument("knn_mode must be compact or masked");
+    }
     if (o.continuous != Continuous) {
       throw std::invalid_argument("Invalid MPE2 action mode");
     }
@@ -219,11 +231,14 @@ class MPE2Env : public Env<MPE2EnvSpec<Continuous>>, public RenderableEnv {
   void WriteState() {
     const bool reset = this->CurrentStep() == 0;
     const bool timeout = this->CurrentStep() >= this->CurrentMaxEpisodeSteps();
-    done_ = timeout || (!reset && model_.Terminal());
+    const bool success =
+        !reset && model_.Terminal() &&
+        (!timeout || model_.kOptions.variant == Variant::kSuccessFirst);
+    done_ = timeout || success;
     auto state = this->Allocate(model_.kOptions.Players());
     if (timeout) {
-      // MPE2 truncates even if success coincides with the time limit.
-      state["discount"_].Fill(1.0f);
+      state["trunc"_] = !success;
+      state["discount"_].Fill(success ? 0.0f : 1.0f);
     }
     state["obs"_].Zero();
     state["info:players.benchmark"_].Zero();

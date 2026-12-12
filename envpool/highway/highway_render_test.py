@@ -70,19 +70,24 @@ _RENDER_MATCH_CASES = (
 
 class _HighwayRenderTest(absltest.TestCase):
     def test_render_is_batch_consistent_and_state_invariant(self) -> None:
-        env = make_gymnasium(
-            "Highway-v0",
-            num_envs=2,
-            seed=0,
-            render_mode="rgb_array",
-            render_width=120,
-            render_height=64,
-        )
-        try:
-            idle = np.ones(2, dtype=np.int64)
-            check_render_batch(env, 64, 120, action=idle)
-        finally:
-            env.close()
+        for task in ("Highway-v0", "RandomRoad-v0"):
+            env = make_gymnasium(
+                task,
+                num_envs=2,
+                seed=0,
+                render_mode="rgb_array",
+                render_width=120,
+                render_height=64,
+            )
+            try:
+                action = (
+                    np.ones(2, dtype=np.int64)
+                    if task == "Highway-v0"
+                    else np.full((2, 2), 0.05, np.float32)
+                )
+                check_render_batch(env, 64, 120, action=action)
+            finally:
+                env.close()
 
     def assert_render_matches_upstream(
         self,

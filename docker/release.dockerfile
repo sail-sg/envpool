@@ -4,7 +4,6 @@ FROM ${MANYLINUX_IMAGE}
 ARG DEBIAN_FRONTEND=noninteractive
 ARG HOME=/root
 ENV PATH=$HOME/go/bin:$PATH
-ENV USE_BAZEL_VERSION=9.2.0
 
 WORKDIR $HOME
 
@@ -21,8 +20,6 @@ ENV BAZEL_RULES_QT_DIR=/opt/envpool-qt6
 ENV WHEEL_LICENSE_DIR=/opt/envpool-qt6/licenses/qt6
 
 RUN go install github.com/bazelbuild/bazelisk@latest && ln -sf $HOME/go/bin/bazelisk $HOME/go/bin/bazel
-
-RUN bazel version
 
 WORKDIR /__w/envpool/envpool
 COPY . .

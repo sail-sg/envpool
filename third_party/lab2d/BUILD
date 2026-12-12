@@ -9,7 +9,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-load("@rules_python//python:defs.bzl", "py_binary")
+load("@python_versions//3.12:defs.bzl", "py_binary")
 load("//envpool:requirements.bzl", "requirement")
 load("//third_party:common.bzl", "template_rule")
 

@@ -95,7 +95,6 @@ class HumanoidEnvBase : public LocomotionEnv<EnvSpecT>, public MujocoEnv {
   bool no_pos_, use_contact_force_;
   bool exclude_worldbody_observations_;
   bool exclude_root_actuator_forces_;
-  bool gymnasium_v5_render_camera_;
   mjtNum healthy_z_min_, healthy_z_max_;
   mjtNum contact_cost_weight_, contact_cost_max_;
   std::uniform_real_distribution<> dist_;
@@ -106,21 +105,13 @@ class HumanoidEnvBase : public LocomotionEnv<EnvSpecT>, public MujocoEnv {
 
   HumanoidEnvBase(const Spec& spec, int env_id)
       : LocomotionEnv<EnvSpecT>(spec, env_id),
-        MujocoEnv(
-            std::string(spec.config["base_path"_]) + "/mujoco/assets_gym/" +
-                std::string(spec.config["xml_file"_]),
-            spec.config["frame_skip"_], spec.config["post_constraint"_],
-            spec.config["max_episode_steps"_], spec.config["frame_stack"_],
-            RenderWidthOrDefault<kFromPixels>(spec.config),
-            RenderHeightOrDefault<kFromPixels>(spec.config),
-            RenderCameraIdOrDefault<kFromPixels>(spec.config)),
+        MujocoEnv(spec.config),
         no_pos_(spec.config["exclude_current_positions_from_observation"_]),
         use_contact_force_(spec.config["use_contact_force"_]),
         exclude_worldbody_observations_(
             spec.config["exclude_worldbody_observations"_]),
         exclude_root_actuator_forces_(
             spec.config["exclude_root_actuator_forces"_]),
-        gymnasium_v5_render_camera_(spec.config["gymnasium_v5_render_camera"_]),
         healthy_z_min_(spec.config["healthy_z_min"_]),
         healthy_z_max_(spec.config["healthy_z_max"_]),
         contact_cost_weight_(spec.config["contact_cost_weight"_]),
@@ -141,18 +132,8 @@ class HumanoidEnvBase : public LocomotionEnv<EnvSpecT>, public MujocoEnv {
 #endif
   }
 
-  bool RenderCamera(mjvCamera* camera) override {
-    if (!gymnasium_v5_render_camera_) {
-      return false;
-    }
-    camera->trackbodyid = 1;
-    camera->distance = 4.0;
-    camera->lookat[0] = 0.0;
-    camera->lookat[1] = 0.0;
-    camera->lookat[2] = 2.0;
-    camera->elevation = -20.0;
-    ApplyGymnasiumDefaultCameraId(camera);
-    return true;
+  void ConfigureCamera(mjvCamera* camera) const override {
+    SetBodyCamera(camera, 1, 4.0, 2.0);
   }
 
   void Reset() override {

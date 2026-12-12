@@ -75,7 +75,6 @@ class MiniGridTask {
   int agent_view_size_{7};
   int mission_bytes_{kMissionBytes};
   bool see_through_walls_{false};
-  bool done_{true};
   std::string env_name_;
   std::mt19937* gen_ref_{nullptr};
   std::vector<std::vector<WorldObj>> grid_;
@@ -102,8 +101,7 @@ class MiniGridTask {
 
   void SetGenerator(std::mt19937* gen_ref) { gen_ref_ = gen_ref; }
   void Reset();
-  float Step(Act act);
-  [[nodiscard]] bool IsDone() const { return done_; }
+  std::pair<float, bool> Step(Act act);
   [[nodiscard]] int AgentDir() const { return agent_dir_; }
   [[nodiscard]] Pos AgentPos() const { return agent_pos_; }
   [[nodiscard]] const std::string& Mission() const { return mission_; }

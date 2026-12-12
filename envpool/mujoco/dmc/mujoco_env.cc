@@ -77,7 +77,7 @@ MujocoEnv::MujocoEnv(const std::string& base_path, const std::string& raw_xml,
                      int render_width, int render_height, int render_camera_id)
     : n_sub_steps_(n_sub_steps),
       max_episode_steps_(max_episode_steps),
-      elapsed_step_(max_episode_steps + 1),
+      elapsed_step_(max_episode_steps),
       frame_stack_buffer_(frame_stack),
       pixel_frame_stack_buffer_(frame_stack),
       render_width_(render_width),

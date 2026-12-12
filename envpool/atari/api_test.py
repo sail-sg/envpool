@@ -66,12 +66,10 @@ class _SpecTest(absltest.TestCase):
             env.seed()
 
     def test_invalid_batch_size(self) -> None:
-        num_envs = 4
-        batch_size = 5
-        config = AtariEnvSpec.gen_config(
-            task="pong", num_envs=num_envs, batch_size=batch_size
+        config = make_spec("Pong-v5", num_envs=4).config
+        self.assertRaises(
+            ValueError, AtariEnvSpec, config._replace(batch_size=5)
         )
-        self.assertRaises(ValueError, AtariEnvSpec, config)
 
     def test_mode_and_difficulty_defaults_and_overrides(self) -> None:
         spec = make_spec("Breakout-v5")

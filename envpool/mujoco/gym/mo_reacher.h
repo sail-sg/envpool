@@ -56,7 +56,7 @@ class MOReacher : public TimeLimitEnv<EnvSpec<MOReacherFns>>, public MujocoEnv {
   MOReacher(const Spec& spec, int id)
       : TimeLimitEnv(spec, id),
         MujocoEnv(spec.config["base_path"_] + "/mo_gymnasium/mo_reacher.xml", 2,
-                  true, spec.config["max_episode_steps"_], 1),
+                  true, 1, true),
         tip_(mj_name2id(model_, mjOBJ_BODY, "fingertip")) {
     for (int i = 0; i < 4; ++i) {
       auto name = "target" + std::to_string(i + 1);
@@ -64,10 +64,8 @@ class MOReacher : public TimeLimitEnv<EnvSpec<MOReacherFns>>, public MujocoEnv {
     }
   }
 
-  bool RenderCamera(mjvCamera* camera) override {
+  void ConfigureCamera(mjvCamera* camera) const override {
     camera->trackbodyid = 0;
-    ApplyGymnasiumDefaultCameraId(camera);
-    return true;
   }
 
   void MujocoResetModel() override {

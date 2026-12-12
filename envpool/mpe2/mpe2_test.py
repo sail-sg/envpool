@@ -8,18 +8,18 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""All-scenario behavior, randomization and oracle checks for MPE2 v1.1.1."""
+"""All-scenario behavior, randomization and oracle checks for MPE2 v1.2.0."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from contextlib import closing
 from itertools import product
-from pathlib import Path
 from typing import Any
 
-import mpe2
+import mpe2  # noqa: F401  # Registers the PettingZoo aliases.
 import numpy as np
+import pettingzoo
 from absl.testing import absltest
 from scipy.optimize import linear_sum_assignment
 
@@ -39,14 +39,16 @@ from envpool.registration import make_dm, make_gymnasium, make_spec, registry
 class _MPE2Test(absltest.TestCase):
     def test_registry(self) -> None:
         upstream = {
-            p.stem for p in Path(mpe2.__file__).parent.glob("*_v[0-9]*.py")
+            spec.name: spec.id
+            for spec in pettingzoo.parallel_registry.values()
+            if spec.namespace == "mpe"
         }
-        self.assertLen(upstream, 12)
-        self.assertEqual(
-            upstream, {alias.split("/")[1] for _, _, alias in TASKS}
-        )
+        self.assertCountEqual(upstream, [name for name, _, _ in TASKS])
         for name, task_id, alias in TASKS:
             self.assertEqual(registry.specs[task_id], registry.specs[alias])
+            self.assertEqual(
+                registry.specs[task_id], registry.specs[upstream[name]]
+            )
             for continuous in (False, True):
                 oracle = make_oracle(name, continuous_actions=continuous)
                 oracle.reset(seed=1)
@@ -208,7 +210,11 @@ class _MPE2Test(absltest.TestCase):
                 "num_agent_neighbors": 5,
                 "num_landmark_neighbors": 2,
             },
+            "simple_push": {"radius": 0.8, "num_agent_neighbors": 2},
             "simple_world_comm": {
+                "radius": 1.2,
+                "num_agent_neighbors": 3,
+                "num_landmark_neighbors": 4,
                 "num_good": 3,
                 "num_adversaries": 2,
                 "num_obstacles": 2,
@@ -216,6 +222,8 @@ class _MPE2Test(absltest.TestCase):
                 "num_forests": 3,
             },
             "collect_treasure": {
+                "radius": 1.0,
+                "num_landmark_neighbors": 3,
                 "num_collectors": 3,
                 "num_deposits": 3,
                 "num_treasures": 4,
@@ -226,14 +234,25 @@ class _MPE2Test(absltest.TestCase):
         for name, task_id, _ in TASKS:
             if name in settings:
                 for continuous in (False, True):
+                    options = settings[name].copy()
+                    if continuous and name not in {
+                        "simple_formation",
+                        "simple_line",
+                    }:
+                        options.update(knn_mode="masked", radius=1.0)
                     self._alignment(
-                        name,
-                        task_id,
-                        continuous,
-                        17,
-                        steps=64,
-                        **settings[name],
+                        name, task_id, continuous, 17, steps=64, **options
                     )
+        # Radius alone in compact mode changes the role and velocity slots.
+        self._alignment(
+            "simple_tag",
+            "MPE2/SimpleTag-v4",
+            False,
+            17,
+            radius=0.9,
+            num_agent_neighbors=None,
+            num_landmark_neighbors=None,
+        )
 
     def test_render_alignment(self) -> None:
         for name, task_id, _ in TASKS:
@@ -312,8 +331,8 @@ class _MPE2Test(absltest.TestCase):
 
     def test_assignment_population_reduction(self) -> None:
         for name, task_id in (
-            ("simple_line", "MPE2/SimpleLine-v1"),
-            ("simple_formation", "MPE2/SimpleFormation-v1"),
+            ("simple_line", "MPE2/SimpleLine-v2"),
+            ("simple_formation", "MPE2/SimpleFormation-v2"),
         ):
             for n in (9, 17):
                 for continuous in (False, True):
@@ -357,10 +376,13 @@ class _MPE2Test(absltest.TestCase):
             {"N": -2},
             {"local_ratio": -0.1},
             {"num_agent_neighbors": 0},
+            {"radius": 0},
+            {"radius": np.nan},
+            {"knn_mode": "unknown"},
             {"max_num_players": 2},
         ):
             with self.assertRaises(ValueError):
-                make_spec("MPE2/SimpleSpread-v3", **kwargs)
+                make_spec("MPE2/SimpleSpread-v4", **kwargs)
 
     def test_invalid_actions(self) -> None:
         with closing(make_gymnasium("MPE2/SimpleSpeakerListener-v4")) as pool:
@@ -485,7 +507,7 @@ class _MPE2Test(absltest.TestCase):
                 oracle = make_oracle(name, curriculum=True)
                 try:
                     oracle.unwrapped.set_curriculum_stage(2)
-                    # The inherited no-op setter in 1.1.1 keeps stage zero.
+                    # The inherited no-op setter in 1.2.0 keeps stage zero.
                     self.assertEqual(oracle.unwrapped.curriculum_stage, 0)
                 finally:
                     oracle.close()
@@ -562,18 +584,45 @@ class _MPE2Test(absltest.TestCase):
                     terminate_on_success=True,
                     **kwargs,
                 )
-                # The same final physical state must truncate, not terminate,
-                # when success coincides with the configured time limit.
-                self._alignment(
-                    name,
-                    task_id,
-                    True,
-                    59,
-                    steps=len(trajectory) - 1,
-                    policy=policy,
-                    terminate_on_success=True,
-                    **kwargs,
-                )
+                # Replay through both versions with the deadline set to the
+                # observed success step. Only the older ID should truncate.
+                horizon = len(trajectory) - 1
+                title, version = task_id.rsplit("-v", 1)
+                old_id = f"{title}-v{int(version) - 1}"
+                with closing(
+                    make_dm(
+                        old_id,
+                        continuous_actions=True,
+                        seed=59,
+                        max_episode_steps=horizon,
+                        terminate_on_success=True,
+                        **kwargs,
+                    )
+                ) as old:
+                    old.reset()
+
+                    def replay(
+                        raw: Any, old: Any = old, policy: Any = policy
+                    ) -> np.ndarray:
+                        action = policy(raw)
+                        ts = old.step(action)
+                        self.assertEqual(
+                            ts.last()[0], raw.steps + 1 == raw.max_cycles
+                        )
+                        np.testing.assert_array_equal(ts.discount, 1)
+                        return action
+
+                    self._alignment(
+                        name,
+                        task_id,
+                        True,
+                        59,
+                        steps=horizon,
+                        policy=replay,
+                        require_success=True,
+                        terminate_on_success=True,
+                        **kwargs,
+                    )
 
     def test_treasure_pickup_delivery_and_respawn(self) -> None:
         def policy(raw: Any) -> np.ndarray:

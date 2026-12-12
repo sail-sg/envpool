@@ -14,14 +14,14 @@
 """Unit tests for vizdoom environments."""
 
 import os
-from contextlib import chdir, contextmanager
+from contextlib import chdir, closing
 from tempfile import TemporaryDirectory
-from typing import Any, Iterator
+from typing import Any
 
 import numpy as np
 from absl.testing import absltest, parameterized
 
-import envpool.vizdoom.registration as vizdoom_registration
+import envpool.vizdoom.registration  # noqa: F401
 from envpool.python.seed_test_utils import (
     check_seeded_rollouts,
     registered_task_ids,
@@ -71,14 +71,8 @@ class _VizdoomEnvPoolBasicTest(parameterized.TestCase):
         kwargs: dict[str, Any] = {}
         if task_id == "VizdoomCustom-v1":
             # The custom factory requires caller-supplied scenario files.
-            kwargs = {
-                "cfg_path": os.path.join(
-                    vizdoom_registration.maps_path, "basic.cfg"
-                ),
-                "wad_path": os.path.join(
-                    vizdoom_registration.maps_path, "basic.wad"
-                ),
-            }
+            basic = make_spec("Basic-v1").config
+            kwargs = {"cfg_path": basic.cfg_path, "wad_path": basic.wad_path}
         # The engine writes _vizdoom in cwd, as in the render test harness.
         with (
             TemporaryDirectory(prefix="vizdoom-seed-") as directory,
@@ -102,20 +96,10 @@ class _VizdoomEnvPoolBasicTest(parameterized.TestCase):
         ):
             make_gym("Cig-v1", num_envs=1, game_args="")
 
-    @contextmanager
-    def _managed_env(self, env: Any) -> Iterator[Any]:
-        try:
-            yield env
-        finally:
-            env.close()
-
-    def get_path(self, path: str) -> str:
-        return os.path.join("envpool", "vizdoom", "maps", path)
-
     def test_timelimit(
         self, num_envs: int = 5, max_episode_steps: int = 10
     ) -> None:
-        with self._managed_env(
+        with closing(
             make_gym(
                 "D1Basic-v1",
                 num_envs=num_envs,
@@ -162,7 +146,7 @@ class _VizdoomEnvPoolBasicTest(parameterized.TestCase):
     ) -> None:
         if render:
             os.makedirs("img", exist_ok=True)
-        with self._managed_env(
+        with closing(
             make_gym(
                 "D1Basic-v1",
                 num_envs=num_envs,
@@ -200,21 +184,19 @@ class _VizdoomEnvPoolBasicTest(parameterized.TestCase):
                     obs[done_id] = env.reset(done_id)[0].transpose(0, 2, 3, 1)
 
     def test_d3_action_space(self) -> None:
-        with self._managed_env(
-            make_gym("D3Battle-v1", use_combined_action=True)
-        ) as env:
+        with closing(make_gym("D3Battle-v1", use_combined_action=True)) as env:
             action_num = env.action_space.n
-        with self._managed_env(
+        with closing(
             make_gym("D3Battle-v1", use_combined_action=True, force_speed=True)
         ) as env:
             assert env.action_space.n * 2 == action_num
 
     def test_delta_action_space(self) -> None:
-        with self._managed_env(
+        with closing(
             make_gym("Deathmatch-v1", use_combined_action=True)
         ) as env:
             action_num = env.action_space.n
-        with self._managed_env(
+        with closing(
             make_gym(
                 "Deathmatch-v1",
                 use_combined_action=True,
@@ -224,7 +206,7 @@ class _VizdoomEnvPoolBasicTest(parameterized.TestCase):
             )
         ) as env:
             assert env.action_space.n == 11 * action_num
-        with self._managed_env(
+        with closing(
             make_gym(
                 "Deathmatch-v1",
                 use_combined_action=True,
@@ -235,7 +217,7 @@ class _VizdoomEnvPoolBasicTest(parameterized.TestCase):
             )
         ) as env:
             assert env.action_space.n == 121 * action_num
-        with self._managed_env(
+        with closing(
             make_gym(
                 "Deathmatch-v1",
                 use_combined_action=False,
@@ -247,28 +229,20 @@ class _VizdoomEnvPoolBasicTest(parameterized.TestCase):
         ) as env:
             assert env.action_space.shape[0] == 20
 
-    def test_obs_space(self) -> None:
-        with self._managed_env(
-            make_dm(
-                "Deathmatch-v1",
-                use_combined_action=True,
-            )
-        ) as env:
-            assert env.observation_spec().obs.shape[0] == 3 * 4
-            env.reset()
-            assert (
-                env.step(np.array([0]), np.array([0])).observation.obs.shape[1]
-                == 3 * 4
-            )
-        with self._managed_env(
-            make_dm("D1Basic-v1", use_combined_action=True)
-        ) as env:
-            assert env.observation_spec().obs.shape[0] == 1 * 4
-            env.reset()
-            assert (
-                env.step(np.array([0]), np.array([0])).observation.obs.shape[1]
-                == 1 * 4
-            )
+    def test_observation_at_time_limit(self) -> None:
+        for task, channels in (("Deathmatch-v1", 12), ("D1Basic-v1", 4)):
+            with (
+                self.subTest(task=task),
+                closing(
+                    make_dm(task, use_combined_action=True, max_episode_steps=1)
+                ) as env,
+            ):
+                self.assertEqual(env.observation_spec().obs.shape[0], channels)
+                env.reset()
+                ts = env.step(np.array([0]))
+                self.assertEqual(ts.observation.obs.shape[1], channels)
+                self.assertTrue(ts.last()[0])
+                self.assertEqual(ts.discount[0], 1)
 
     def test_action_spec(self) -> None:
         spec = make_spec("D1Basic-v1", use_combined_action=True)
@@ -276,65 +250,53 @@ class _VizdoomEnvPoolBasicTest(parameterized.TestCase):
         assert action_spec.num_values == 6
         assert np.issubdtype(action_spec.dtype, np.integer)
 
-    def test_explicit_reset_with_episodic_life_gymnasium(self) -> None:
-        with self._managed_env(
+    def test_death_and_explicit_reset_with_episodic_life(self) -> None:
+        with closing(
             make_gym(
-                "D1Basic-v1",
-                num_envs=1,
-                seed=42,
+                "TakeCover-v1",
                 episodic_life=True,
-                use_combined_action=True,
+                reward_config={"DEATHCOUNT": (-1.0, 0.0)},
+                selected_weapon_reward_config={},
             )
         ) as env:
-            env.reset()
-            tracked_keys = [
-                "AMMO2",
-                "HEALTH",
-                "HITCOUNT",
-                "KILLCOUNT",
-                "SELECTED_WEAPON_AMMO",
-            ]
-
-            def scalar(info: dict, key: str) -> float:
-                return float(np.asarray(info[key]).reshape(-1)[0])
-
-            action_id = None
-            changed_key = None
-            baseline_value = None
-            changed_value = None
-
-            for candidate in range(env.action_space.n):
-                _, baseline_info = env.reset()
-                for _ in range(64):
-                    _, _, terminated, truncated, info = env.step(
-                        np.array([candidate], dtype=int)
-                    )
-                    for key in tracked_keys:
-                        current = scalar(info, key)
-                        baseline = scalar(baseline_info, key)
-                        if current != baseline:
-                            action_id = candidate
-                            changed_key = key
-                            baseline_value = baseline
-                            changed_value = current
-                            break
-                    if changed_key is not None or terminated[0] or truncated[0]:
-                        break
-                if changed_key is not None:
+            idle = np.zeros((1, 2))
+            _, start = env.reset()
+            for _ in range(525):
+                _, _, terminated, truncated, info = env.step(idle)
+                self.assertFalse(terminated[0] or truncated[0])
+                if info["HEALTH"][0] < start["HEALTH"][0]:
                     break
+            else:
+                self.fail("No damage while standing still")
+            _, reset = env.reset()
+            self.assertEqual(reset["HEALTH"][0], start["HEALTH"][0])
 
-            assert changed_key is not None
-            assert baseline_value is not None
-            assert changed_value is not None
-            _, reset_info = env.reset()
-            self.assertEqual(
-                scalar(reset_info, changed_key),
-                baseline_value,
-                msg=(
-                    f"action={action_id}, key={changed_key}, "
-                    f"changed={changed_value}, baseline={baseline_value}"
-                ),
-            )
+            for _ in range(525):
+                _, reward, terminated, truncated, info = env.step(idle)
+                self.assertFalse(truncated[0])
+                if terminated[0]:
+                    self.assertEqual(info["DEATHCOUNT"][0], 1)
+                    self.assertEqual(info["HEALTH"][0], 0)
+                    self.assertEqual(reward[0], -1)
+                    break
+                self.assertEqual(reward[0], 0)
+            else:
+                self.fail("Standing still never ended the episode")
+            self.assertEqual(env.reset()[1]["DEATHCOUNT"][0], 0)
+
+        # Dying on the damaging floor costs a frag, one death and all
+        # remaining health, even when it also ends the last decision.
+        with closing(
+            make_gym("D1Basic-v1", frame_skip=2100, max_episode_steps=1)
+        ) as env:
+            _, start = env.reset()
+            _, reward, terminated, truncated, info = env.step(np.zeros((1, 3)))
+            self.assertEqual(info["HEALTH"][0], 0)
+            self.assertEqual(info["DEATHCOUNT"][0], 1)
+            self.assertEqual(info["FRAGCOUNT"][0], -1)
+            expected = -1.5 - 0.75 - 0.003 * start["HEALTH"][0]
+            self.assertAlmostEqual(reward[0], expected, places=6)
+            self.assertTrue(terminated[0] and truncated[0])
 
 
 if __name__ == "__main__":

@@ -85,7 +85,7 @@ struct FeatureRow {
     const KinematicObservationConfig& config);
 [[nodiscard]] std::vector<float> ObserveTimeToCollision(
     const Road& road, const Vehicle& observer, double time_quantization,
-    double horizon);
+    int time_count);
 
 [[nodiscard]] double FeatureValue(const FeatureRow& row,
                                   KinematicFeature feature);

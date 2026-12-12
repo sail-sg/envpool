@@ -46,12 +46,9 @@ def _git(*args: str) -> str:
 
 
 def _bazel(*args: str) -> str:
-    env = os.environ.copy()
-    env.setdefault("USE_BAZEL_VERSION", "9.2.0")
     return subprocess.check_output(
         ["bazelisk", *args],
         cwd=REPO_ROOT,
-        env=env,
         text=True,
     ).strip()
 

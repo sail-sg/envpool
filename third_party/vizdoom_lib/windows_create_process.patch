@@ -28,14 +28,16 @@
  #define INSTANCE_ID_LENGTH 10
 --- src/lib/ViZDoomController.cpp
 +++ src/lib/ViZDoomController.cpp
-@@ -30,11 +30,41 @@
-
+@@ -31,6 +31,8 @@
  #include <boost/algorithm/string.hpp>
  #include <boost/chrono.hpp>
 +#include <boost/filesystem.hpp>
  #include <boost/lexical_cast.hpp>
+ #include <ctime>
+ #include <random>
 +#include <stdexcept>
 
+@@ -41,6 +43,34 @@
 
  namespace vizdoom {
 
@@ -70,7 +72,7 @@
      namespace bal       = boost::algorithm;
      namespace bc        = boost::chrono;
      namespace bfs       = boost::filesystem;
-@@ -1471,11 +1501,30 @@
+@@ -1513,11 +1543,30 @@
 
      void DoomController::launchDoom() {
          try {

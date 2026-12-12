@@ -489,19 +489,18 @@ class GoBoard {
     return std::count(territory.begin(), territory.end(), 0);
   }
 
-  std::array<float, 2> ColorRewards() const {
+  std::array<float, 2> ColorRewards(bool allow_draw = false) const {
     if (!IsTerminal()) {
       return {};
     }
     const auto [black_score, white_score] = AreaScores();
-    std::array<float, 2> rewards = black_score - komi_ > white_score
-                                       ? std::array<float, 2>{1.0f, -1.0f}
-                                       : std::array<float, 2>{-1.0f, 1.0f};
-    if (is_psk_) {
-      rewards = {-1.0f, -1.0f};
-      rewards[Color()] = 1.0f;
+    if (allow_draw && !is_psk_ && black_score - white_score == komi_) {
+      return {};
     }
-    return rewards;
+    bool black_wins =
+        is_psk_ ? Color() == 0 : black_score - komi_ > white_score;
+    float result = black_wins ? 1.0f : -1.0f;
+    return {result, -result};
   }
 
   std::array<int, 2> AreaScores() const {
