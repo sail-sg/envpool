@@ -236,7 +236,7 @@ register(
     dm_cls="NativeAttributesDMEnvPool",
     gymnasium_cls="NativeAttributesGymnasiumEnvPool",
     scenario="lane_keeping",
-    duration=20,
+    max_episode_steps=200,
     simulation_frequency=10,
     policy_frequency=10,
     screen_width=600,
@@ -359,7 +359,7 @@ register(
     dm_cls="NativeTTC5DMEnvPool",
     gymnasium_cls="NativeTTC5GymnasiumEnvPool",
     scenario="two_way",
-    duration=15,
+    max_episode_steps=15,
     **_NATIVE_COMMON,
 )
 

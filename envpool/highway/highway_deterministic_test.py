@@ -144,7 +144,10 @@ class _HighwayDeterministicTest(absltest.TestCase):
 
     def test_lane_keeping_limit(self) -> None:
         # Gymnasium wraps the upstream task in a 200-step TimeLimit.
-        for kwargs, limit in (({}, 200), ({"max_episode_steps": 2}, 2)):
+        for kwargs, limit in (
+            ({}, 200),
+            ({"policy_frequency": 1, "max_episode_steps": 22}, 22),
+        ):
             with closing(make_dm("LaneKeeping-v0", **kwargs)) as env:
                 action = np.zeros((1, 1), np.float32)
                 env.reset()
