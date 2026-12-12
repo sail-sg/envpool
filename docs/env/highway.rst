@@ -84,6 +84,15 @@ curbs and spots and simulates each drive until parking, collision or timeout.
 When a sensor ray is parallel to a curb, the upstream solver can report
 a hit at both origins. The test discards that hit if the origins differ.
 
+.. figure:: ../_static/render_samples/random_road_official_compare.png
+    :width: 700px
+    :align: center
+    :alt: A car leaving a green parking spot, with sensor rays and a blue goal
+
+    EnvPool (left) and highway-env (right) after two actions on the same
+    road. Black rays measure the distance to the curb. The yellow line
+    points to the blue parking spot.
+
 All Highway tasks honor shorter ``max_episode_steps`` limits. A pure timeout
 keeps the ``dm_env`` discount at 1. Continuous tasks reject non-finite
 controls before advancing any environment in the batch.
@@ -144,7 +153,7 @@ Available Tasks
 * ``RacetrackLarge-v1``; alias: ``racetrack-large-v1``
 * ``RacetrackOval-v0``; alias: ``racetrack-oval-v0``
 * ``RacetrackOval-v1``; alias: ``racetrack-oval-v1``
-* ``RandomRoad-v0`` (``random-road-v0``)
+* ``RandomRoad-v0`` (alias ``random-road-v0``)
 * ``Roundabout-v0``; alias: ``roundabout-v0``
 * ``Roundabout-v1``; alias: ``roundabout-v1``
 * ``RoundaboutGeneric-v0``; alias: ``roundabout-generic-v0``
@@ -163,8 +172,9 @@ Correctness Tests
 * The transition checks initialize the upstream road, vehicles and goals from
   native state. Both environments then step independently. The straight-road
   checks include changes in lane count, traffic and policy frequency.
-* Render checks compare RGB frames at reset and after stepping. They bound
-  whole-frame color error and check both images for nearby matching colors,
-  so a missing parking goal or a misplaced vehicle fails even on a large
-  canvas. Batch selection and rendering without changing state are checked
-  separately.
+* Render checks bound mean RGB error to 2 out of 255, then check both
+  images for nearby matching colors. Within a two-pixel radius, any
+  residual error must total at most 16 black-to-white pixel differences.
+  This allows a rotated parking spot to partly cover a thin curb while
+  detecting missing objects even on a large canvas. Batch selection and
+  rendering without changing state are checked separately.

@@ -263,20 +263,21 @@ def assert_render_matches(pool: Any, oracle: Any, label: str) -> None:
     delta = np.abs(actual.astype(np.int16) - expected)
     assert delta.mean() <= 2, f"{label}: RGB mean error {delta.mean()}"
     y, x = (delta > 8).any(axis=-1).nonzero()
-    # Rotated sprite and lane edges can move by two pixels. At most eight
-    # pixels had no nearby color match. Check both directions so added and
-    # missing objects fail equally (the parking goal alone covers 196 pixels).
+    # A rotated parking spot can hide part of a one-pixel curb. Measure
+    # the remaining contrast after allowing two pixels of edge movement,
+    # in both directions. Budget the equivalent of 16 black-to-white pixels.
+    # Removing just the goal line scored 29, the vehicle 41 and the goal 165.
     offsets = np.arange(-2, 3)
     rows = np.clip(y[:, None] + offsets, 0, actual.shape[0] - 1)
     cols = np.clip(x[:, None] + offsets, 0, actual.shape[1] - 1)
     for source, target in ((actual, expected), (expected, actual)):
         colors = source[y, x].astype(np.int16)[:, None, None, :]
         neighbors = target[rows[:, :, None], cols[:, None, :]]
-        matches = (np.abs(colors - neighbors) <= 8).all(axis=-1)
-        missing = np.count_nonzero(~matches.any(axis=(1, 2)))
-        assert missing <= 16, (
-            f"{label}: {missing} pixels lack a nearby color match"
-        )
+        difference = np.abs(colors - neighbors)
+        matches = (difference <= 8).all(axis=-1).any(axis=(1, 2))
+        residual = difference[~matches].sum(axis=-1).min(axis=(1, 2))
+        error = residual.sum() / (3 * 255)
+        assert error <= 16, f"{label}: local RGB error {error:.2f}"
 
 
 def sync_highway(oracle: gym.Env, pool: Any) -> None:
