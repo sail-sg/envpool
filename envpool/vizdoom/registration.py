@@ -17,14 +17,19 @@ import os
 
 from envpool.registration import asset_base_path, package_base_path, register
 
-_VIZDOOM_BASE_PATH = asset_base_path("envpool_assets", "vizdoom/maps")
+_VIZDOOM_BASE_PATH = asset_base_path("envpool_assets", "vizdoom/maps/basic.wad")
 maps_path = os.path.join(_VIZDOOM_BASE_PATH, "vizdoom", "maps")
+_config_path = os.path.join(
+    asset_base_path("envpool_assets", "vizdoom/maps/basic.cfg"),
+    "vizdoom",
+    "maps",
+)
 
 
 def _vizdoom_game_list() -> list[str]:
     return [
         game.replace(".cfg", "")
-        for game in sorted(os.listdir(maps_path))
+        for game in sorted(os.listdir(_config_path))
         if game.endswith(".cfg")
         and os.path.exists(
             os.path.join(maps_path, game.replace(".cfg", ".wad"))
@@ -37,7 +42,7 @@ for game in _vizdoom_game_list() + ["vizdoom_custom"]:
     if game == "vizdoom_custom":
         cfg_path = wad_path = ""
     else:
-        cfg_path = os.path.join(maps_path, f"{game}.cfg")
+        cfg_path = os.path.join(_config_path, f"{game}.cfg")
         wad_path = os.path.join(maps_path, f"{game}.wad")
     register(
         task_id=f"{name}-v1",

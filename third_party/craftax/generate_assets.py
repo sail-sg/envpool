@@ -26,7 +26,7 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     lines = [
-        "// Generated from Craftax v1.6.1 assets; MIT license.",
+        "// Generated from Craftax assets; MIT license.",
         '#include "envpool/crafter/renderer.h"',
         "namespace craftax {",
     ]

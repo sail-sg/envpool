@@ -27,7 +27,7 @@ load("//third_party/lab2d:repositories.bzl", "lab2d_repositories")
 load("//third_party/mjlab:repositories.bzl", "mjlab_repositories")
 load("//third_party/pettingzoo:repositories.bzl", "pettingzoo_repositories")
 load("//third_party/qt:qt_configure.bzl", "qt_configure")
-load("//third_party/vizdoom:repo.bzl", "vizdoom_archive")
+load("//third_party/vizdoom:repo.bzl", "vizdoom_repositories")
 
 def workspace():
     """Load requested packages."""
@@ -44,9 +44,9 @@ def workspace():
         http_archive,
         name = "mpe2_upstream",
         type = "tar.gz",
-        sha256 = "319d1899d86a2ff8a88d322f55424a0ec95bc0ceea013d32686ca6ee9aeeeedb",
-        strip_prefix = "MPE2-1.1.1",
-        urls = ["https://codeload.github.com/Farama-Foundation/MPE2/tar.gz/refs/tags/v1.1.1"],
+        sha256 = "5244b02a4d8d106575440e417ced9b62491ea8be3079650406e9ad1e2396fe29",
+        strip_prefix = "MPE2-1.2.0",
+        urls = ["https://codeload.github.com/Farama-Foundation/MPE2/tar.gz/refs/tags/v1.2.0"],
         build_file = "//third_party/mpe2:mpe2.BUILD",
     )
     maybe(
@@ -427,47 +427,7 @@ perl -Iperllib -I. macros/macros.pl version.mac 'macros/*.mac' 'output/*.mac'
         ],
     )
 
-    maybe(
-        vizdoom_archive,
-        name = "vizdoom",
-        patch_args = [
-            "-p0",
-            "-l",
-        ],
-        patch_tool = "patch",
-        sha256 = "76ddf186d7f093ef85cbcb0e7e387757d60e45190eb5da6d075aab31ffc316ed",
-        strip_prefix = "ViZDoom-1.3.0/src/vizdoom/",
-        urls = [
-            "https://github.com/Farama-Foundation/ViZDoom/archive/refs/tags/1.3.0.tar.gz",
-        ],
-        build_file = "//third_party/vizdoom:vizdoom.BUILD",
-        patches = [
-            "//third_party/vizdoom:sdl_thread.patch",
-            "//third_party/vizdoom:windows_msvc_compat.patch",
-            "//third_party/vizdoom:concurrent_runtime_directory.patch",
-            "//third_party/vizdoom:macos_registration_sections.patch",
-        ],
-    )
-
-    maybe(
-        http_archive,
-        name = "vizdoom_lib",
-        patch_args = [
-            "-p0",
-            "-l",
-        ],
-        patches = [
-            "//third_party/vizdoom_lib:windows_create_process.patch",
-            "//third_party/vizdoom_lib:unique_instance_ids.patch",
-            "//third_party/vizdoom_lib:failed_init_cleanup.patch",
-        ],
-        sha256 = "76ddf186d7f093ef85cbcb0e7e387757d60e45190eb5da6d075aab31ffc316ed",
-        strip_prefix = "ViZDoom-1.3.0/",
-        urls = [
-            "https://github.com/Farama-Foundation/ViZDoom/archive/refs/tags/1.3.0.tar.gz",
-        ],
-        build_file = "//third_party/vizdoom_lib:vizdoom_lib.BUILD",
-    )
+    vizdoom_repositories()
 
     maybe(
         http_archive,
@@ -602,11 +562,11 @@ perl -Iperllib -I. macros/macros.pl version.mac 'macros/*.mac' 'output/*.mac'
     maybe(
         http_archive,
         name = "metaworld_assets",
-        sha256 = "fbcfbb07eacec784f32c0efa5dcaa0ee361a39ada8780298aedde3ad7ef40417",
-        strip_prefix = "Metaworld-3.1.1",
+        sha256 = "c1d286cc62daf3154fa42f6bc498b299aa09c9dc277f4747aaf072f1feaa3801",
+        strip_prefix = "Metaworld-3.1.2",
         urls = [
-            "https://github.com/Farama-Foundation/Metaworld/archive/refs/tags/v3.1.1.tar.gz",
-            "https://codeload.github.com/Farama-Foundation/Metaworld/tar.gz/refs/tags/v3.1.1",
+            "https://github.com/Farama-Foundation/Metaworld/archive/refs/tags/v3.1.2.tar.gz",
+            "https://codeload.github.com/Farama-Foundation/Metaworld/tar.gz/refs/tags/v3.1.2",
         ],
         build_file = "//third_party/metaworld_assets:metaworld_assets.BUILD",
     )

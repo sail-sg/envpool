@@ -45,6 +45,7 @@ class ReacherEnvFns {
   static decltype(auto) StateSpec(const Config& conf) {
     mjtNum inf = std::numeric_limits<mjtNum>::infinity();
     return MakeDict(
+        TerminationSpec(conf),
         "obs"_.Bind(
             StackSpec(Spec<mjtNum>({conf["obs_include_z_distance"_] ? 11 : 10},
                                    {-inf, inf}),
@@ -67,16 +68,14 @@ using ReacherPixelEnvFns = PixelObservationEnvFns<ReacherEnvFns>;
 using ReacherPixelEnvSpec = EnvSpec<ReacherPixelEnvFns>;
 
 template <typename EnvSpecT, bool kFromPixels>
-class ReacherEnvBase : public Env<EnvSpecT>, public MujocoEnv {
+class ReacherEnvBase : public TimeLimitEnv<EnvSpecT>, public MujocoEnv {
  protected:
-  using Base = Env<EnvSpecT>;
-  using Base::Allocate;
+  using Base = TimeLimitEnv<EnvSpecT>;
   using Base::gen_;
   using Base::spec_;
 
   int id_fingertip_, id_target_;
   bool reward_after_step_, obs_include_z_distance_;
-  bool gymnasium_v5_render_camera_;
   mjtNum ctrl_cost_weight_, dist_cost_weight_, reset_goal_scale_;
   std::uniform_real_distribution<> dist_qpos_, dist_qvel_, dist_goal_;
 
@@ -85,20 +84,12 @@ class ReacherEnvBase : public Env<EnvSpecT>, public MujocoEnv {
   using Action = typename Base::Action;
 
   ReacherEnvBase(const Spec& spec, int env_id)
-      : Env<EnvSpecT>(spec, env_id),
-        MujocoEnv(
-            std::string(spec.config["base_path"_]) + "/mujoco/assets_gym/" +
-                std::string(spec.config["xml_file"_]),
-            spec.config["frame_skip"_], spec.config["post_constraint"_],
-            spec.config["max_episode_steps"_], spec.config["frame_stack"_],
-            RenderWidthOrDefault<kFromPixels>(spec.config),
-            RenderHeightOrDefault<kFromPixels>(spec.config),
-            RenderCameraIdOrDefault<kFromPixels>(spec.config)),
+      : Base(spec, env_id),
+        MujocoEnv(spec.config),
         id_fingertip_(mj_name2id(model_, mjOBJ_XBODY, "fingertip")),
         id_target_(mj_name2id(model_, mjOBJ_XBODY, "target")),
         reward_after_step_(spec.config["reward_after_step"_]),
         obs_include_z_distance_(spec.config["obs_include_z_distance"_]),
-        gymnasium_v5_render_camera_(spec.config["gymnasium_v5_render_camera"_]),
         ctrl_cost_weight_(spec.config["ctrl_cost_weight"_]),
         dist_cost_weight_(spec.config["dist_cost_weight"_]),
         reset_goal_scale_(spec.config["reset_goal_scale"_]),
@@ -132,22 +123,13 @@ class ReacherEnvBase : public Env<EnvSpecT>, public MujocoEnv {
 #endif
   }
 
-  bool RenderCamera(mjvCamera* camera) override {
-    if (!gymnasium_v5_render_camera_) {
-      return false;
-    }
+  void ConfigureCamera(mjvCamera* camera) const override {
     camera->trackbodyid = 0;
-    ApplyGymnasiumDefaultCameraId(camera);
-    return true;
   }
 
-  bool IsDone() override { return done_; }
-
   void Reset() override {
-    done_ = false;
-    elapsed_step_ = 0;
     MujocoReset();
-    WriteState(0.0, 0.0, 0.0, true);
+    WriteState(0.0, 0.0, 0.0);
   }
 
   void Step(const Action& action) override {
@@ -172,10 +154,8 @@ class ReacherEnvBase : public Env<EnvSpecT>, public MujocoEnv {
       ctrl_cost += ctrl_cost_weight_ * act[i] * act[i];
     }
 
-    // reward and done
     auto reward = static_cast<float>(-dist_cost - ctrl_cost);
-    done_ = (++elapsed_step_ >= max_episode_steps_);
-    WriteState(reward, ctrl_cost, dist_cost, false);
+    WriteState(reward, ctrl_cost, dist_cost);
   }
 
  private:
@@ -187,10 +167,9 @@ class ReacherEnvBase : public Env<EnvSpecT>, public MujocoEnv {
         data_->xpos[id_fingertip_ * 3 + 2] - data_->xpos[id_target_ * 3 + 2]};
   }
 
-  void WriteState(float reward, mjtNum ctrl_cost, mjtNum dist_cost,
-                  bool reset) {
-    auto state = Allocate();
-    state["reward"_] = reward;
+  void WriteState(float reward, mjtNum ctrl_cost, mjtNum dist_cost) {
+    const bool reset = this->CurrentStep() == 0;
+    auto state = this->Transition(reward, false);
     // obs
     if constexpr (kFromPixels) {
       auto obs_pixels = state["obs:pixels"_];

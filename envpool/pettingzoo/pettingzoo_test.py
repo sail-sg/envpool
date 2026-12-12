@@ -28,9 +28,17 @@ from envpool.registration import make_gymnasium
 
 class _PettingZooTest(absltest.TestCase):
     def test_registry(self) -> None:
-        self.assertCountEqual(TASKS, pettingzoo.aec_registry)
         self.assertCountEqual(
-            TASKS.values(), registered_task_ids("envpool.pettingzoo")
+            TASKS,
+            [
+                task
+                for task in pettingzoo.aec_registry
+                if not task.startswith("mpe/")
+            ],
+        )
+        self.assertCountEqual(
+            envpool.pettingzoo.TASKS.values(),
+            registered_task_ids("envpool.pettingzoo"),
         )
 
     def test_batched_rollouts(self) -> None:
@@ -237,8 +245,8 @@ class _PettingZooTest(absltest.TestCase):
             "classic/hanabi-v5",
             "butterfly/pistonball-v6",
             "butterfly/cooperative_pong-v6",
-            "sisl/pursuit-v5",
-            "sisl/multiwalker-v9",
+            "sisl/pursuit-v6",
+            "sisl/multiwalker-v10",
         ):
             with (
                 self.subTest(task=task),

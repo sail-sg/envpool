@@ -80,6 +80,7 @@ cc_library(
     deps = [
         ":official_lane",
         ":official_scene",
+        "@marchingcubecpp",
     ],
 )
 

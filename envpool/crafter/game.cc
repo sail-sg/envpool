@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 //
-// Adapted from Craftax v1.6.1, copyright (c) 2024 Michael Matthews, MIT.
+// Adapted from Craftax v1.7.0, copyright (c) 2024 Michael Matthews, MIT.
 
 #include "envpool/crafter/game.h"
 
@@ -120,6 +120,52 @@ float Game::Step(int action) {
   const float reward = params.classic ? ClassicStep(action) : FullStep(action);
   SampleRenderSeed();
   return reward;
+}
+
+bool Game::Attack(Pos pos, const std::array<float, 3>& damage, bool can_eat) {
+  // In both games class 0 is passive, 1 is melee and 2 is ranged.
+  // Classic mobs are type 0, with no elemental defense and shared achievements.
+  const std::array<std::vector<Mob>*, 3> groups{
+      &state.passive_mobs, &state.melee_mobs, &state.ranged_mobs};
+  const std::array<int, 3> counts{
+      params.max_passive_mobs, params.max_melee_mobs, params.max_ranged_mobs};
+  bool attacked = false;
+  bool killed_monster = false;
+  for (int g = 0; g < 3; ++g) {
+    auto begin = groups[g]->begin() + state.player_level * counts[g];
+    auto end = begin + counts[g];
+    auto mob = std::find_if(begin, end, [pos](const Mob& m) {
+      return m.mask && m.position == pos;
+    });
+    if (mob == end) {
+      continue;
+    }
+    attacked = true;
+    float amount = 0;
+    const auto& defense = full::MOB_TYPE_DEFENSE_MAPPING[mob->type_id][g];
+    for (int i = 0; i < 3; ++i) {
+      amount += (1.0f - defense[i]) * damage[i];
+    }
+    mob->health -= amount;
+    if (mob->health > 0) {
+      continue;
+    }
+    mob->mask = false;
+    SetMob(pos, false);
+    if (g == 0) {
+      if (!can_eat) {
+        continue;
+      }
+      state.EatCow(params.classic ? 9 : 7 + 2 * state.player_dexterity);
+    } else {
+      killed_monster = true;
+    }
+    state.achievements[full::MOB_ACHIEVEMENT_MAP[g][mob->type_id]] = 1u;
+  }
+  if (!params.classic && killed_monster) {
+    ++state.monsters_killed[state.player_level];
+  }
+  return attacked;
 }
 
 bool Game::Done() const {

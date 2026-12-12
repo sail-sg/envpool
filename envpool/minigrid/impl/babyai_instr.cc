@@ -322,7 +322,9 @@ std::string BabyAIPutNextInstr::Surface(const BabyAILevelTask& env) {
 
 void BabyAIPutNextInstr::ResetVerifier(const BabyAILevelTask& env) {
   BabyAIActionInstr::ResetVerifier(env);
-  pre_carrying_ = WorldObj();
+  // A newly activated instruction has no previous carrying state, except
+  // for the object supplied at reset in Carrying-v1.
+  active_ = env.kVerifierV1;
   desc_move_.FindMatchingObjs(env);
   desc_fixed_.FindMatchingObjs(env);
 }
@@ -357,20 +359,15 @@ void BabyAIPutNextInstr::Validate(const BabyAILevelTask& env,
 int BabyAIPutNextInstr::NumNavsNeeded() const { return 2; }
 
 BabyAIStatus BabyAIPutNextInstr::VerifyAction(const BabyAILevelTask& env,
-                                              Act action, const WorldObj&
-                                              /*pre_carrying*/) {
-  const WorldObj pre_carrying = pre_carrying_;
-  pre_carrying_ = env.Carrying();
-  if (strict_ && action == kPickup && env.Carrying().GetType() != kEmpty) {
+                                              Act action,
+                                              const WorldObj& pre_carrying) {
+  bool was_active = std::exchange(active_, true);
+  if (strict_ && action == kPickup && env.Carrying().GetType() != kEmpty &&
+      !desc_move_.HasUid(env.Carrying().GetUid())) {
     return BabyAIStatus::kFailure;
   }
-  if (action != kDrop) {
-    return BabyAIStatus::kContinue;
-  }
-  if (pre_carrying.GetType() == kEmpty) {
-    return BabyAIStatus::kContinue;
-  }
-  if (!desc_move_.HasUid(pre_carrying.GetUid())) {
+  if (!was_active || action != kDrop || pre_carrying.GetType() == kEmpty ||
+      !desc_move_.HasUid(pre_carrying.GetUid())) {
     return BabyAIStatus::kContinue;
   }
   for (const Pos& pos_a : desc_move_.ObjPossForUid(pre_carrying.GetUid())) {
@@ -431,57 +428,26 @@ std::string BabyAIBeforeInstr::Surface(const BabyAILevelTask& env) {
 BabyAIStatus BabyAIBeforeInstr::Verify(const BabyAILevelTask& env, Act action,
                                        const WorldObj& pre_carrying) {
   if (a_done_ == BabyAIStatus::kSuccess) {
-    b_done_ = instr_b_->Verify(env, action, pre_carrying);
-    if (b_done_ == BabyAIStatus::kFailure) {
-      return BabyAIStatus::kFailure;
-    }
-    if (b_done_ == BabyAIStatus::kSuccess) {
-      return BabyAIStatus::kSuccess;
-    }
-  } else {
-    a_done_ = instr_a_->Verify(env, action, pre_carrying);
-    if (a_done_ == BabyAIStatus::kFailure) {
-      return BabyAIStatus::kFailure;
-    }
-    if (a_done_ == BabyAIStatus::kSuccess) {
-      return Verify(env, action, pre_carrying);
-    }
-    if (strict_ &&
-        instr_b_->Verify(env, action, pre_carrying) == BabyAIStatus::kSuccess) {
-      return BabyAIStatus::kFailure;
-    }
+    return instr_b_->Verify(env, action, pre_carrying);
   }
-  return BabyAIStatus::kContinue;
+  a_done_ = instr_a_->Verify(env, action, pre_carrying);
+  if (a_done_ == BabyAIStatus::kSuccess) {
+    // A single action can satisfy both instructions. In v1, opening the
+    // first door does not count as opening the wrong second door.
+    auto result = instr_b_->Verify(env, action, pre_carrying);
+    return env.kVerifierV1 && result == BabyAIStatus::kFailure
+               ? BabyAIStatus::kContinue
+               : result;
+  }
+  if (strict_ && a_done_ == BabyAIStatus::kContinue &&
+      instr_b_->Verify(env, action, pre_carrying) == BabyAIStatus::kSuccess) {
+    return BabyAIStatus::kFailure;
+  }
+  return a_done_;
 }
 
 std::string BabyAIAfterInstr::Surface(const BabyAILevelTask& env) {
-  return instr_a_->Surface(env) + " after you " + instr_b_->Surface(env);
-}
-
-BabyAIStatus BabyAIAfterInstr::Verify(const BabyAILevelTask& env, Act action,
-                                      const WorldObj& pre_carrying) {
-  if (b_done_ == BabyAIStatus::kSuccess) {
-    a_done_ = instr_a_->Verify(env, action, pre_carrying);
-    if (a_done_ == BabyAIStatus::kSuccess) {
-      return BabyAIStatus::kSuccess;
-    }
-    if (a_done_ == BabyAIStatus::kFailure) {
-      return BabyAIStatus::kFailure;
-    }
-  } else {
-    b_done_ = instr_b_->Verify(env, action, pre_carrying);
-    if (b_done_ == BabyAIStatus::kFailure) {
-      return BabyAIStatus::kFailure;
-    }
-    if (b_done_ == BabyAIStatus::kSuccess) {
-      return Verify(env, action, pre_carrying);
-    }
-    if (strict_ &&
-        instr_a_->Verify(env, action, pre_carrying) == BabyAIStatus::kSuccess) {
-      return BabyAIStatus::kFailure;
-    }
-  }
-  return BabyAIStatus::kContinue;
+  return instr_b_->Surface(env) + " after you " + instr_a_->Surface(env);
 }
 
 std::string BabyAIAndInstr::Surface(const BabyAILevelTask& env) {

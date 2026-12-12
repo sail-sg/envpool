@@ -378,7 +378,6 @@ jobs:
       MESA_GL_VERSION_OVERRIDE: 4.5COMPAT
       MSYS2_ARG_CONV_EXCL: "*"
       MSYS_NO_PATHCONV: "1"
-      USE_BAZEL_VERSION: "9.2.0"
     steps:
       - uses: actions/checkout@v7
         with:

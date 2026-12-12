@@ -2,8 +2,8 @@ Build From Source
 =================
 
 We recommend developing EnvPool on Ubuntu 24.04. Release wheels are built for
-Python 3.12-3.14 in ``manylinux_2_28_x86_64`` and
-``manylinux_2_28_aarch64`` environments for Linux, on ``macos-14`` for
+Python 3.12-3.15 in ``manylinux_2_28_x86_64`` and
+``manylinux_2_28_aarch64`` environments for Linux, on ``macos-15`` for
 macOS, and on ``windows-2022`` for Windows.
 
 When you install the EnvPool wheel, pip also installs four data packages.
@@ -60,10 +60,11 @@ or `golang <https://golang.org/doc/install>`_ with version >= 1.16:
         # then follow the instructions on golang official website
         go env -w GOPROXY=https://goproxy.cn
 
-        wget https://mirrors.huaweicloud.com/bazel/9.2.0/bazel-9.2.0-linux-x86_64
-        chmod +x bazel-9.2.0-linux-x86_64
-        mkdir -p $HOME/go/bin
-        mv bazel-9.2.0-linux-x86_64 $HOME/go/bin/bazel
+        # From the root of the EnvPool checkout
+        version=$(cat .bazelversion)
+        mkdir -p "$HOME/go/bin"
+        wget -O "$HOME/go/bin/bazel" "https://mirrors.huaweicloud.com/bazel/$version/bazel-$version-linux-x86_64"
+        chmod +x "$HOME/go/bin/bazel"
 
         export PATH=$PATH:$HOME/go/bin  # or write to .bashrc / .zshrc
 
@@ -84,8 +85,7 @@ EnvPool source builds share a few common requirements across platforms:
 - **SWIG**
 - **Qt 6** (Qt 5 is also supported for source builds)
 
-The default build and test shortcuts in this repo use **Bazel 9.2.0** via
-``bazelisk``. Bazel dependencies are configured as modules in
+Bazelisk reads the pinned Bazel version from ``.bazelversion``. Bazel dependencies are configured as modules in
 ``MODULE.bazel``.
 
 Linux (Ubuntu 24.04)

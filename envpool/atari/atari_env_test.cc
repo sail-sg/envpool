@@ -28,7 +28,6 @@ using AtariState = atari::AtariEnv::State;
 using AtariAction = atari::AtariEnv::Action;
 
 TEST(AtariEnvTest, GrayScaleMaxPoolOrder) {
-  std::string rom_path = atari::GetRomPath("envpool", "pong");
   const int n = 256;
   std::array<uint8_t, n * n> arr;      // grayscale -> maxpool
   std::array<uint8_t, n * n> arr_ref;  // maxpool -> grayscale
@@ -47,7 +46,7 @@ TEST(AtariEnvTest, GrayScaleMaxPoolOrder) {
   auto* col1_ptr = static_cast<uint8_t*>(col1.Data());
   auto* result_ptr = static_cast<uint8_t*>(result.Data());
   ale::ALEInterface env;
-  env.loadROM(rom_path);
+  atari::LoadRom(&env, atari::AtariEnvSpec::kDefaultConfig);
   // color mapping from pixel_t to RGB
   env.theOSystem->colourPalette().applyPaletteRGB(col0_ptr, ptr0.data(), n * n);
   env.theOSystem->colourPalette().applyPaletteRGB(col1_ptr, ptr1.data(), n * n);

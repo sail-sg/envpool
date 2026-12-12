@@ -139,6 +139,8 @@ def export(directory: Path, catalog: Path, registry_path: Path) -> None:
         if "safe_velocity" in entry:
             robot = name.removeprefix("Safety").partition("Velocity")[0]
             env = load_env_creator(entry)()
+            # Velocity keeps the v4 dynamics and uses Gymnasium 1.4's free camera.
+            options["gymnasium_v5_render_camera"] = True
             options["velocity_threshold"] = env._velocity_threshold
             options["planar_velocity"] = robot in ("Humanoid", "Ant") or (
                 name == "SafetySwimmerVelocity-v0"

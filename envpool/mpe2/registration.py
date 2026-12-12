@@ -14,14 +14,32 @@ from envpool.registration import register
 
 from .mpe2_envpool import TASKS
 
-for name, task_id, alias in TASKS:
+_PREVIOUS = {
+    "simple_formation": 1,
+    "simple_line": 1,
+    "simple_spread": 3,
+    "simple_tag": 3,
+}
+
+
+def _register(task: str, task_id: str, *aliases: str) -> None:
     register(
         task_id=task_id,
-        aliases=(alias,),
+        aliases=aliases,
         import_path="envpool.mpe2",
         spec_cls="MPE2EnvSpec",
         dm_cls="MPE2DMEnvPool",
         gymnasium_cls="MPE2GymnasiumEnvPool",
-        task=name,
+        task=task,
         max_episode_steps=25,
     )
+
+
+for name, task_id, alias in TASKS:
+    title, version = task_id.rsplit("-v", 1)
+    previous = _PREVIOUS.get(name)
+    _register(
+        task_id if previous else name, task_id, alias, f"mpe/{name}-v{version}"
+    )
+    if previous:
+        _register(name, f"{title}-v{previous}", f"mpe2/{name}_v{previous}")

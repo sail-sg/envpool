@@ -19,6 +19,12 @@ from envpool.registration import asset_base_path
 
 from . import catalog
 
+TASKS = catalog.TASKS | {
+    "classic/go-v5": "PettingZoo/Classic/Go-v5",
+    "sisl/multiwalker-v9": "PettingZoo/SISL/Multiwalker-v9",
+    "sisl/pursuit-v5": "PettingZoo/SISL/Pursuit-v5",
+}
+
 _CYCLES = {
     "atari": 100_000,
     "rps": 15,
@@ -66,12 +72,24 @@ class PettingZooEnvSpec:
         """Select the native pool and apply the upstream cycle limit."""
         family, name = task.split("/")
         name = name.split("-")[0]
-        pool = catalog.TASKS[task].split("/")[-1].split("-")[0]
+        pool = TASKS[task].split("/")[-1].split("-")[0]
         if family == "atari":
             kwargs = _atari_config(name, kwargs)
             name, pool = "atari", "Atari"
         elif name in {"leduc_holdem", "texas_holdem", "texas_holdem_no_limit"}:
             pool = "Poker"
+        elif (
+            name == "pursuit"
+            and (size := kwargs.get("center_box_size")) is not None
+        ):
+            if task == "sisl/pursuit-v5":
+                raise TypeError("center_box_size requires Pursuit-v6")
+            if (
+                not isinstance(size, tuple)
+                or len(size) != 2
+                or any(type(v) is not int for v in size)
+            ):
+                raise TypeError("center_box_size must be a pair of integers")
         elif name == "pistonball" and not kwargs.get("continuous", True):
             pool = "DiscretePistonball"
         elif (

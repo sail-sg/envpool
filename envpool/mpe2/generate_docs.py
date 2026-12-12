@@ -54,7 +54,7 @@ def main() -> None:
             draw.text((x + 10, y + 5), task_id, font=font, fill="#17212b")
             for column, (label, frame) in enumerate((
                 ("EnvPool", render_frame(native)),
-                ("MPE2 1.1.1", oracle.render()),
+                ("MPE2 1.2.0", oracle.render()),
             )):
                 draw.text(
                     (x + 10 + column * 350, y + 30),

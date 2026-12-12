@@ -30,7 +30,6 @@ from envpool.crafter.oracle import (
     reset_info,
     rollout_action,
     state_layout,
-    symbolic_observer,
     sync_world,
 )
 from envpool.registration import make_gymnasium
@@ -143,7 +142,7 @@ class CraftaxAlignmentTest(parameterized.TestCase):
         def step(key: Any, state: Any, action: int, params: Any) -> Any:
             return oracle.step_env(key, state, action, params)[1:]
 
-        get_obs = symbolic_observer(oracle, classic)
+        get_obs = jax.jit(oracle.get_obs)
 
         def assert_observation(
             obs: np.ndarray, state: Any, message: str = ""

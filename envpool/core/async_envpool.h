@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
@@ -181,6 +182,21 @@ class AsyncEnvPool : public EnvPool<typename Env::Spec> {
       throw std::invalid_argument("Wrong number of action arrays");
     }
     CheckEnvIds(action[0]);
+    if constexpr (Env::kCheckFiniteActions) {
+      const auto& controls = action.back();
+      const auto count = action.front().size;
+      const auto width =
+          static_cast<std::size_t>(this->spec.action_shapes.back().shape.at(0));
+      if (controls.ndim != 2 || controls.Shape(0) < count ||
+          controls.Shape(1) != width) {
+        throw std::invalid_argument("Invalid continuous action batch shape");
+      }
+      const auto* data = static_cast<const float*>(controls.Data());
+      if (std::any_of(data, data + count * width,
+                      [](float value) { return !std::isfinite(value); })) {
+        throw std::invalid_argument("Continuous actions must be finite");
+      }
+    }
     std::vector<std::vector<int>> groups;
     if (max_num_players_ > 1 || this->spec.fixed_num_players > 0) {
       groups = GroupPlayerActions(action, this->spec.action_shapes,

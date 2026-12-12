@@ -13,13 +13,14 @@
 # limitations under the License.
 """Unit tests for Mujoco gym deterministic check."""
 
+from contextlib import closing
 from typing import Any
 
 import numpy as np
 from absl.testing import absltest
 
 import envpool.mujoco.gym.registration as reg
-from envpool.registration import make, make_gym, make_spec
+from envpool.registration import make, make_dm, make_gym, make_spec
 
 _TASK_IDS = tuple(
     sorted(
@@ -37,11 +38,26 @@ def _max_episode_steps(task_id: str) -> int:
 
 class _MujocoGymDeterministicTest(absltest.TestCase):
     def test_fall_at_time_limit(self) -> None:
-        pool = make_gym("Hopper-v4", healthy_z_min=2.0, max_episode_steps=1)
-        self.addCleanup(pool.close)
-        pool.reset()
-        _, _, terminated, truncated, _ = pool.step(np.zeros((1, 3)))
-        self.assertTrue(terminated[0] and truncated[0])
+        for task, options in (
+            ("Hopper-v4", {"healthy_z_min": 2.0}),
+            ("InvertedPendulum-v5", {"healthy_z_min": 1.0}),
+            ("InvertedDoublePendulum-v5", {"healthy_z_max": 3.0}),
+        ):
+            with (
+                self.subTest(task=task),
+                closing(make_gym(task, max_episode_steps=1, **options)) as pool,
+            ):
+                pool.reset()
+                action = np.zeros((1, *pool.action_space.shape))
+                _, _, terminated, truncated, _ = pool.step(action)
+                self.assertTrue(terminated[0] and truncated[0])
+
+    def test_time_limit_preserves_discount(self) -> None:
+        with closing(make_dm("Reacher-v5", max_episode_steps=1)) as pool:
+            pool.reset()
+            ts = pool.step(np.zeros((1, 2)))
+            self.assertTrue(ts.last()[0])
+            self.assertEqual(ts.discount[0], 1)
 
     def _assert_info_equal(
         self, info0: dict[str, Any], info1: dict[str, Any]

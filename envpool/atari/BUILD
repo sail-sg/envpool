@@ -75,16 +75,6 @@ cc_test(
     ],
 )
 
-py_library(
-    name = "atari_network",
-    srcs = ["atari_network.py"],
-    imports = ["../.."],
-    deps = [
-        requirement("numpy"),
-        requirement("torch"),
-    ],
-)
-
 pybind_extension(
     name = "atari_envpool",
     srcs = [
@@ -131,6 +121,7 @@ py_test(
     deps = [
         ":atari",
         ":atari_registration",
+        "//envpool/python:render_test_utils",
         requirement("numpy"),
         requirement("absl-py"),
     ],
@@ -163,12 +154,9 @@ py_test(
     imports = ["../.."],
     deps = [
         ":atari",
-        ":atari_network",
         ":atari_registration",
         requirement("numpy"),
         requirement("absl-py"),
-        requirement("tianshou"),
-        requirement("tqdm"),
-        requirement("torch"),
+        "@mjl//torch",
     ],
 )

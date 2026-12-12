@@ -17,9 +17,9 @@ def pettingzoo_repositories():
     http_archive(
         name = "pettingzoo_upstream",
         type = "tar.gz",
-        sha256 = "da691c5a4416c6a1664fa7f9c38babb6371923df14451e0bb05538cea55f88aa",
-        strip_prefix = "PettingZoo-1.27.0",
-        urls = ["https://codeload.github.com/Farama-Foundation/PettingZoo/tar.gz/refs/tags/1.27.0"],
+        sha256 = "ad6245842385017c7fc6858481214a7b2291dc6ddc2a1224855262b6d05a579f",
+        strip_prefix = "PettingZoo-1.28.0",
+        urls = ["https://codeload.github.com/Farama-Foundation/PettingZoo/tar.gz/refs/tags/1.28.0"],
         build_file = "//third_party/pettingzoo:pettingzoo.BUILD",
     )
     http_archive(

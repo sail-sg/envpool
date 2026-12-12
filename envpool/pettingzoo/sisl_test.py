@@ -11,6 +11,7 @@
 """SISL physics, local observations, captures and player lifetimes."""
 
 import itertools
+from contextlib import closing
 from typing import Any
 from unittest.mock import Mock, patch
 
@@ -19,6 +20,7 @@ from absl.testing import absltest
 
 from envpool.box2d.oracle import prepare_box2d_import, set_walker_terrain
 from envpool.pettingzoo.oracle import check_frame, check_parallel_step, pair
+from envpool.registration import make_dm
 
 prepare_box2d_import()
 
@@ -73,9 +75,10 @@ def sync_walkers(native: Any, oracle: Any) -> tuple:
 
 class _SISLTest(absltest.TestCase):
     def test_pursuit(self) -> None:
-        for kwargs in (
+        cases: tuple[dict[str, Any], ...] = (
             {},
             dict(
+                center_box_size=(3, 2),
                 x_size=12,
                 y_size=10,
                 n_pursuers=4,
@@ -86,10 +89,12 @@ class _SISLTest(absltest.TestCase):
                 surround=False,
                 n_catch=1,
             ),
-        ):
+            dict(center_box_size=(0, 0), max_cycles=4),
+        )
+        for kwargs in cases:
             with (
                 self.subTest(**kwargs),
-                pair("sisl/pursuit-v5", **kwargs) as (native, oracle),
+                pair("sisl/pursuit-v6", **kwargs) as (native, oracle),
             ):
                 rng = np.random.default_rng(8)
                 obs, expected = sync_pursuit(native, oracle)
@@ -131,6 +136,22 @@ class _SISLTest(absltest.TestCase):
                         )
                 self.assertEmpty(oracle.agents)
 
+    def test_multiwalker_timeout(self) -> None:
+        for version in (9, 10):
+            with closing(
+                make_dm(f"sisl/multiwalker-v{version}", max_cycles=1)
+            ) as pool:
+                pool.reset()
+                ts = pool.step(np.zeros((3, 4), np.float32))
+                self.assertTrue(ts.last()[0])
+                np.testing.assert_array_equal(
+                    ts.observation.players.terminated, version == 9
+                )
+                np.testing.assert_array_equal(
+                    ts.observation.players.truncated, version == 10
+                )
+                np.testing.assert_array_equal(ts.discount, float(version == 10))
+
     def test_multiwalker(self) -> None:
         for kwargs in (
             {},
@@ -138,7 +159,7 @@ class _SISLTest(absltest.TestCase):
         ):
             with (
                 self.subTest(**kwargs),
-                pair("sisl/multiwalker-v9", **kwargs) as (native, oracle),
+                pair("sisl/multiwalker-v10", **kwargs) as (native, oracle),
             ):
                 rng = np.random.default_rng(18)
                 obs, expected = sync_walkers(native, oracle)

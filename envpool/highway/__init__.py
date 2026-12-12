@@ -43,6 +43,8 @@ from .highway_envpool import (
     _PyNativeTTC5EnvSpec,
     _PyNativeTTC16EnvPool,
     _PyNativeTTC16EnvSpec,
+    _PyRandomRoadEnvPool,
+    _PyRandomRoadEnvSpec,
 )
 
 py_env = partial(_py_env, pool_attrs={"debug_states": debug_states})
@@ -122,7 +124,16 @@ py_env = partial(_py_env, pool_attrs={"debug_states": debug_states})
     NativeMultiAgentGymnasiumEnvPool,
 ) = py_env(_PyNativeMultiAgentEnvSpec, _PyNativeMultiAgentEnvPool)
 
+(
+    RandomRoadEnvSpec,
+    RandomRoadDMEnvPool,
+    RandomRoadGymnasiumEnvPool,
+) = py_env(_PyRandomRoadEnvSpec, _PyRandomRoadEnvPool)
+
 __all__ = [
+    "RandomRoadEnvSpec",
+    "RandomRoadDMEnvPool",
+    "RandomRoadGymnasiumEnvPool",
     "HighwayEnvSpec",
     "HighwayDMEnvPool",
     "HighwayGymnasiumEnvPool",

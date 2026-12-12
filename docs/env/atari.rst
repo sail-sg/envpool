@@ -53,16 +53,16 @@ Options
   game's built-in default mode;
 * ``difficulty (int)``: the ALE game difficulty to use, default to ``-1``
   which keeps the game's built-in default difficulty;
-* ``frame_skip (int)``: the number of frames to execute one repeated action,
-  only the last frame would be kept, default to ``4``;
+* ``frame_skip (int)`` repeats the action for up to this many frames
+  (default ``4``). The last two frames are max-pooled. With one frame or
+  an early game-over, the observation uses the final frame.
 * ``noop_max (int)``: the maximum number of no-op action being executed when
   calling a single ``env.reset``, default to ``30``;
-* ``episodic_life (bool)``: make end-of-life == end-of-episode, but only reset
-  on true game over. It helps the value estimation. Default to ``False``;
-* ``zero_discount_on_life_loss (bool)``: when the agent losses a life, the
-  ``discount`` in dm_env.TimeStep is set to 0. This option doesn't affect gym's
-  behavior (since there is no ``discount`` field in gym's API). Default to
-  ``False``;
+* ``episodic_life (bool)`` ends the episode on loss of a life. If the game
+  can continue, automatic reset keeps the remaining lives and the elapsed
+  game steps. Explicit reset starts a new game. Defaults to ``False``.
+* ``zero_discount_on_life_loss (bool)`` sets the dm_env discount to zero
+  even if a lost life does not end the episode. Defaults to ``False``.
 * ``reward_clip (bool)``: whether to change the reward to ``sign(reward)``,
   default to ``False``;
 * ``repeat_action_probability (float)``: the action repeat probability in ALE
@@ -74,6 +74,12 @@ Options
   ``True``.
 * ``full_action_space (bool)``: whether to use full action space of ALE of 18
   actions, default to ``False``.
+
+Gymnasium reports the step limit as ``truncated`` independently of
+``terminated``. Both are true when the episode ends on the last allowed
+step. ``info["terminated"]`` reports only an actual ALE game-over. In
+dm_env a time limit alone gives a LAST step with discount 1. Game-over and
+episodic life loss give a LAST step with discount 0.
 
 
 Observation Space
@@ -87,7 +93,30 @@ resized inside the c++ code.
 Action Space
 ------------
 
-Each Atari games has its own discrete action space.
+By default each game uses its minimal set of discrete actions.
+Set ``full_action_space=True`` to use all 18 ALE actions.
+
+All single-player IDs also accept ``continuous=True``. The action is a
+``float32`` vector ``[radius, angle, fire]``. Radius and fire range from
+0 to 1. The angle ranges from :math:`-\pi` to :math:`\pi` radians,
+with zero pointing right and :math:`\pi/2` pointing up.
+
+As in `ALE <https://github.com/Farama-Foundation/Arcade-Learning-Environment/blob/v0.12.1/src/ale/python/env.py>`_,
+horizontal and vertical stick components select from all 18 actions.
+A component must exceed ``continuous_action_threshold`` in magnitude to
+engage. Fire must exceed the same threshold, which defaults to 0.5.
+Paddle games such as Breakout also use the radius to control movement speed.
+EnvPool clips the radius to the range from 0 to 1 and rejects non-finite
+actions before stepping any game in the batch.
+
+.. code-block:: python
+
+    import envpool
+    import numpy as np
+
+    env = envpool.make_gymnasium("Breakout-v5", continuous=True)
+    env.reset()
+    env.step(np.array([[0.7, 0.0, 1.0]], dtype=np.float32))
 
 
 Available Tasks

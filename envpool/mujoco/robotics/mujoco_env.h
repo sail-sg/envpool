@@ -83,7 +83,7 @@ class MujocoRobotEnv : public RenderableEnv {
         data_(mj_makeData(model_)),
         frame_skip_(frame_skip),
         max_episode_steps_(max_episode_steps),
-        elapsed_step_(max_episode_steps + 1),
+        elapsed_step_(max_episode_steps),
         initial_qpos_(model_->nq),
         initial_qvel_(model_->nv)
 #ifdef ENVPOOL_TEST

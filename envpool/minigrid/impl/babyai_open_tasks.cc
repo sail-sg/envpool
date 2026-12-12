@@ -204,7 +204,8 @@ std::unique_ptr<MiniGridTask> MakeBabyAIOpenTask(
   if (config.env_name == "babyai_open_door") {
     return std::make_unique<BabyAIOpenDoorTask>(config);
   }
-  if (config.env_name == "babyai_open_doors_order") {
+  if (config.env_name == "babyai_open_doors_order" ||
+      config.env_name == "babyai_open_doors_order_v1") {
     return std::make_unique<BabyAIOpenDoorsOrderTask>(config);
   }
   if (config.env_name == "babyai_open_red_door") {

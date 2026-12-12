@@ -18,10 +18,12 @@
 #define ENVPOOL_ATARI_ATARI_ENV_H_
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <deque>
 #include <memory>
 #include <random>
-#include <sstream>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -40,13 +42,43 @@ auto TurnOffVerbosity() {
 
 static bool verbosity_off = TurnOffVerbosity();
 
-auto GetRomPath(const std::string& base_path, const std::string& task) {
-  std::stringstream ss;
-  // hardcode path here :(
-  ss << base_path << "/atari/roms/" << task << ".bin";
-  return ss.str();
+template <typename Config>
+void LoadRom(ale::ALEInterface* env, const Config& conf) {
+  env->loadROM(conf["base_path"_] + "/atari/roms/" + conf["task"_] + ".bin");
+  if (conf["mode"_] >= 0) {
+    env->setMode(conf["mode"_]);
+  }
+  if (conf["difficulty"_] >= 0) {
+    env->setDifficulty(conf["difficulty"_]);
+  }
 }
 
+inline ale::Action Joystick(float radius, float angle, float fire,
+                            float threshold) {
+  auto axis = [threshold](float value) {
+    return 1 + (value > threshold) - (value < -threshold);
+  };
+  const int x = axis(radius * std::cos(angle));
+  const int y = axis(radius * std::sin(angle));
+  constexpr std::array directions{
+      std::array{ale::PLAYER_A_DOWNLEFT, ale::PLAYER_A_DOWN,
+                 ale::PLAYER_A_DOWNRIGHT},
+      std::array{ale::PLAYER_A_LEFT, ale::PLAYER_A_NOOP, ale::PLAYER_A_RIGHT},
+      std::array{ale::PLAYER_A_UPLEFT, ale::PLAYER_A_UP, ale::PLAYER_A_UPRIGHT},
+  };
+  auto direction = directions[y][x];
+  if (fire <= threshold) {
+    return direction;
+  }
+  if (direction == ale::PLAYER_A_NOOP) {
+    return ale::PLAYER_A_FIRE;
+  }
+  // ALE lists the same eight directions again with the fire button held.
+  return static_cast<ale::Action>(direction +
+                                  (ale::PLAYER_A_UPFIRE - ale::PLAYER_A_UP));
+}
+
+template <bool kContinuous>
 class AtariEnvFns {
  public:
   static decltype(auto) DefaultConfig() {
@@ -57,12 +89,20 @@ class AtariEnvFns {
         "img_height"_.Bind(84), "img_width"_.Bind(84),
         "task"_.Bind(std::string("pong")), "mode"_.Bind(-1),
         "difficulty"_.Bind(-1), "full_action_space"_.Bind(false),
+        "continuous"_.Bind(kContinuous),
+        "continuous_action_threshold"_.Bind(0.5f),
         "repeat_action_probability"_.Bind(0.0f),
         "use_inter_area_resize"_.Bind(true), "gray_scale"_.Bind(true));
   }
   template <typename Config>
   static decltype(auto) StateSpec(const Config& conf) {
-    return MakeDict("obs"_.Bind(Spec<uint8_t>(
+    if (conf["noop_max"_] < 0 || conf["stack_num"_] < 1 ||
+        conf["frame_skip"_] < 1) {
+      throw std::invalid_argument(
+          "noop_max must be nonnegative and stack_num and frame_skip positive");
+    }
+    return MakeDict(TerminationSpec(conf),
+                    "obs"_.Bind(Spec<uint8_t>(
                         {conf["stack_num"_] * (conf["gray_scale"_] ? 1 : 3),
                          conf["img_height"_], conf["img_width"_]},
                         {0, 255})),
@@ -73,50 +113,61 @@ class AtariEnvFns {
   }
   template <typename Config>
   static decltype(auto) ActionSpec(const Config& conf) {
-    ale::ALEInterface env;
-    env.loadROM(GetRomPath(conf["base_path"_], conf["task"_]));
-    if (conf["mode"_] >= 0) {
-      env.setMode(conf["mode"_]);
+    if (conf["continuous"_] != kContinuous) {
+      throw std::invalid_argument("Atari action mode must match the spec");
     }
-    if (conf["difficulty"_] >= 0) {
-      env.setDifficulty(conf["difficulty"_]);
+    if constexpr (kContinuous) {
+      const float threshold = conf["continuous_action_threshold"_];
+      if (!std::isfinite(threshold) || threshold < 0 || threshold > 1) {
+        throw std::invalid_argument(
+            "continuous_action_threshold must be in [0, 1]");
+      }
+      constexpr float pi = 3.141592653589793f;
+      return MakeDict(
+          "action"_.Bind(Spec<float>({3}, {{0, -pi, 0}, {1, pi, 1}})));
+    } else {
+      ale::ALEInterface env;
+      LoadRom(&env, conf);
+      int action_size = conf["full_action_space"_]
+                            ? env.getLegalActionSet().size()
+                            : env.getMinimalActionSet().size();
+      return MakeDict("action"_.Bind(Spec<int>({-1}, {0, action_size - 1})));
     }
-    int action_size = conf["full_action_space"_]
-                          ? env.getLegalActionSet().size()
-                          : env.getMinimalActionSet().size();
-    return MakeDict("action"_.Bind(Spec<int>({-1}, {0, action_size - 1})));
   }
 };
 
-using AtariEnvSpec = EnvSpec<AtariEnvFns>;
 using FrameSpec = Spec<uint8_t>;
 
-class AtariEnv : public Env<AtariEnvSpec>, public RenderableEnv {
+template <bool kContinuous>
+class Atari : public TimeLimitEnv<EnvSpec<AtariEnvFns<kContinuous>>>,
+              public RenderableEnv {
+  using Base = TimeLimitEnv<EnvSpec<AtariEnvFns<kContinuous>>>;
+
+ public:
+  static constexpr bool kCheckFiniteActions = kContinuous;
+
  protected:
   const int kRawHeight = 210;
   const int kRawWidth = 160;
   const int kRawSize = kRawWidth * kRawHeight;
   std::unique_ptr<ale::ALEInterface> env_;
   ale::ActionVect action_set_;
-  int max_episode_steps_, elapsed_step_, stack_num_, frame_skip_;
+  int elapsed_step_, stack_num_, frame_skip_;
   bool fire_reset_{false}, reward_clip_, zero_discount_on_life_loss_;
   bool gray_scale_, episodic_life_, use_inter_area_resize_;
-  bool done_{true};
-  int lives_;
+  int lives_{0};
   FrameSpec raw_spec_, resize_spec_, transpose_spec_;
   std::deque<Array> stack_buf_;
   std::vector<Array> maxpool_buf_;
   Array resize_img_;
   Array render_img_;
   std::uniform_int_distribution<> dist_noop_;
-  std::string rom_path_;
 
  public:
-  AtariEnv(const Spec& spec, int env_id)
-      : Env<AtariEnvSpec>(spec, env_id),
+  Atari(const typename Base::Spec& spec, int env_id)
+      : Base(spec, env_id),
         env_(new ale::ALEInterface()),
-        max_episode_steps_(spec.config["max_episode_steps"_]),
-        elapsed_step_(max_episode_steps_ + 1),
+        elapsed_step_(spec.config["max_episode_steps"_]),
         stack_num_(spec.config["stack_num"_]),
         frame_skip_(spec.config["frame_skip"_]),
         reward_clip_(spec.config["reward_clip"_]),
@@ -131,31 +182,18 @@ class AtariEnv : public Env<AtariEnvSpec>, public RenderableEnv {
                          spec.config["img_width"_]}),
         resize_img_(resize_spec_),
         render_img_(FrameSpec({kRawHeight, kRawWidth, 3})),
-        dist_noop_(0, spec.config["noop_max"_] - 1),
-        rom_path_(GetRomPath(spec.config["base_path"_], spec.config["task"_])) {
+        dist_noop_(spec.config["noop_max"_] == 0 ? 0 : 1,
+                   spec.config["noop_max"_]) {
     env_->setFloat("repeat_action_probability",
                    spec.config["repeat_action_probability"_]);
-    env_->setInt("random_seed", seed_);
-    env_->loadROM(rom_path_);
-    if (spec.config["mode"_] >= 0) {
-      env_->setMode(spec.config["mode"_]);
-    }
-    if (spec.config["difficulty"_] >= 0) {
-      env_->setDifficulty(spec.config["difficulty"_]);
-    }
-    if (spec.config["full_action_space"_]) {
-      action_set_ = env_->getLegalActionSet();
-    } else {
-      action_set_ = env_->getMinimalActionSet();
-    }
-    if (spec.config["use_fire_reset"_]) {
-      // https://github.com/sail-sg/envpool/issues/221
-      for (auto a : action_set_) {
-        if (a == 1) {
-          fire_reset_ = true;
-        }
-      }
-    }
+    env_->setInt("random_seed", this->seed_);
+    LoadRom(env_.get(), spec.config);
+    action_set_ = kContinuous || spec.config["full_action_space"_]
+                      ? env_->getLegalActionSet()
+                      : env_->getMinimalActionSet();
+    fire_reset_ = spec.config["use_fire_reset"_] &&
+                  std::find(action_set_.begin(), action_set_.end(),
+                            ale::PLAYER_A_FIRE) != action_set_.end();
     // init buf
     for (int i = 0; i < 2; ++i) {
       maxpool_buf_.emplace_back(raw_spec_);
@@ -166,87 +204,58 @@ class AtariEnv : public Env<AtariEnvSpec>, public RenderableEnv {
   }
 
   void Reset() override {
-    int noop = dist_noop_(gen_) + 1 - static_cast<int>(fire_reset_);
     bool push_all = false;
-    if (force_reset_ || !episodic_life_ || env_->game_over() ||
-        elapsed_step_ >= max_episode_steps_) {
+    if (this->force_reset_ || !episodic_life_ || env_->game_over() ||
+        elapsed_step_ >= this->CurrentMaxEpisodeSteps()) {
       env_->reset_game();
       elapsed_step_ = 0;
       push_all = true;
     }
-    while ((noop--) != 0) {
-      env_->act(static_cast<ale::Action>(0));
+    int frames =
+        std::max(dist_noop_(this->gen_), static_cast<int>(fire_reset_));
+    for (; frames > 0; --frames) {
+      env_->act(fire_reset_ && frames == 1 ? ale::PLAYER_A_FIRE
+                                           : ale::PLAYER_A_NOOP);
       if (env_->game_over()) {
         env_->reset_game();
+        elapsed_step_ = 0;
         push_all = true;
       }
     }
-    if (fire_reset_) {
-      env_->act(static_cast<ale::Action>(1));
-    }
-    uint8_t* ale_screen_data = env_->getScreen().getArray();
-    auto* ptr = static_cast<uint8_t*>(maxpool_buf_[0].Data());
-    if (gray_scale_) {
-      env_->theOSystem->colourPalette().applyPaletteGrayscale(
-          ptr, ale_screen_data, kRawSize);
-    } else {
-      env_->theOSystem->colourPalette().applyPaletteRGB(ptr, ale_screen_data,
-                                                        kRawSize);
-    }
+    ReadScreen(maxpool_buf_[0], gray_scale_);
     PushStack(push_all, false);
-    done_ = false;
-    lives_ = env_->lives();
-    WriteState(0.0, 1.0, 0.0);
+    WriteState(0.0f, false);
   }
 
-  void Step(const Action& action) override {
+  void Step(const typename Base::Action& action) override {
     float reward = 0.0;
-    done_ = false;
-    int act = action["action"_];
+    bool game_over = false;
+    const auto& a = action["action"_];
+    ale::Action act;
+    float strength = 1.0f;
+    if constexpr (kContinuous) {
+      strength = std::clamp<float>(a[0], 0.0f, 1.0f);
+      act = Joystick(strength, a[1], a[2],
+                     this->spec_.config["continuous_action_threshold"_]);
+    } else {
+      act = action_set_[static_cast<int>(a)];
+    }
     int skip_id = frame_skip_;
-    int pooled_frame_count = std::min(frame_skip_, 2);
-    for (; skip_id > 0 && !done_; --skip_id) {
-      reward += env_->act(action_set_[act]);
-      done_ = env_->game_over();
-      if (skip_id <= pooled_frame_count) {
-        uint8_t* ale_screen_data = env_->getScreen().getArray();
-        auto* ptr = static_cast<uint8_t*>(
-            maxpool_buf_[pooled_frame_count - skip_id].Data());
-        if (gray_scale_) {
-          env_->theOSystem->colourPalette().applyPaletteGrayscale(
-              ptr, ale_screen_data, kRawSize);
-        } else {
-          env_->theOSystem->colourPalette().applyPaletteRGB(
-              ptr, ale_screen_data, kRawSize);
-        }
+    for (; skip_id > 0 && !game_over; --skip_id) {
+      reward += env_->act(act, strength);
+      game_over = env_->game_over();
+      if (skip_id <= 2 || game_over) {
+        // Early game-over has just one terminal frame, even when neither
+        // of the planned pooling frames has been reached.
+        const int buffer = frame_skip_ > 1 && skip_id == 1 ? 1 : 0;
+        ReadScreen(maxpool_buf_[buffer], gray_scale_);
       }
     }
     // push the maxpool outcome to the stack_buf
     PushStack(false, frame_skip_ > 1 && skip_id == 0);
     ++elapsed_step_;
-    done_ |= (elapsed_step_ >= max_episode_steps_);
-    if (episodic_life_ && 0 < env_->lives() && env_->lives() < lives_) {
-      done_ = true;
-    }
-    float discount;
-    if (zero_discount_on_life_loss_) {
-      discount = static_cast<float>(lives_ == env_->lives() && !done_);
-    } else {
-      discount = 1.0f - static_cast<float>(done_);
-    }
-    float info_reward = reward;
-    if (reward_clip_) {
-      if (reward > 0) {
-        reward = 1;
-      } else if (reward < 0) {
-        reward = -1;
-      }
-    }
-    lives_ = env_->lives();
-    WriteState(reward, discount, info_reward);
+    WriteState(reward, game_over);
   }
-
-  bool IsDone() override { return done_; }
 
   std::pair<int, int> RenderSize(int width, int height) const override {
     return {width > 0 ? width : kRawWidth, height > 0 ? height : kRawHeight};
@@ -254,10 +263,7 @@ class AtariEnv : public Env<AtariEnvSpec>, public RenderableEnv {
 
   void Render(int width, int height, int /*camera_id*/,
               unsigned char* rgb) override {
-    uint8_t* ale_screen_data = env_->getScreen().getArray();
-    auto* ptr = static_cast<uint8_t*>(render_img_.Data());
-    env_->theOSystem->colourPalette().applyPaletteRGB(ptr, ale_screen_data,
-                                                      kRawSize);
+    ReadScreen(render_img_, false);
     Array output(FrameSpec({height, width, 3}), reinterpret_cast<char*>(rgb));
     if (width == kRawWidth && height == kRawHeight) {
       output.Assign(render_img_);
@@ -267,20 +273,34 @@ class AtariEnv : public Env<AtariEnvSpec>, public RenderableEnv {
   }
 
  private:
-  void WriteState(float reward, float discount, float info_reward) {
-    auto state = Allocate();
-    state["discount"_] = discount;
-    state["trunc"_] = done_ && (elapsed_step_ >= max_episode_steps_);
-    state["reward"_] = reward;
+  void ReadScreen(Array& frame, bool grayscale) {
+    auto* pixels = static_cast<uint8_t*>(frame.Data());
+    auto* screen = env_->getScreen().getArray();
+    auto& palette = env_->theOSystem->colourPalette();
+    if (grayscale) {
+      palette.applyPaletteGrayscale(pixels, screen, kRawSize);
+    } else {
+      palette.applyPaletteRGB(pixels, screen, kRawSize);
+    }
+  }
+
+  void WriteState(float reward, bool game_over) {
+    const int lives = env_->lives();
+    const bool lost_life = this->CurrentStep() > 0 && lives < lives_;
+    lives_ = lives;
+    const bool terminated =
+        game_over || (episodic_life_ && lost_life && lives > 0);
+    auto state = this->TransitionAtStep(
+        elapsed_step_, reward_clip_ ? std::clamp(reward, -1.0f, 1.0f) : reward,
+        terminated);
+    if (zero_discount_on_life_loss_ && lost_life) {
+      state["discount"_] = 0.0f;
+    }
     state["info:lives"_] = lives_;
-    state["info:reward"_] = info_reward;
-    state["info:terminated"_] = env_->game_over();
+    state["info:reward"_] = reward;
+    state["info:terminated"_] = game_over;
     const auto& ram = env_->getRAM();
     state["info:ram"_].Assign(ram.array(), ram.size());
-    // overwrite current_step to make sure
-    // episodic_life == True behaves correctly
-    // see Issue #179
-    state["elapsed_step"_] = elapsed_step_;
     for (int i = 0; i < stack_num_; ++i) {
       state["obs"_]
           .Slice(gray_scale_ ? i : i * 3, gray_scale_ ? i + 1 : (i + 1) * 3)
@@ -346,7 +366,11 @@ class AtariEnv : public Env<AtariEnvSpec>, public RenderableEnv {
   }
 };
 
+using AtariEnv = Atari<false>;
+using AtariEnvSpec = AtariEnv::Spec;
 using AtariEnvPool = AsyncEnvPool<AtariEnv>;
+using AtariContinuousEnvSpec = Atari<true>::Spec;
+using AtariContinuousEnvPool = AsyncEnvPool<Atari<true>>;
 
 }  // namespace atari
 

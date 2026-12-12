@@ -14,6 +14,7 @@
 """Determinism checks for the C++ MiniGrid backend."""
 
 import re
+from contextlib import closing
 from typing import Any
 
 import numpy as np
@@ -21,7 +22,7 @@ from absl.testing import absltest
 
 import envpool.minigrid.registration  # noqa: F401
 from envpool.python.seed_test_utils import check_seeded_resets
-from envpool.registration import list_all_envs, make_gym, make_spec
+from envpool.registration import list_all_envs, make_dm, make_gym, make_spec
 
 
 def _max_episode_steps(task_id: str) -> int:
@@ -29,6 +30,28 @@ def _max_episode_steps(task_id: str) -> int:
 
 
 class _MiniGridEnvPoolDeterministicTest(absltest.TestCase):
+    def test_goal_on_last_step(self) -> None:
+        task = "MiniGrid-Empty-5x5-v0"
+        options: dict[str, Any] = {
+            "num_envs": 2,
+            "agent_start_pos": (2, 3),
+            "max_episode_steps": 1,
+        }
+        with (
+            closing(make_gym(task, **options)) as gym,
+            closing(make_dm(task, **options)) as dm,
+        ):
+            gym.reset()
+            dm.reset()
+            action = np.array([0, 2])  # Turn away or step into the goal.
+            _, reward, terminated, truncated, _ = gym.step(action)
+            np.testing.assert_array_equal(terminated, [False, True])
+            self.assertTrue(truncated.all())
+            self.assertGreater(reward[1], reward[0])
+            ts = dm.step(action)
+            self.assertTrue(ts.last().all())
+            np.testing.assert_array_equal(ts.discount, [1, 0])
+
     def minigrid_task_ids(self) -> list[str]:
         task_ids = sorted(
             task_id

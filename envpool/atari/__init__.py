@@ -14,15 +14,21 @@
 # limitations under the License.
 """Atari env in EnvPool."""
 
-from envpool.python.api import py_env
+from envpool.python.api import action_modes, py_env
 
 from .atari_envpool import (
+    _AtariContinuousEnvPool,
+    _AtariContinuousEnvSpec,
     _AtariEnvPool,
     _AtariEnvSpec,
 )
 
-AtariEnvSpec, AtariDMEnvPool, AtariGymnasiumEnvPool = py_env(
-    _AtariEnvSpec, _AtariEnvPool
+AtariEnvSpec, AtariDMEnvPool, AtariGymnasiumEnvPool = action_modes(
+    "continuous",
+    {
+        False: py_env(_AtariEnvSpec, _AtariEnvPool),
+        True: py_env(_AtariContinuousEnvSpec, _AtariContinuousEnvPool),
+    },
 )
 
 __all__ = [

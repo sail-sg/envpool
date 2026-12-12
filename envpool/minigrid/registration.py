@@ -51,6 +51,13 @@ def _register_babyai(task_id: str, **kwargs: Any) -> None:
     }
     config.update(kwargs)
     _register(task_id, 0, **config)
+    if (
+        config["env_name"] == "babyai_open_doors_order" and config.get("debug")
+    ) or (
+        config["env_name"] == "babyai_put_next" and config.get("start_carrying")
+    ):
+        config["env_name"] = f"{config['env_name']}_v1"
+        _register(task_id.removesuffix("-v0") + "-v1", 0, **config)
 
 
 def _register_babyai_variants(
@@ -477,7 +484,8 @@ _register_babyai_variants(
 
 _register_babyai("BabyAI-GoToDoor-v0", env_name="babyai_goto_door")
 _register_babyai(
-    "BabyAI-GoToImpUnlock-v0",
+    "BabyAI-GoToImpUnlock-v1",
+    aliases=("BabyAI-GoToImpUnlock-v0",),
     env_name="babyai_goto_imp_unlock",
 )
 
@@ -684,7 +692,9 @@ _register_babyai(
     "BabyAI-UnblockPickup-v0",
     env_name="babyai_unblock_pickup",
 )
-_register_babyai("BabyAI-Unlock-v0", env_name="babyai_unlock")
+_register_babyai(
+    "BabyAI-Unlock-v1", aliases=("BabyAI-Unlock-v0",), env_name="babyai_unlock"
+)
 _register_babyai(
     "BabyAI-UnlockLocal-v0",
     env_name="babyai_unlock_local",

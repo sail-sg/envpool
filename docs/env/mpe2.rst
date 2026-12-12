@@ -1,8 +1,8 @@
 MPE2
 ====
 
-EnvPool implements all twelve scenarios from `Farama MPE2 v1.1.1
-<https://github.com/Farama-Foundation/MPE2/tree/v1.1.1>`_ in C++.
+EnvPool implements all twelve scenarios from `Farama MPE2 v1.2.0
+<https://github.com/Farama-Foundation/MPE2/tree/v1.2.0>`_ in C++.
 This includes simulation, communication, randomization, assignment, and RGB
 rendering. The official Python package is used only for tests and documentation.
 
@@ -35,10 +35,10 @@ Both discrete and continuous actions are supported for every task.
    * - ``MPE2/SimpleCrypto-v3``
      - 3
      - 4 for Eve; 8 for Bob and Alice
-   * - ``MPE2/SimpleFormation-v1``
+   * - ``MPE2/SimpleFormation-v2``
      - 4
      - 6
-   * - ``MPE2/SimpleLine-v1``
+   * - ``MPE2/SimpleLine-v2``
      - 4
      - 8
    * - ``MPE2/SimplePush-v3``
@@ -50,10 +50,10 @@ Both discrete and continuous actions are supported for every task.
    * - ``MPE2/SimpleSpeakerListener-v4``
      - 2
      - 3 for speaker; 11 for listener
-   * - ``MPE2/SimpleSpread-v3``
+   * - ``MPE2/SimpleSpread-v4``
      - 3
      - 18
-   * - ``MPE2/SimpleTag-v3``
+   * - ``MPE2/SimpleTag-v4``
      - 4
      - 16 for adversaries; 14 for agent
    * - ``MPE2/Simple-v3``
@@ -63,9 +63,11 @@ Both discrete and continuous actions are supported for every task.
      - 6
      - 34 for adversaries; 28 for agents
 
-Every upstream module name is also registered as an alias, for example
-``mpe2/simple_spread_v3`` and ``mpe2/collect_treasure_v1``. The registry is
-generated from the pinned upstream source.
+The registry is generated from the pinned upstream source. Each current
+scenario also accepts its module name and its PettingZoo ID. For example,
+``mpe2/simple_spread_v4`` and ``mpe/simple_spread-v4`` both select
+``MPE2/SimpleSpread-v4``. The previous Formation and Line v1 and Spread
+and Tag v3 IDs and module aliases remain available.
 
 Options
 -------
@@ -85,19 +87,26 @@ Options
   settings and the FACMAC and ``Crypto`` variants.
 * ``num_collectors``, ``num_deposits``, and ``num_treasures`` configure Collect
   Treasure. There may be one to six deposit types.
-* ``num_agent_neighbors`` and ``num_landmark_neighbors`` configure partial
-  observations in Adversary, Spread, and Tag. ``-1`` means all; positive
-  counts select nearest neighbors and pad missing neighbors with zeros.
+* Adversary, Spread, Tag, Push, World Comm, and Collect Treasure support
+  partial observations. A positive ``radius`` limits visibility by distance.
+  ``num_agent_neighbors`` and ``num_landmark_neighbors`` cap the number of
+  nearest visible neighbors. Both ``None`` and the default ``-1`` leave the
+  count unrestricted.
+  With a limit, ``knn_mode="compact"`` orders neighbors by distance and
+  pads empty slots with zeros. ``knn_mode="masked"`` keeps the full layout
+  in world order and zeros hidden entities. World Comm applies forest
+  visibility first and includes roles and landmark colors in compact
+  partial observations. Private goals remain visible.
 * ``local_ratio=0.5`` blends local and global rewards in Reference and Spread.
 * ``terminate_on_success=False`` enables early completion in Spread,
   Formation, Line, and Tag when set to ``True``. Tag succeeds when every prey
   is simultaneously touching an adversary.
 * ``curriculum=False`` enables the initial curriculum stage in Spread and
-  Tag. MPE2 1.1.1's inherited stage setter is a no-op, so its stage remains
+  Tag. MPE2 1.2.0's inherited stage setter is a no-op, so its stage remains
   zero even after calling the upstream stage-advancement methods.
 * ``benchmark_data=False`` enables the scenario's benchmark values.
 * ``dynamic_rescaling=True`` scales entity radii as the world bounds change.
-  The camera follows the current bounds in both modes, matching MPE2 1.1.1.
+  The camera follows the current bounds in both modes, matching MPE2 1.2.0.
   Rendering defaults to 700 by 700 RGB pixels; ``render_width`` and
   ``render_height`` select other canvas sizes and scale the geometry.
 * ``max_num_players`` is resolved from the scenario's population at
@@ -108,9 +117,10 @@ Player API
 
 Observations and rewards have a leading player dimension. Termination and
 truncation have a leading environment dimension because every player in an
-MPE2 world finishes together. A time limit takes precedence over success on
-the final step, matching the upstream API. With ``make_dm``, every player
-gets a discount of 1 at the time limit and 0 on early success.
+MPE2 world finishes together. Succeeding on the last step terminates the
+episode in Formation and Line v2 and Spread and Tag v4. Their previous IDs
+truncate on that step. With ``make_dm``, a truncation has discount 1 and a
+termination has discount 0.
 
 ``info["players"]`` contains ``env_id``, ``id``, ``obs_size``, ``action_size``,
 and ``action_mask``. The action size is the number of legal choices
@@ -136,7 +146,7 @@ Collect Treasure's absent inventory value (upstream ``None``) is encoded as
    import numpy as np
 
    env = envpool.make_gymnasium(
-       "MPE2/SimpleSpread-v3", num_envs=8, seed=42, render_mode="rgb_array"
+       "MPE2/SimpleSpread-v4", num_envs=8, seed=42, render_mode="rgb_array"
    )
    obs, info = env.reset()
    rng = np.random.default_rng(7)
@@ -152,7 +162,7 @@ Collect Treasure's absent inventory value (upstream ``None``) is encoded as
 Validation
 ----------
 
-The family tests compare all registered tasks against MPE2 1.1.1 using both
+The family tests compare all twelve scenarios against MPE2 1.2.0 using both
 action modes. Native reset state initializes the oracle; both then receive
 identical external actions. Collect Treasure also transfers sampled position
 and type after independently checking when a collected treasure reappears,

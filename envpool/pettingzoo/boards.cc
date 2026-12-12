@@ -30,7 +30,7 @@ void Go::Step(int action) {
   StepGame(action);
   current = Color();
   if (IsTerminal()) {
-    auto score = ColorRewards();
+    auto score = ColorRewards(allow_draw_);
     std::copy(score.begin(), score.end(), rewards.begin());
     std::fill(legal.begin(), legal.end(), false);
     legal.back() = true;

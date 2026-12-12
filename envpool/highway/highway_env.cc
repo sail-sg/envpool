@@ -19,6 +19,7 @@
 #include <cmath>
 #include <limits>
 #include <numeric>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -960,6 +961,9 @@ std::pair<int, int> HighwayEnv::RenderSize(int width, int height) const {
 
 void HighwayEnv::Render(int width, int height, int /*camera_id*/,
                         unsigned char* rgb) {
+  if (vehicles_.empty()) {
+    throw std::runtime_error("reset before rendering");
+  }
   FillFrame(rgb, width, height, {100, 100, 100});
   const Vehicle& ego = vehicles_[0];
   const double scaling = spec_.config["scaling"_];
@@ -1117,6 +1121,9 @@ void HighwayEnv::Render(int width, int height, int /*camera_id*/,
 }
 
 HighwayDebugState HighwayEnv::DebugState() const {
+  if (vehicles_.empty()) {
+    throw std::runtime_error("reset before inspecting the road");
+  }
   HighwayDebugState state;
   state.scenario = "highway";
   state.lanes_count = lanes_count_;
@@ -1159,7 +1166,7 @@ std::vector<HighwayDebugState> HighwayEnvPool::DebugStates(
   std::vector<HighwayDebugState> states;
   states.reserve(env_ids.size());
   for (int env_id : env_ids) {
-    states.emplace_back(envs_[env_id]->DebugState());
+    states.emplace_back(envs_.at(env_id)->DebugState());
   }
   return states;
 }

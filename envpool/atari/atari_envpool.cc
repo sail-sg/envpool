@@ -18,4 +18,10 @@
 using AtariEnvSpec = PyEnvSpec<atari::AtariEnvSpec>;
 using AtariEnvPool = PyEnvPool<atari::AtariEnvPool>;
 
-PYBIND11_MODULE(atari_envpool, m) { REGISTER(m, AtariEnvSpec, AtariEnvPool) }
+using AtariContinuousEnvSpec = PyEnvSpec<atari::AtariContinuousEnvSpec>;
+using AtariContinuousEnvPool = PyEnvPool<atari::AtariContinuousEnvPool>;
+
+PYBIND11_MODULE(atari_envpool, m) {
+  REGISTER(m, AtariEnvSpec, AtariEnvPool)
+  REGISTER(m, AtariContinuousEnvSpec, AtariContinuousEnvPool)
+}

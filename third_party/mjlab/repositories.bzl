@@ -22,8 +22,8 @@ def mjlab_repositories():
         (
             "mjlab_source",
             "mujocolab/mjlab",
-            "b517e0c489139e7fcee95702cfb2b01931264985",
-            "fc0c7e9d31877b3d921b1f97a5ff0c9a55b3e1d8621e80043f4749048d138c42",
+            "11ffee9816e1d0644e538854bfb8dd8acb82ebba",
+            "3bda0443d20d2cec99efd997b3bc4148e0a6a9ecd981c90b656861b06a4e39c0",
             "mjlab.BUILD",
             [],
         ),

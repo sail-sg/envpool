@@ -14,7 +14,10 @@
 
 """Custom repository rule for ViZDoom patching."""
 
-load("@bazel_tools//tools/build_defs/repo:utils.bzl", "patch", "workspace_and_buildfile")
+load("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+load("@bazel_tools//tools/build_defs/repo:utils.bzl", "maybe", "patch", "workspace_and_buildfile")
+
+VIZDOOM_VERSION = "1.3.3"
 
 _VIZDOOM_PATCH_TARGETS = [
     "src/c_console.cpp",
@@ -76,3 +79,45 @@ vizdoom_archive = repository_rule(
         "urls": attr.string_list(mandatory = True),
     },
 )
+
+def vizdoom_repositories():
+    """Use the same upstream source for the engine, controller and scenarios."""
+    urls = ["https://github.com/Farama-Foundation/ViZDoom/archive/refs/tags/" + VIZDOOM_VERSION + ".tar.gz"]
+    checksum = "785bcd8b06688e7b08c5afa57322a7ab5a0dfc2c0a1e0099ea8b9172a46e71ae"
+    root = "ViZDoom-" + VIZDOOM_VERSION
+    maybe(
+        vizdoom_archive,
+        name = "vizdoom",
+        patch_args = [
+            "-p0",
+            "-l",
+        ],
+        patch_tool = "patch",
+        sha256 = checksum,
+        strip_prefix = root + "/src/vizdoom",
+        urls = urls,
+        build_file = "//third_party/vizdoom:vizdoom.BUILD",
+        patches = [
+            "//third_party/vizdoom:sdl_thread.patch",
+            "//third_party/vizdoom:windows_msvc_compat.patch",
+            "//third_party/vizdoom:concurrent_runtime_directory.patch",
+            "//third_party/vizdoom:macos_registration_sections.patch",
+        ],
+    )
+
+    maybe(
+        http_archive,
+        name = "vizdoom_lib",
+        patch_args = [
+            "-p0",
+            "-l",
+        ],
+        patches = [
+            "//third_party/vizdoom_lib:windows_create_process.patch",
+            "//third_party/vizdoom_lib:unique_instance_ids.patch",
+        ],
+        sha256 = checksum,
+        strip_prefix = root,
+        urls = urls,
+        build_file = "//third_party/vizdoom_lib:vizdoom_lib.BUILD",
+    )

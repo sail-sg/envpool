@@ -231,7 +231,8 @@ std::unique_ptr<MiniGridTask> MakeBabyAIPickupTask(
   if (config.env_name == "babyai_pickup_loc") {
     return std::make_unique<BabyAIPickupLocTask>(config);
   }
-  if (config.env_name == "babyai_put_next") {
+  if (config.env_name == "babyai_put_next" ||
+      config.env_name == "babyai_put_next_v1") {
     return std::make_unique<BabyAIPutNextTask>(config);
   }
   if (config.env_name == "babyai_put_next_local") {

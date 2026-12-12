@@ -1,6 +1,3 @@
-load("@python_versions//3.12:defs.bzl", py_binary_312 = "py_binary")
-load("@python_versions//3.13:defs.bzl", py_binary_313 = "py_binary")
-load("@python_versions//3.14:defs.bzl", py_binary_314 = "py_binary")
 load("@rules_python//python:defs.bzl", "py_binary")
 load("//envpool:requirements.bzl", "requirement")
 
@@ -69,29 +66,17 @@ py_binary(
     deps = _SETUP_DEPS,
 )
 
-py_binary_312(
-    name = "setup_py312",
+[py_binary(
+    name = "setup_py" + version.replace(".", ""),
     srcs = _SETUP_SRCS,
     data = _SETUP_DATA,
     main = "setup.py",
+    python_version = version,
     tags = ["manual"],
     deps = _SETUP_DEPS,
-)
-
-py_binary_313(
-    name = "setup_py313",
-    srcs = _SETUP_SRCS,
-    data = _SETUP_DATA,
-    main = "setup.py",
-    tags = ["manual"],
-    deps = _SETUP_DEPS,
-)
-
-py_binary_314(
-    name = "setup_py314",
-    srcs = _SETUP_SRCS,
-    data = _SETUP_DATA,
-    main = "setup.py",
-    tags = ["manual"],
-    deps = _SETUP_DEPS,
-)
+) for version in [
+    "3.12",
+    "3.13",
+    "3.14",
+    "3.15",
+]]

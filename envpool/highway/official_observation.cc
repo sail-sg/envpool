@@ -258,12 +258,11 @@ std::vector<float> ObserveKinematics(const Road& road, const Vehicle& observer,
 std::vector<float> ObserveTimeToCollision(const Road& road,
                                           const Vehicle& observer,
                                           double time_quantization,
-                                          double horizon) {
+                                          int time_count) {
   const std::vector<LaneIndex> road_lanes =
       road.network.AllSideLanes(observer.lane_index);
   const int speed_count = observer.target_speeds.size();
   const int lane_count = road_lanes.size();
-  const int time_count = static_cast<int>(horizon / time_quantization);
   std::vector<float> grid(speed_count * lane_count * time_count, 0.0f);
   auto grid_at = [&](int speed, int lane, int time) -> float& {
     return grid[(speed * lane_count + lane) * time_count + time];

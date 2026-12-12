@@ -12,8 +12,35 @@ permissions:
   contents: read
 
 jobs:
+  wheel-versions:
+    runs-on: ubuntu-24.04
+    outputs:
+      versions: ${{ steps.python.outputs.versions }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - name: Select supported Python versions
+        id: python
+        shell: python
+        run: |
+          import json, os, re, subprocess
+          from pathlib import Path
+
+          def versions(config):
+              return re.findall(r"Programming Language :: Python :: (\d+\.\d+)", config)
+
+          supported = versions(Path("setup.cfg").read_text())
+          if os.environ["GITHUB_EVENT_NAME"] == "pull_request":
+              # Test the oldest version and any newly added wheel ABI on every platform.
+              base = versions(subprocess.check_output(["git", "show", "HEAD^:setup.cfg"], text=True))
+              supported = [v for v in supported if v == supported[0] or v not in base]
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              print("versions=" + json.dumps(supported), file=out)
+
   # Keep active wheel builds; each platform/Python pair queues independently.
   release-macos:
+    needs: wheel-versions
     name: release-macos (py${{ matrix.python-version }})
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-macos-${{ matrix.python-version }}
@@ -24,12 +51,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: >-
-          ${{ fromJSON(
-            (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-            && '["3.12", "3.13", "3.14"]'
-            || '["3.12"]'
-          ) }}
+        python-version: ${{ fromJSON(needs.wheel-versions.outputs.versions) }}
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
     steps:
@@ -91,12 +113,13 @@ jobs:
           if-no-files-found: error
 
   release-linux:
+    needs: wheel-versions
     name: release-linux (${{ matrix.arch }}, py${{ matrix.python-version }})
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-linux-${{ matrix.arch }}-${{ matrix.python-version }}
       cancel-in-progress: false
     runs-on: ${{ matrix.runner }}
-    container: ${{ matrix.container }}
+    container: quay.io/pypa/manylinux_2_28_${{ matrix.arch }}
     timeout-minutes: 120
     env:
       # ARM oracle sdists must use this image's compiler, not the standalone
@@ -113,12 +136,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: >-
-          ${{ fromJSON(
-            (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-            && '[{"arch":"x86_64","runner":"ubuntu-24.04","container":"quay.io/pypa/manylinux_2_28_x86_64","auditwheel-plat":"manylinux_2_28_x86_64","python-version":"3.12"},{"arch":"x86_64","runner":"ubuntu-24.04","container":"quay.io/pypa/manylinux_2_28_x86_64","auditwheel-plat":"manylinux_2_28_x86_64","python-version":"3.13"},{"arch":"x86_64","runner":"ubuntu-24.04","container":"quay.io/pypa/manylinux_2_28_x86_64","auditwheel-plat":"manylinux_2_28_x86_64","python-version":"3.14"},{"arch":"aarch64","runner":"ubuntu-24.04-arm","container":"quay.io/pypa/manylinux_2_28_aarch64","auditwheel-plat":"manylinux_2_28_aarch64","python-version":"3.12"},{"arch":"aarch64","runner":"ubuntu-24.04-arm","container":"quay.io/pypa/manylinux_2_28_aarch64","auditwheel-plat":"manylinux_2_28_aarch64","python-version":"3.13"},{"arch":"aarch64","runner":"ubuntu-24.04-arm","container":"quay.io/pypa/manylinux_2_28_aarch64","auditwheel-plat":"manylinux_2_28_aarch64","python-version":"3.14"}]'
-            || '[{"arch":"x86_64","runner":"ubuntu-24.04","container":"quay.io/pypa/manylinux_2_28_x86_64","auditwheel-plat":"manylinux_2_28_x86_64","python-version":"3.12"},{"arch":"aarch64","runner":"ubuntu-24.04-arm","container":"quay.io/pypa/manylinux_2_28_aarch64","auditwheel-plat":"manylinux_2_28_aarch64","python-version":"3.12"}]'
-          ) }}
+        python-version: ${{ fromJSON(needs.wheel-versions.outputs.versions) }}
+        arch: [x86_64, aarch64]
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -160,12 +184,9 @@ jobs:
       - name: Set up Python ${{ matrix.python-version }}
         shell: bash
         run: |
-          case "${{ matrix.python-version }}" in
-            3.12) PYBIN=/opt/python/cp312-cp312/bin ;;
-            3.13) PYBIN=/opt/python/cp313-cp313/bin ;;
-            3.14) PYBIN=/opt/python/cp314-cp314/bin ;;
-            *) echo "unsupported python version: ${{ matrix.python-version }}" >&2; exit 1 ;;
-          esac
+          version="${{ matrix.python-version }}"
+          abi=cp${version/./}
+          PYBIN="/opt/python/$abi-$abi/bin"
           echo "$PYBIN" >> "$GITHUB_PATH"
           "$PYBIN/python3" --version
       - name: Install CMake and Ninja
@@ -174,13 +195,10 @@ jobs:
           python -m pip install --upgrade cmake ninja
           CMAKE_BIN_DIR="$(python -c "import cmake; print(cmake.CMAKE_BIN_DIR)")"
           CMAKE_BIN="$CMAKE_BIN_DIR/cmake"
-          NINJA_BIN="$(python -c 'import sysconfig; print(sysconfig.get_path("scripts") + "/ninja")')"
           echo "$CMAKE_BIN_DIR" >> "$GITHUB_PATH"
           ln -sfn "$CMAKE_BIN" /usr/local/bin/cmake
-          # The ARM64 Bazel toolchain finds Ninja through the action PATH.
-          ln -sfn "$NINJA_BIN" /usr/local/bin/ninja
           PATH="$CMAKE_BIN_DIR:$PATH" cmake --version
-          PATH=/bin:/usr/bin:/usr/local/bin ninja --version
+          ninja --version
       - name: Cache Qt 6
         id: qt-cache
         uses: actions/cache@v6
@@ -198,7 +216,7 @@ jobs:
         id: build
         run: |
           rm -rf dist wheelhouse
-          make PYPI_WHEEL_PLAT=${{ matrix.auditwheel-plat }} pypi-wheel
+          make PYPI_WHEEL_PLAT=manylinux_2_28_${{ matrix.arch }} pypi-wheel
           python -m pip install wheelhouse/*.whl --force-reinstall
       - name: Install Mesa runtime dependencies
         id: mesa-deps
@@ -257,6 +275,7 @@ jobs:
           if-no-files-found: error
 
   release-windows:
+    needs: wheel-versions
     name: release-windows (py${{ matrix.python-version }})
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-windows-${{ matrix.python-version }}
@@ -267,18 +286,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: >-
-          ${{ fromJSON(
-            (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-            && '["3.12", "3.13", "3.14"]'
-            || '["3.12"]'
-          ) }}
+        python-version: ${{ fromJSON(needs.wheel-versions.outputs.versions) }}
     env:
       BAZEL_SH: C:/Program Files/Git/usr/bin/bash.exe
       MESA_GL_VERSION_OVERRIDE: 4.5COMPAT
       MSYS2_ARG_CONV_EXCL: "*"
       MSYS_NO_PATHCONV: "1"
-      USE_BAZEL_VERSION: "9.2.0"
     steps:
       - uses: actions/checkout@v7
         with:

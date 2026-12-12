@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 //
-// Adapted from Crafter 1.8.3 (Danijar Hafner) and Craftax v1.6.1
+// Adapted from Crafter 1.8.3 (Danijar Hafner) and Craftax v1.7.0
 // (Michael Matthews). Both MIT notices ship with the extension.
 
 #include <algorithm>
@@ -86,8 +86,8 @@ int Player::Damage(Rules rules) const {
                    5 * strength(inventory.iron_sword)});
 }
 
-void Player::EatCow() {
-  player_food = std::min(9, player_food + 6);
+void Player::EatCow(int max_food) {
+  player_food = std::min(max_food, player_food + 6);
   player_hunger = 0;
 }
 
@@ -97,40 +97,7 @@ void Game::ClassicDo(int action) {
   }
   const Pos pos = state.Target();
   const auto damage = static_cast<float>(state.Damage(Rules::kClassic));
-  bool attacked = false;
-  bool killed = false;
-  const std::array<std::vector<Mob>*, 3> groups{
-      &state.melee_mobs, &state.passive_mobs, &state.ranged_mobs};
-  const std::array<int, 3> achievements{c::DEFEAT_ZOMBIE, c::EAT_COW,
-                                        c::DEFEAT_SKELETON};
-  for (int group = 0; group < 3; ++group) {
-    auto& mobs = *groups[group];
-    int target = 0;
-    bool hit = false;
-    for (int i = 0; i < static_cast<int>(mobs.size()); ++i) {
-      if (mobs[i].mask && mobs[i].position == pos) {
-        target = i;
-        hit = true;
-        break;
-      }
-    }
-    const bool old_mask = mobs[target].mask;
-    mobs[target].health -= hit ? damage : 0.0f;
-    // Preserve the pinned upstream health-to-mask update, including inactive
-    // slots. Using `mask && health > 0` here changes official behavior.
-    for (auto& mob : mobs) {
-      mob.mask = mob.health > 0;
-    }
-    const bool kill = old_mask && !mobs[target].mask;
-    attacked |= hit;
-    killed |= kill;
-    state.achievements[achievements[group]] |= static_cast<int>(kill);
-    if (group == 1 && kill) {
-      state.EatCow();
-    }
-  }
-  SetMob(pos, (state.mob_map[Index(pos)] != 0u) && !killed);
-  if (!InBounds(pos) || attacked) {
+  if (!InBounds(pos) || Attack(pos, {damage, 0, 0}, true)) {
     return;
   }
   int& block = state.map[Index(pos)];

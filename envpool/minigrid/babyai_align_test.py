@@ -15,11 +15,14 @@
 
 from __future__ import annotations
 
+from contextlib import closing
 from typing import Any, cast
 
 import gymnasium as gym
 import numpy as np
 from absl.testing import absltest
+from minigrid.core.actions import Actions
+from minigrid.utils.baby_ai_bot import BabyAIBot
 
 import envpool.minigrid.registration  # noqa: F401
 from envpool.minigrid.babyai_test_utils import (
@@ -83,6 +86,9 @@ class BabyAIEnvPoolAlignTest(absltest.TestCase):
                 mission_from_obs(obs),
             )
 
+            expected = cast(Any, oracle_env.unwrapped).gen_obs()
+            np.testing.assert_array_equal(obs["image"][0], expected["image"])
+            oracle_env.action_space.seed(0)
             done = False
             for _ in range(total):
                 act = oracle_env.action_space.sample()
@@ -132,6 +138,77 @@ class BabyAIEnvPoolAlignTest(absltest.TestCase):
         finally:
             oracle_env.close()
             env.close()
+
+    def test_initial_drop(self) -> None:
+        """Only Carrying v1 counts a successful drop on the first step."""
+        name = "BabyAI-PutNextS5N2Carrying"
+        with (
+            closing(make_gymnasium(name + "-v1", seed=0)) as current,
+            closing(make_gymnasium(name + "-v0", seed=0)) as old,
+            closing(gym.make(name + "-v1")) as oracle,
+        ):
+            oracle.reset(seed=0)
+            for _ in range(256):
+                current.reset()
+                old.reset()
+                patch_verifier_state(
+                    oracle.unwrapped, name + "-v1", debug_state(current), 0
+                )
+                _, reward, success, _, _ = oracle.step(Actions.drop)
+                if success:
+                    action = np.array([Actions.drop], np.int32)
+                    _, rew, term, _, _ = current.step(action)
+                    self.assertTrue(term[0])
+                    self.assertGreater(rew[0], 0)
+                    self.assertAlmostEqual(rew[0], float(reward))
+                    _, rew, term, _, _ = old.step(action)
+                    self.assertFalse(term[0])
+                    self.assertEqual(rew[0], 0)
+                    return
+            self.fail("No start allowed a successful first drop")
+
+    def test_ordered_doors(self) -> None:
+        """Follow both word orders through the first and second door."""
+        name = "BabyAI-OpenDoorsOrderN2Debug"
+        with (
+            closing(make_gymnasium(name + "-v1", seed=0)) as current,
+            closing(make_gymnasium(name + "-v0", seed=0)) as old,
+            closing(gym.make(name + "-v1")) as oracle,
+        ):
+            oracle.reset(seed=0)
+            pending = {"then", "after"}
+            for _ in range(64):
+                obs, _ = current.reset()
+                old.reset()
+                order = pending.intersection(mission_from_obs(obs).split())
+                if not order:
+                    continue
+                patch_verifier_state(
+                    oracle.unwrapped, name + "-v1", debug_state(current), 0
+                )
+                bot = BabyAIBot(oracle)
+                opened = False
+                for _ in range(64):
+                    move = bot.replan()
+                    action = np.array([move], np.int32)
+                    _, reward, success, _, _ = oracle.step(move)
+                    _, rew, term, _, _ = current.step(action)
+                    self.assertEqual(term[0], success)
+                    self.assertAlmostEqual(rew[0], float(reward))
+                    if not opened:
+                        opened = move == Actions.toggle
+                        _, old_rew, old_term, _, _ = old.step(action)
+                        self.assertEqual(old_term[0], opened)
+                        self.assertEqual(old_rew[0], 0)
+                    if success:
+                        self.assertGreater(rew[0], 0)
+                        break
+                else:
+                    self.fail("Did not complete the two-door mission")
+                pending -= order
+                if not pending:
+                    return
+            self.fail(f"Missing sequence: {pending}")
 
     def test_registered_babyai_envs(self) -> None:
         """All registered BabyAI tasks should match upstream transitions."""

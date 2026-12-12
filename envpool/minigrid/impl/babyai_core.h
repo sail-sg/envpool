@@ -43,6 +43,7 @@ class BabyAILevelTask : public RoomGridTask {
   BabyAILevelTask(std::string env_name, int room_size, int num_rows,
                   int num_cols, int max_steps, int mission_bytes);
 
+  const bool kVerifierV1;
   [[nodiscard]] WorldObj CellAt(int x, int y) const { return GetCell(x, y); }
   [[nodiscard]] const WorldObj& Carrying() const { return carrying_; }
   [[nodiscard]] Pos FrontCellPos() const { return FrontPos(); }
@@ -220,7 +221,7 @@ class BabyAIPutNextInstr : public BabyAIActionInstr {
 
   BabyAIObjDesc desc_move_;
   BabyAIObjDesc desc_fixed_;
-  WorldObj pre_carrying_;
+  bool active_{false};
 };
 
 class BabyAISeqInstr : public BabyAIInstr {
@@ -252,13 +253,13 @@ class BabyAIBeforeInstr : public BabyAISeqInstr {
                                     const WorldObj& pre_carrying) override;
 };
 
-class BabyAIAfterInstr : public BabyAISeqInstr {
+class BabyAIAfterInstr : public BabyAIBeforeInstr {
  public:
-  using BabyAISeqInstr::BabyAISeqInstr;
+  BabyAIAfterInstr(std::unique_ptr<BabyAIInstr> instr_a,
+                   std::unique_ptr<BabyAIInstr> instr_b, bool strict = false)
+      : BabyAIBeforeInstr(std::move(instr_b), std::move(instr_a), strict) {}
 
   [[nodiscard]] std::string Surface(const BabyAILevelTask& env) override;
-  [[nodiscard]] BabyAIStatus Verify(const BabyAILevelTask& env, Act action,
-                                    const WorldObj& pre_carrying) override;
 };
 
 class BabyAIAndInstr : public BabyAISeqInstr {

@@ -17,8 +17,8 @@ from __future__ import annotations
 
 from typing import Any
 
+import gymnasium as gym
 from minigrid.core.constants import COLOR_NAMES
-from minigrid.core.world_object import WorldObj
 from minigrid.envs.babyai.core.verifier import (
     AfterInstr,
     AndInstr,
@@ -32,9 +32,7 @@ from minigrid.envs.babyai.core.verifier import (
 )
 
 from envpool.minigrid.minigrid_test_utils import restore_scene
-from envpool.registration import list_all_envs
 
-_BABYAI_NUM_TASKS = 96
 _OBJ_TYPES = frozenset(("ball", "box", "door", "key"))
 _COLOR_NAMES = frozenset(COLOR_NAMES)
 _LOC_SUFFIXES = (
@@ -45,23 +43,16 @@ _LOC_SUFFIXES = (
 )
 _ALL_STRICT_TASK_IDS = frozenset((
     "BabyAI-OpenDoorDebug-v0",
-    "BabyAI-OpenDoorsOrderN2Debug-v0",
-    "BabyAI-OpenDoorsOrderN4Debug-v0",
+    "BabyAI-OpenDoorsOrderN2Debug-v1",
+    "BabyAI-OpenDoorsOrderN4Debug-v1",
     "BabyAI-PickupDistDebug-v0",
 ))
 _FIRST_OPEN_STRICT_TASK_IDS = frozenset(("BabyAI-OpenRedBlueDoorsDebug-v0",))
 
 
 def babyai_task_ids() -> list[str]:
-    """Return the full set of registered BabyAI task ids."""
-    task_ids = sorted(
-        task_id for task_id in list_all_envs() if task_id.startswith("BabyAI-")
-    )
-    if len(task_ids) != _BABYAI_NUM_TASKS:
-        raise AssertionError(
-            f"expected {_BABYAI_NUM_TASKS} BabyAI tasks, got {len(task_ids)}"
-        )
-    return task_ids
+    """Run the shared harness on every ID in the upstream registry."""
+    return sorted(name for name in gym.registry if name.startswith("BabyAI-"))
 
 
 def patch_verifier_state(
@@ -78,7 +69,16 @@ def patch_verifier_state(
         env.carrying.cur_pos = (-1, -1)
     env.instrs = _parse_instr(task_id, env.mission)
     env.instrs.reset_verifier(env)
-    _attach_carrying_to_put_next(env.instrs, env.carrying)
+    if env.carrying is not None:
+        # The official reset binds the object before removing it from the grid.
+        instr = env.instrs
+        assert isinstance(instr, PutNextInstr)
+        assert (env.carrying.type, env.carrying.color) == (
+            instr.desc_move.type,
+            instr.desc_move.color,
+        )
+        instr.desc_move.obj_set.append(env.carrying)
+        instr.preCarrying = env.carrying
 
 
 def _parse_instr(task_id: str, mission: str) -> Instr:
@@ -166,26 +166,3 @@ def _set_instr_strict(instr: Instr) -> None:
     if isinstance(instr, (AfterInstr, AndInstr, BeforeInstr)):
         _set_instr_strict(instr.instr_a)
         _set_instr_strict(instr.instr_b)
-
-
-def _attach_carrying_to_put_next(
-    instr: Instr,
-    carrying: WorldObj | None,
-) -> None:
-    if carrying is None:
-        return
-    if isinstance(instr, PutNextInstr):
-        if _matches_obj_desc(carrying, instr.desc_move):
-            if carrying not in instr.desc_move.obj_set:
-                instr.desc_move.obj_set.append(carrying)
-    elif isinstance(instr, (AfterInstr, AndInstr, BeforeInstr)):
-        _attach_carrying_to_put_next(instr.instr_a, carrying)
-        _attach_carrying_to_put_next(instr.instr_b, carrying)
-
-
-def _matches_obj_desc(obj: WorldObj, desc: ObjDesc) -> bool:
-    if desc.type is not None and obj.type != desc.type:
-        return False
-    if desc.color is not None and obj.color != desc.color:
-        return False
-    return True

@@ -51,12 +51,16 @@ class Go : public TurnBased, private pgx::GoBoard {
   template <class C>
   Go(const C& c, int)
       : TurnBased(2, {c["screen_height"_], c["screen_height"_]}, Actions(c)),
-        GoBoard(c["board_size"_], c["komi"_], 8, 0, Rules::kSimpleKo) {}
+        GoBoard(c["board_size"_], c["komi"_], 8, 0, Rules::kSimpleKo),
+        allow_draw_(c["task"_] != "classic/go-v5") {}
 
   void Reset();
   void Step(int action);
   void Observe(bool* out) const;
   cv::Mat Draw() const;
+
+ private:
+  bool allow_draw_;
 };
 
 class Chess : public TurnBased, private pgx::ChessBoard {

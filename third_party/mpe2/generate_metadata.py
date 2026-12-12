@@ -65,7 +65,7 @@ def main() -> None:
         title = "".join(word.title() for word in name.split("_"))
         tasks.append((name, version, title, defaults))
     lines = [
-        "// Generated from MPE2 v1.1.1; do not edit.",
+        "// Generated from MPE2 v1.2.0; do not edit.",
         "#ifndef THIRD_PARTY_MPE2_TASKS_H_",
         "#define THIRD_PARTY_MPE2_TASKS_H_",
         "#include <array>",

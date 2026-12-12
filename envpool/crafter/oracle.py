@@ -47,7 +47,7 @@ jax.config.update("jax_enable_x64", False)
 # pinned source; the Bazel runfiles themselves remain read-only.
 _cache = (
     Path(os.environ.get("TEST_TMPDIR", tempfile.gettempdir()))
-    / "craftax-v1.6.1-textures"
+    / "craftax-v1.7.0-textures"
 )
 _cache.mkdir(parents=True, exist_ok=True)
 _built_cache = Path(__file__).parent / "oracle_textures"
@@ -225,13 +225,6 @@ def rollout_action(state: Any, action: int, classic: bool) -> int:
     ):
         return constants.Action.NOOP.value
     if action == constants.Action.DO.value:
-        # Classic's DO reactivates slots with positive health. Their inactive
-        # walks use independent streams, so exercise activation in an arena.
-        if classic and any(
-            np.any((np.asarray(mobs.health) > 0) & ~np.asarray(mobs.mask))
-            for mobs in (state.zombies, state.cows, state.skeletons)
-        ):
-            return constants.Action.NOOP.value
         y, x = np.asarray(state.player_position) + np.asarray(
             constants.DIRECTIONS[int(state.player_direction)]
         )
@@ -279,8 +272,7 @@ def assert_state(
             continue  # Only used for independent night-render noise.
         value = fields[key]
         if key in positions:
-            # Empty slots wander independently. Classic DO activation is
-            # exercised separately with a controlled starting position.
+            # Empty slots wander independently and stay invisible.
             active = fields[key.removesuffix(".position") + ".mask"]
             field, value = field[active], value[active]
         if np.issubdtype(value.dtype, np.floating):
@@ -324,46 +316,6 @@ def factory_names() -> tuple[str, ...]:
             and node.value.endswith("-v1")
         })
     )
-
-
-def symbolic_observer(oracle: Any, classic: bool) -> Any:
-    """Use the upstream observation with nonvisible scatter writes dropped."""
-    names = (
-        ("zombies", "cows", "skeletons", "arrows")
-        if classic
-        else (
-            "melee_mobs",
-            "passive_mobs",
-            "ranged_mobs",
-            "mob_projectiles",
-            "player_projectiles",
-        )
-    )
-    dimensions = jax.numpy.asarray(
-        (classic_constants if classic else full_constants).OBS_DIM
-    )
-
-    @jax.jit
-    def observe(state: Any) -> Any:
-        origin = state.player_position - dimensions // 2
-        groups = {}
-        for name in names:
-            mobs = getattr(state, name)
-            position = mobs.position - origin
-            visible = mobs.mask & (
-                (0 <= position) & (position < dimensions)
-            ).all(axis=-1)
-            # The official scatter writes zeros for inactive or offscreen mobs.
-            # A positive out-of-bounds index drops that write without erasing
-            # a live mob. This copy is only used to compute the observation.
-            groups[name] = mobs.replace(
-                position=jax.numpy.where(
-                    visible[..., None], mobs.position, origin + dimensions
-                )
-            )
-        return oracle.get_obs(state.replace(**groups))
-
-    return observe
 
 
 @lru_cache(maxsize=6)

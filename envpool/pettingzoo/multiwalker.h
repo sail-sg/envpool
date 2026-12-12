@@ -31,10 +31,11 @@ class Multiwalker : public Game,
   using Obs = float;
   static constexpr bool kContinuous = true;
   static constexpr bool kSnapshot = true;
-  // PettingZoo's Multiwalker AEC wrapper marks max_cycles as a termination.
   bool OnTimeLimit() override {
-    Finish();
-    return false;
+    if (terminate_at_limit_) {
+      Finish();
+    }
+    return !terminate_at_limit_;
   }
   static auto DefaultConfig() {
     return MakeDict(
@@ -80,6 +81,7 @@ class Multiwalker : public Game,
         shared_(c["shared_reward"_]),
         stop_(c["terminate_on_fall"_]),
         remove_(c["remove_on_fall"_]),
+        terminate_at_limit_(c["task"_] == "sisl/multiwalker-v9"),
         package_length_(8 * players / 1.75),
         // PettingZoo recreates all walkers from the same seed on every reset.
         force_(box2d::RandUniform(-kInitialRandom, kInitialRandom)(gen_)),
@@ -103,7 +105,7 @@ class Multiwalker : public Game,
   std::normal_distribution<double> normal_;
   int length_;
   double position_noise_, angle_noise_, forward_, terminate_, fall_;
-  bool shared_, stop_, remove_;
+  bool shared_, stop_, remove_, terminate_at_limit_;
   double package_length_;
   float force_;
   std::vector<Walker> walkers_;

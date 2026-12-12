@@ -24,20 +24,19 @@
 namespace minigrid {
 
 MiniGridEnv::MiniGridEnv(const Spec& spec, int env_id)
-    : Env<MiniGridEnvSpec>(spec, env_id) {
+    : TimeLimitEnv(spec, env_id) {
   task_ = MakeMiniGridTask(spec.config);
   task_->SetGenerator(&gen_);
 }
 
-bool MiniGridEnv::IsDone() { return task_->IsDone(); }
-
 void MiniGridEnv::Reset() {
   task_->Reset();
-  WriteState(0.0f);
+  WriteState(0.0f, false);
 }
 
 void MiniGridEnv::Step(const Action& action) {
-  WriteState(task_->Step(static_cast<Act>(action["action"_])));
+  auto [reward, terminated] = task_->Step(static_cast<Act>(action["action"_]));
+  WriteState(reward, terminated);
 }
 
 std::pair<int, int> MiniGridEnv::RenderSize(int width, int height) const {
@@ -55,12 +54,11 @@ MiniGridDebugState MiniGridEnv::DebugState() const {
 
 int MiniGridEnv::CurrentMaxEpisodeSteps() const { return task_->MaxSteps(); }
 
-void MiniGridEnv::WriteState(float reward) {
-  auto state = Allocate();
+void MiniGridEnv::WriteState(float reward, bool terminated) {
+  auto state = Transition(reward, terminated);
   task_->GenImage(state["obs:image"_]);
   task_->WriteMission(state["obs:mission"_]);
   state["obs:direction"_] = task_->AgentDir();
-  state["reward"_] = reward;
   state["info:agent_pos"_](0) = task_->AgentPos().first;
   state["info:agent_pos"_](1) = task_->AgentPos().second;
   state["info:mission_id"_] = task_->MissionId();

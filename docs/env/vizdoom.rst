@@ -1,8 +1,18 @@
 ViZDoom
 =======
 
-We use ``vizdoom==1.3.0`` as the codebase. See
-https://github.com/Farama-Foundation/ViZDoom/tree/1.3.0
+EnvPool builds the engine and scenario configurations from
+`ViZDoom 1.3.3 <https://github.com/Farama-Foundation/ViZDoom/tree/1.3.3>`_.
+The wheel includes the matching ``.cfg`` files. Maps and ``freedoom2.wad`` come
+from ``envpool-assets``. Several scenarios now disable screen flashes.
+When ViZDoom ends an episode without producing another screen buffer, EnvPool
+keeps the last frame and uses the final game variables for rewards and info.
+Fatal hits reduce health to zero. Deaths, lost frags and remaining health
+all contribute to the default reward on the last step.
+
+All scenarios, including ``BasicAudio-v1`` and ``BasicNotifications-v1``,
+return images and game variables. Audio and notification buffers are outside
+the observation space. Audio capture is disabled so the game can run headless.
 
 
 Render Compare
@@ -37,8 +47,10 @@ Options
 * ``seed (int | Sequence[int])``: the environment seed. When a sequence is
   provided, it must contain exactly one seed per environment. Default to
   ``42``;
-* ``max_episode_steps (int)``: the maximum number of steps for one episode,
-  default to ``525``;
+* ``max_episode_steps (int)`` limits the number of agent decisions per game
+  (default ``525``). A time limit alone preserves the dm_env discount.
+  If the episode ends on that step, both Gymnasium flags are true and the
+  discount is zero.
 * ``img_height (int)``: the desired observation image height, default to
   ``84``;
 * ``img_width (int)``: the desired observation image width, default to ``84``;
@@ -48,8 +60,9 @@ Options
   only the last frame would be kept, default to ``4``;
 * ``use_inter_area_resize (bool)``: whether to use ``cv::INTER_AREA`` for
   image resize, default to ``True``;
-* ``episodic_life (bool)``: make end-of-life == end-of-episode, but only reset
-  on true game over. It helps the value estimation. Default to ``False``;
+* ``episodic_life (bool)`` ends the episode when the player dies. If the
+  game continues, automatic reset keeps the elapsed steps. Explicit reset
+  starts a new game. Defaults to ``False``.
 * ``use_combined_action (bool)``: whether to use a discrete action space as
   action input (for doom game engine), see :ref:`vizdoom_action_space`,
   default to ``False`` (use raw action space);
@@ -66,10 +79,10 @@ Options
 * ``iwad_path (str)``: the rendering resource package path, default to
   ``vizdoom/bin/freedoom2``;
 * ``map_id (str)``: the vizdoom map id, see `setDoomMap
-  <https://github.com/Farama-Foundation/ViZDoom/blob/1.3.0/doc/DoomGame.md#setDoomMap>`_,
+  <https://github.com/Farama-Foundation/ViZDoom/blob/1.3.3/docs/api/cpp/doom_game.md#setdoommap>`_,
   available options are ``"map01", "map02", ...``, default to ``"map01"``;
 * ``game_args (str)``: the args string for vizdoom game, see `addGameArgs
-  <https://github.com/Farama-Foundation/ViZDoom/blob/1.3.0/doc/DoomGame.md#addGameArgs>`_,
+  <https://github.com/Farama-Foundation/ViZDoom/blob/1.3.3/docs/api/cpp/doom_game.md#addgameargs>`_,
   default to ``""``;
 * ``reward_config (Dict[str, Tuple[float, float]])``: how to calculate the
   reward (see below), default to ``{"FRAGCOUNT": [1, -1.5], "KILLCOUNT": [1, 0],
@@ -168,6 +181,8 @@ Available Tasks
 ---------------
 
 * ``Basic-v1``
+* ``BasicAudio-v1``
+* ``BasicNotifications-v1``
 * ``Cig-v1``
 * ``D1Basic-v1``
 * ``D2Navigation-v1``

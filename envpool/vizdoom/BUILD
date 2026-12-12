@@ -92,6 +92,7 @@ py_test(
     deps = [
         ":vizdoom",
         ":vizdoom_registration",
+        "//envpool/python:render_test_utils",
         requirement("numpy"),
         requirement("absl-py"),
     ],

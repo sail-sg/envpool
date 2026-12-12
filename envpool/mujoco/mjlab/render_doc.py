@@ -76,7 +76,7 @@ def generate(output: Path) -> None:
             for column, frame in enumerate((native, official)):
                 axes[row, column].imshow(frame, interpolation="none")
                 axes[row, column].set_axis_off()
-                label = "EnvPool" if column == 0 else "MJLab 1.6.0"
+                label = "EnvPool" if column == 0 else "MJLab"
                 axes[row, column].set_title(
                     f"{label}\n{task.removeprefix('Mjlab-')}", fontsize=9
                 )

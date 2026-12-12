@@ -89,8 +89,8 @@ Rendering
 Set ``render_mode="rgb_array"`` and call
 ``pool.render(env_ids=[1, 0], camera_id=3)`` to select slots and a
 camera. Navigation cameras 0 and 1 are fixed, 2 is the default
-first-person view and 3 tracks the robot. Velocity tasks use the
-corresponding MuJoCo cameras.
+first-person view and 3 tracks the robot. Velocity tasks use Gymnasium 1.4's
+free camera by default. Select a model camera by ID to follow the robot.
 
 These frames show EnvPool on the left and the official renderer with
 its original textures on the right.
@@ -108,7 +108,7 @@ its original textures on the right.
 .. figure:: /_static/render_samples/safety-swimmer.png
    :alt: A red sphere above the swimmer
 
-   ``SafetySwimmerVelocity-v0`` above its speed limit.
+   ``SafetySwimmerVelocity-v0`` above its speed limit with ``camera_id=0``.
 
 Implementation and validation
 -----------------------------

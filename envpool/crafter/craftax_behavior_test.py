@@ -33,7 +33,6 @@ from envpool.crafter.oracle import (
     rollout_action,
     state_fields,
     state_layout,
-    symbolic_observer,
 )
 from envpool.crafter.oracle import (
     classic_constants as cc,
@@ -64,7 +63,7 @@ def base_state(classic: bool) -> tuple[Any, Any, Any, Any]:
     # ends. Keep both wrappers alive so every action reuses the same compile.
     return (
         jax.jit(oracle.step_env),
-        symbolic_observer(oracle, classic),
+        jax.jit(oracle.get_obs),
         params,
         state,
     )
@@ -561,9 +560,7 @@ class CraftaxRandomizationTest(parameterized.TestCase):
     def test_mob_movement(self, classic: bool, name: str) -> None:
         """Measure walk, chase and tied-axis choices on an unobstructed grid."""
         constants = cc if classic else fc
-        # Classic activates positive-health slots on DO. Start them inactive
-        # to check that the resulting walk still follows its native law.
-        action = (cc.Action.DO if classic else fc.Action.NOOP).value
+        action = constants.Action.NOOP.value
         state = arena(classic, action, block=constants.BlockType.SAND.value)
         y, x = map(int, state.player_position)
         passive = name in ("cows", "passive_mobs")
@@ -582,11 +579,10 @@ class CraftaxRandomizationTest(parameterized.TestCase):
         mask = np.asarray(mobs.mask).copy()
         health = np.asarray(mobs.health).copy()
         first = (0,) if classic else (0, 0)
-        position[first], mask[first] = start, not classic
+        position[first], mask[first] = start, True
         health[first] = 1
         mob_map = np.zeros_like(state.mob_map)
-        if not classic:
-            mob_map[0, *start] = True
+        mob_map[start if classic else (0, *start)] = True
         state = replace(
             state.replace(**{
                 name: replace(mobs, position=position, mask=mask, health=health)
@@ -738,18 +734,20 @@ class CraftaxBehaviorTest(parameterized.TestCase):
         state = arena(classic, action)
         self.rollout(classic, state, action, 100 + action)
 
-    def test_classic_mob_activation(self) -> None:
-        """Compare Classic's DO activation with the random walk blocked."""
+    def test_classic_attack(self) -> None:
+        """Kill the live cow without reviving a nearby despawned cow."""
         action = cc.Action.DO.value
-        state = arena(True, action)
-        y, x = np.asarray(state.player_position) + [0, 4]
-        terrain = np.array(state.map)
-        terrain[y - 1 : y + 2, x - 1 : x + 2] = cc.BlockType.STONE.value
-        terrain[y, x] = cc.BlockType.SAND.value
-        positions = np.array(state.cows.position)
-        positions[0] = [y, x]
-        state = replace(state, map=terrain).replace(
-            cows=replace(state.cows, position=positions)
+        state = arena(True, action, block=cc.BlockType.SAND.value)
+        cows = state.cows.replace(
+            position=state.cows.position.at[:2].set(
+                state.player_position + jnp.array([[0, 1], [0, 2]])
+            ),
+            health=state.cows.health.at[:2].set(1),
+            mask=state.cows.mask.at[0].set(True),
+        )
+        state = state.replace(
+            cows=cows,
+            mob_map=state.mob_map.at[tuple(cows.position[0])].set(True),
         )
         self.rollout(True, state, action, 163, combat=True)
 

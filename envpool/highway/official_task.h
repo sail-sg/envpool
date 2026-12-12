@@ -46,6 +46,7 @@ namespace highway::official {
 [[nodiscard]] Road MakeUTurnRoad();
 [[nodiscard]] int ResetUTurnVehicles(Road* road, std::mt19937* generator);
 [[nodiscard]] Road MakeParkingRoad();
+[[nodiscard]] Road MakeRandomRoad(std::mt19937* generator, int parking_seed);
 [[nodiscard]] int ResetParkingVehicles(Road* road, double ego_x,
                                        double ego_heading, int goal_spot,
                                        bool add_parked_vehicles);

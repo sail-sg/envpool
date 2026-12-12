@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Native Craftax 1.6.1 and Crafter 1.8.3 environments."""
+"""Native Craftax 1.7.0 and Crafter 1.8.3 environments."""
 
 from envpool.python.api import py_env
 

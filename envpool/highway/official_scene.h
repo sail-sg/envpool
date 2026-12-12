@@ -51,6 +51,11 @@ class Road {
   RoadNetwork network;
   std::vector<Vehicle> vehicles;
   std::vector<RoadObject> objects;
+  std::vector<std::pair<Vec2, Vec2>> curbs;
+
+  [[nodiscard]] double CurbDistance(Vec2 origin, Vec2 ray, double range) const;
+  [[nodiscard]] bool TouchesCurb(const Vehicle& vehicle) const;
+  [[nodiscard]] bool CanPark(const RoadObject& spot) const;
   bool record_history{false};
   bool connected_lane_neighbors{false};
   bool regulated{false};
