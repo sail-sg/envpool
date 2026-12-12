@@ -32,6 +32,14 @@ Options
   provided, it must contain exactly one seed per environment. Default to
   ``42``;
 
+All Highway tasks honor shorter ``max_episode_steps`` limits. A pure timeout
+keeps the ``dm_env`` discount at 1. Continuous tasks reject non-finite
+controls before advancing any environment in the batch.
+
+``LaneKeeping-v0`` and ``TwoWay-v0`` default to 200 and 15 decisions,
+respectively, regardless of ``policy_frequency``. Set ``max_episode_steps``
+to change these limits.
+
 ``Highway-v0`` and ``HighwayFast-v0`` additionally expose these straight-road
 options:
 
@@ -93,17 +101,6 @@ a hit at both origins. The test discards that hit if the origins differ.
     road. Black rays measure the distance to the curb. The yellow line
     points to the blue parking spot.
 
-All Highway tasks honor shorter ``max_episode_steps`` limits. A pure timeout
-keeps the ``dm_env`` discount at 1. Continuous tasks reject non-finite
-controls before advancing any environment in the batch.
-
-``LaneKeeping-v0`` and ``TwoWay-v0`` default to 200 and 15 decisions,
-respectively, regardless of ``policy_frequency``. Set ``max_episode_steps``
-to change these limits. In LaneKeeping, leaving the initial straight lane
-switches the reference to the curved lane for the rest of the episode.
-Each decision returns the observation before the car moves and the reward
-after ``simulation_frequency // policy_frequency`` physics steps.
-
 
 Observation Space
 -----------------
@@ -119,10 +116,15 @@ These tasks also expose two info fields:
 * ``info["speed"]``: ego vehicle speed in meters per second;
 * ``info["crashed"]``: whether the ego vehicle has crashed.
 
-TwoWay and UTurn return a time-to-collision grid with axes for speed, lane
-and time. At ``policy_frequency`` decisions per second, the last axis has
-``5 * policy_frequency`` entries for TwoWay and ``16 * policy_frequency``
-for UTurn.
+In ``LaneKeeping-v0``, leaving the initial straight lane switches the
+reference to the curved lane for the rest of the episode. Each decision
+returns the observation before the car moves and the reward after
+``simulation_frequency // policy_frequency`` physics steps.
+
+``TwoWay-v0`` returns a time-to-collision grid with axes for speed, lane
+and time. The grid covers five seconds, with ``policy_frequency`` entries
+per second. ``UTurn-v0`` and ``UTurn-v1`` use the same layout and cover
+16 seconds.
 
 
 Action Space

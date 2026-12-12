@@ -150,12 +150,20 @@ class _HighwayDeterministicTest(absltest.TestCase):
         ):
             with closing(make_dm("LaneKeeping-v0", **kwargs)) as env:
                 action = np.zeros((1, 1), np.float32)
-                env.reset()
+                initial = env.reset().observation.reference_state
                 for step in range(1, limit + 1):
                     ts = env.step(action)
                     self.assertEqual(bool(ts.last()[0]), step == limit)
                 self.assertEqual(ts.discount[0], 1)
-                self.assertTrue(env.step(action).first()[0])
+                # Passing the straight lane's end changes the target heading.
+                self.assertNotAlmostEqual(
+                    initial[0, 1, 0], ts.observation.reference_state[0, 1, 0]
+                )
+                reset = env.step(action)
+                self.assertTrue(reset.first()[0])
+                np.testing.assert_array_equal(
+                    reset.observation.reference_state, initial
+                )
 
     def test_invalid_continuous_action_rejects_whole_batch(self) -> None:
         for task in ("Racetrack-v0", "Parking-v0"):
