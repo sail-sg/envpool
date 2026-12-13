@@ -207,5 +207,6 @@ use_repo(
     "vizdoom",
     "vizdoom_extra_maps",
     "vizdoom_lib",
+    "wuji_mjlab",
     "xminigrid_upstream",
 )

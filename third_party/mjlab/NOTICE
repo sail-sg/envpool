@@ -2,10 +2,16 @@ EnvPool MJLab implementation
 ===========================
 
 The native task managers and serialized model assets are derived from MJLab
-1.6.0, commit b517e0c489139e7fcee95702cfb2b01931264985, distributed under the
+1.6.1, commit 11ffee9816e1d0644e538854bfb8dd8acb82ebba, distributed under the
 Apache License, Version 2.0. The pinned source includes the Unitree G1, Unitree
 Go1 and I2RT Yam models used by these presets. Original upstream license files
 are included with the runtime assets.
+
+The WUJI tasks adapt wuji-technology/wuji-mjlab v2026.12.8 (Apache-2.0)
+to native CPU task managers. Their models use wuji-description commit
+4feaeb69bac8e06325b090abfbb3d784a5a9194a and wuji-hand2-2-description
+2026.11.26. Both use the same MIT license from Wuji Technology, included
+under wuji-description. PenSpin motion data is supplied by the user.
 
 The quaternion expressions in math.h follow MJLab's Isaac Lab math helpers.
 Those helpers retain the Isaac Lab Developers' BSD-3-Clause attribution; see

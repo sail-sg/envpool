@@ -219,8 +219,10 @@ def metadata(env: Any, task: str) -> dict[str, Any]:
             result[name] = encode(getattr(env.cfg, name + "s", {}))
     result["observation_groups"] = encode(env.cfg.observations)
     result["command"] = encode(env.cfg.commands)
-    if "motion" in result["command"]:
-        result["command"]["motion"]["motion_file"] = ""
+    motion = result["command"].get("motion", {})
+    for key in ("motion_file", "recipe_path", "clips_root"):
+        if key in motion:
+            motion[key] = ""
     result["action"] = {}
     for name, term in env.action_manager._terms.items():
         result["action"][name] = {
@@ -248,6 +250,7 @@ def main() -> None:
     wp.config.kernel_cache_dir = str(args.cache or Path(cache.name))
     import mjlab
     import mjlab.tasks  # noqa: F401
+    import wuji_mjlab.tasks  # noqa: F401
     from mjlab.envs import ManagerBasedRlEnv
     from mjlab.tasks.registry import list_tasks, load_env_cfg
     from motion_fixture import generate_motion
@@ -263,11 +266,15 @@ def main() -> None:
         cfg = load_env_cfg(task)
         cfg.scene.num_envs = 1
         cfg.seed = 0
-        if "motion" in cfg.commands:
+        motion = cfg.commands.get("motion")
+        if hasattr(motion, "recipe_path"):
+            clips = Path(motion.recipe_path).parents[1] / "rawdata/clips"
+            shutil.copytree(clips, root / "testdata/clips", dirs_exist_ok=True)
+        elif motion is not None:
             fixture = root / "testdata/motion.npz"
             if not fixture.exists():
                 generate_motion(cfg, fixture)
-            cfg.commands["motion"].motion_file = str(fixture)
+            motion.motion_file = str(fixture)
         folder = root / "assets" / str(index)
         folder.mkdir(parents=True, exist_ok=True)
         env = ManagerBasedRlEnv(cfg, device="cpu")
