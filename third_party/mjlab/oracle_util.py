@@ -16,6 +16,16 @@
 import os
 import sys
 from pathlib import Path
+from typing import Any
+
+
+def configure_training(env: Any, task: str) -> None:
+    """Supply the curriculum horizon normally set by WujiOnPolicyRunner."""
+    if task.startswith("WujiHand"):
+        from mjlab.tasks.registry import load_rl_cfg
+
+        cfg = load_rl_cfg(task)
+        env.max_common_steps = cfg.max_iterations * cfg.num_steps_per_env
 
 
 def configure_cache(path: Path) -> None:

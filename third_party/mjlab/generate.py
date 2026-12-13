@@ -32,7 +32,7 @@ import warp as wp
 from capture import export_physics
 from pack import array_parts, pack_binary, prune_assets
 
-from third_party.mjlab.oracle_util import configure_cache
+from third_party.mjlab.oracle_util import configure_cache, configure_training
 
 
 def encode(value: Any) -> Any:
@@ -219,6 +219,16 @@ def metadata(env: Any, task: str) -> dict[str, Any]:
             result[name] = encode(getattr(env.cfg, name + "s", {}))
     result["observation_groups"] = encode(env.cfg.observations)
     result["command"] = encode(env.cfg.commands)
+    if hasattr(env, "max_common_steps"):
+        result["training_steps"] = env.max_common_steps
+    if "reorient_command" in result["command"]:
+        command = env.command_manager.get_term("reorient_command")
+        binding = env.reward_manager.get_term_cfg("tip_slide").func._binding
+        result["hand"] = {
+            "palm": command.palm_body_id,
+            "tag": command.tag_site_id,
+            "tip_contacts": encode(binding._indices),
+        }
     motion = result["command"].get("motion", {})
     for key in ("motion_file", "recipe_path", "clips_root"):
         if key in motion:
@@ -278,6 +288,7 @@ def main() -> None:
         folder = root / "assets" / str(index)
         folder.mkdir(parents=True, exist_ok=True)
         env = ManagerBasedRlEnv(cfg, device="cpu")
+        configure_training(env, task)
         context = env.sim._sensor_context
         scene_bounds = (
             None
