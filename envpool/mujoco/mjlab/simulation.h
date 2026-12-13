@@ -104,7 +104,7 @@ std::unique_ptr<Task> MakeVelocity(Simulation* sim);
 std::unique_ptr<Task> MakeTracking(Simulation* sim,
                                    const std::string& motion_file);
 std::unique_ptr<Task> MakeReorient(Simulation* sim);
-inline constexpr char kPenSpinId[] = "WujiHand2_PenSpin";
+inline constexpr const char* kPenSpinId = "WujiHand2_PenSpin";
 std::unique_ptr<Task> MakePenSpin(Simulation* sim,
                                   const std::string& motion_file);
 

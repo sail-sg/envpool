@@ -513,7 +513,6 @@ class PenSpin : public Hand {
     fields["trajectory_ids"] = clip_;
     fields["time_steps"] = frame_;
     fields["start_frame"] = start_;
-    fields["age"] = age_;
     fields["mask"] = ToJson(frozen_);
 #ifdef ENVPOOL_TEST
     if (pulse_) {

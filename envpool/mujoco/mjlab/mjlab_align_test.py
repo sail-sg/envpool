@@ -51,8 +51,9 @@ def oracle_command() -> list[str]:
 
 def assert_pen_camera(
     noisy: np.ndarray, clean: np.ndarray, cfg: dict, *, resets: bool = False
-) -> None:
-    """Separate episode calibration and frame jitter using observed endpoints."""
+) -> set[str]:
+    """Check calibration and report which frame effects the episode exercised."""
+    seen = set()
     camera = cfg["observation"]["policy"]["object_pose"]["params"]
     motion = cfg["command"]["motion"]
     noisy, clean = noisy.reshape(-1, 6), clean.reshape(-1, 6)
@@ -65,6 +66,8 @@ def assert_pen_camera(
         source = np.maximum(0, fresh - 1)
         last = np.r_[fresh[1:], len(noisy)] - 1
         assert np.all(last - source <= 1 + camera["dropout_max_ticks"])
+        if np.any(last - source > 1):
+            seen.add("camera dropout")
         noisy, clean = noisy[fresh], clean[source]
 
     def pose(points: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -109,6 +112,8 @@ def assert_pen_camera(
         assert np.all(turn_error <= 2 * angular_jitter + eps)
         if len(noisy) >= 3:
             assert np.all(spread > eps) and turn_error.max() > eps
+            seen.add("camera jitter")
+    return seen
 
 
 def assert_observation_noise(
@@ -586,10 +591,19 @@ class MjlabAlignTest(parameterized.TestCase):
             width = round(
                 motion["adaptive_sampling_bin_seconds"] / cfg["step_dt"]
             )
+            # The policy and critic share a prefix through the last action.
+            # Only the policy corrupts the preceding pair of pen endpoints.
+            end = cfg["observation_shapes"]["policy"][0] - cfg["action_size"]
+
+            def endpoints(obs: dict) -> np.ndarray:
+                return np.stack([
+                    obs[k][0, end - 6 : end] for k in ("policy", "critic")
+                ])
+
             failed: set[tuple[int, int]] = set()
             update = float("inf")
             pool._prepare_reset(cfg["training_steps"], False)
-            pool.reset()
+            frames = [endpoints(pool.reset()[0])]
             previous = None
             peak = 0.0
             seen = set()
@@ -599,9 +613,11 @@ class MjlabAlignTest(parameterized.TestCase):
                 "pulse",
                 "shaft limit",
                 "camera dropout",
+                "camera jitter",
             }
             for action in actions(pool.action_space.shape[0], 512):
-                _, _, terminated, _, _ = pool.step(action[None])
+                obs, _, terminated, truncated, _ = pool.step(action[None])
+                frames.append(endpoints(obs))
                 state = pool._snapshot(
                     fields=["data.ctrl", "data.xfrc_applied"]
                 )
@@ -654,8 +670,10 @@ class MjlabAlignTest(parameterized.TestCase):
                         cmd["trajectory_ids"],
                         max(0, cmd["time_steps"]) // width,
                     ))
-                if cmd["age"] > 1:
-                    seen.add("camera dropout")
+                if terminated[0] or truncated[0]:
+                    noisy, clean = np.stack(frames, axis=1)
+                    seen.update(assert_pen_camera(noisy, clean, cfg))
+                    frames.clear()
                 if seen == expected and progress["total_steps"] >= update:
                     break
             self.assertEqual(seen, expected)
@@ -663,23 +681,17 @@ class MjlabAlignTest(parameterized.TestCase):
             # 68% of draws target them (80% adaptive, 15% first-frame holds).
             # Repeated resets with no actions add no outcomes.
             revisits = 0
-            # The policy and critic share a prefix through the last action.
-            # Only the policy corrupts the preceding pair of pen endpoints.
-            end = cfg["observation_shapes"]["policy"][0] - cfg["action_size"]
-            noisy, clean = [], []
+            frames.clear()
             for _ in range(32):
-                obs, _ = pool.reset()
-                noisy.append(obs["policy"][0, end - 6 : end].copy())
-                clean.append(obs["critic"][0, end - 6 : end].copy())
+                frames.append(endpoints(pool.reset()[0]))
                 cmd = json.loads(pool._snapshot()["task"])["command"]
                 revisits += (
                     cmd["trajectory_ids"],
                     cmd["start_frame"] // width,
                 ) in failed
             self.assertGreaterEqual(revisits, 8)
-            assert_pen_camera(
-                np.asarray(noisy), np.asarray(clean), cfg, resets=True
-            )
+            noisy, clean = np.stack(frames, axis=1)
+            assert_pen_camera(noisy, clean, cfg, resets=True)
 
     @parameterized.named_parameters((task, task) for task in TASKS)
     def test_native_randomization_components(self, task: str) -> None:
