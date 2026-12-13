@@ -515,7 +515,6 @@ class PenSpin : public Hand {
     fields["start_frame"] = start_;
     fields["age"] = age_;
     fields["mask"] = ToJson(frozen_);
-    fields["score_sum"] = Sum(bins_, [](const Bin& b) { return b.score; });
     return result;
   }
 

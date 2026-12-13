@@ -33,6 +33,7 @@ from envpool.mujoco.mjlab.test_support import (
     actions,
     assert_camera,
     motion_file,
+    runfile,
     task_options,
 )
 from envpool.mujoco.render_test_utils import assert_rgb_images
@@ -42,32 +43,10 @@ from envpool.registration import make_gymnasium, make_spec
 def oracle_command() -> list[str]:
     """Find the isolated oracle launcher without importing its dependencies."""
     suffix = "envpool/mujoco/mjlab/oracle_probe"
-    candidates = []
-    if manifest := os.environ.get("RUNFILES_MANIFEST_FILE"):
-        for line in Path(manifest).read_text(encoding="utf-8").splitlines():
-            logical, _, physical = line.partition(" ")
-            if logical.replace("\\", "/").endswith((suffix, suffix + ".exe")):
-                candidates.append(Path(physical or logical))
-    root = Path(os.environ["TEST_SRCDIR"])
-    for workspace in (
-        os.environ.get("TEST_WORKSPACE", "_main"),
-        "_main",
-        "envpool",
-    ):
-        candidates.extend(
-            root / workspace / (suffix + extension)
-            for extension in ("", ".exe")
-        )
-    for candidate in candidates:
-        if candidate.is_file():
-            return (
-                [sys.executable, str(candidate)]
-                if sys.platform == "win32" and candidate.suffix != ".exe"
-                else [str(candidate)]
-            )
-    raise FileNotFoundError(
-        "the pinned MJLab oracle launcher is missing from runfiles"
-    )
+    candidate = runfile(suffix, suffix + ".exe")
+    if sys.platform == "win32" and candidate.suffix != ".exe":
+        return [sys.executable, str(candidate)]
+    return [str(candidate)]
 
 
 def assert_observation_noise(
@@ -402,7 +381,7 @@ class MjlabAlignTest(parameterized.TestCase):
     """Exercise every preset against the pinned official CPU implementation."""
 
     def test_pen_training(self) -> None:
-        """Late in training a mask holds motor targets and fingertip forces vary."""
+        """Exercise action freezes, physical disturbances and adaptive resets."""
         task = "WujiHand2_PenSpin"
         with ExitStack() as stack:
             pool: Any = make_gymnasium(task, seed=17, **task_options(task))
@@ -413,21 +392,31 @@ class MjlabAlignTest(parameterized.TestCase):
             event = cfg["event"]["fingertip_random_force"]
             fingers = event["func"]["state"]
             ids = fingers["_global_body_ids"]
-            masses = np.frombuffer(
+            weight = fingers["_gravity_mag"] * np.frombuffer(
                 initial["physics"]["model.body_mass"], np.float32
-            )[ids]
+            )
             limit = (
-                masses
-                * fingers["_gravity_mag"]
+                weight[ids]
                 * fingers["_force_scale"]
                 * event["params"]["grav_mult_range"][1]
             )
+            pen = cfg["entities"]["object"]["indexing"]["body_ids"][0]
+            lo, hi = cfg["event"]["object_disturbance"]["params"][
+                "grav_mult_range"
+            ]
+            motion = cfg["command"]["motion"]
+            width = round(
+                motion["adaptive_sampling_bin_seconds"] / cfg["step_dt"]
+            )
+            failed: set[tuple[int, int]] = set()
+            update = float("inf")
             pool._prepare_reset(cfg["training_steps"], False)
             pool.reset()
             previous = None
+            peak = 0.0
             seen = set()
             for action in actions(pool.action_space.shape[0], 512):
-                pool.step(action[None])
+                _, _, terminated, _, _ = pool.step(action[None])
                 state = pool._snapshot(
                     fields=["data.ctrl", "data.xfrc_applied"]
                 )
@@ -454,16 +443,44 @@ class MjlabAlignTest(parameterized.TestCase):
                 self.assertTrue(np.all(forces <= limit + 1e-6))
                 if forces.any():
                     seen.add("perturbation")
-                if cmd["score_sum"] > 0:
-                    seen.add("adaptive sampling")
+                force = float(np.linalg.norm(wrenches[pen, :3]) / weight[pen])
+                if progress["steps"] < 2:
+                    self.assertEqual(force, 0)
+                elif progress["steps"] == 2:
+                    self.assertTrue(lo - 1e-6 <= force <= hi + 1e-6)
+                    peak = force
+                elif progress["steps"] == 3:
+                    self.assertTrue(0 < force < peak)
+                    seen.add("pulse")
+                if terminated[0]:
+                    if not failed:
+                        update = (
+                            progress["total_steps"]
+                            + motion["adaptive_sampling_update_steps"]
+                        )
+                    failed.add((
+                        cmd["trajectory_ids"],
+                        max(0, cmd["time_steps"]) // width,
+                    ))
                 if cmd["age"] > 1:
                     seen.add("camera dropout")
-                if len(seen) == 4:
+                if len(seen) == 4 and progress["total_steps"] >= update:
                     break
             self.assertEqual(
-                seen,
-                {"mask", "perturbation", "adaptive sampling", "camera dropout"},
+                seen, {"mask", "perturbation", "pulse", "camera dropout"}
             )
+            # Failed bins cover a small fraction of the nine clips. At least
+            # 68% of draws target them (80% adaptive, 15% first-frame holds).
+            # Repeated resets with no actions add no outcomes.
+            revisits = 0
+            for _ in range(32):
+                pool.reset()
+                cmd = json.loads(pool._snapshot()["task"])["command"]
+                revisits += (
+                    cmd["trajectory_ids"],
+                    cmd["start_frame"] // width,
+                ) in failed
+            self.assertGreaterEqual(revisits, 8)
 
     @parameterized.named_parameters((task, task) for task in TASKS)
     def test_native_randomization_components(self, task: str) -> None:

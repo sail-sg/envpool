@@ -68,6 +68,11 @@ PYBIND11_MODULE(mjlab_envpool, m) {
             .at("cage_drop")
             .at("params")
             .at("max_outside_steps") = sim.max_steps;
+      } else if (auto* pulse = sim.cfg.at("event").as_object().if_contains(
+                     "object_disturbance");
+                 pulse != nullptr) {
+        // Random PenSpin actions often drop the pen before its first pulse.
+        pulse->at("params").at("warmup_time_s") = 2 * sim.step_dt;
       }
       sim.total_steps = total_steps;
     });

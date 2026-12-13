@@ -19,11 +19,12 @@ package(default_visibility = ["//visibility:public"])
 py_library(
     name = "python",
     srcs = glob(["src/wuji_mjlab/**/*.py"]),
-    data = glob(
+    data = [
+        "src/wuji_mjlab/assets/robots/wuji-description/hand/body-with-soft/mjcf/right_simplified.xml",
+    ] + glob(
         [
             "src/wuji_mjlab/assets/objects/**",
             "src/wuji_mjlab/assets/robots/wuji-description/hand/body-with-soft/meshes/right/*.STL",
-            "src/wuji_mjlab/assets/robots/wuji-description/hand/body-with-soft/mjcf/right_simplified.xml",
             "src/wuji_mjlab/tasks/pen_spin/data/**",
         ],
         exclude = ["**/*.py"],

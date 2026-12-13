@@ -130,6 +130,7 @@ py_library(
     data = ["//third_party/mjlab:testdata"],
     imports = ["../../.."],
     deps = [
+        "//envpool/mujoco:mujoco_oracle",
         "//envpool/mujoco:render_test_utils",
         requirement("numpy"),
     ],
