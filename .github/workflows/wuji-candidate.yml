@@ -1,0 +1,38 @@
+name: Check WujiHand candidate
+on:
+  push:
+    branches: [jiayi/wujihand]
+permissions:
+  contents: read
+jobs:
+  mjlab:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      MUJOCO_GL: egl
+      EGL_PLATFORM: surfaceless
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.27"
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/cache/restore@v6
+        with:
+          path: ~/.cache/wuji-disk
+          key: wuji-build-${{ github.sha }}
+          restore-keys: wuji-build-
+      - name: Check public task behavior
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libegl1-mesa-dev libopengl-dev libx11-dev libxext-dev
+          python -m pip install --upgrade cmake
+          make BAZELOPT="--disk_cache=$HOME/.cache/wuji-disk --jobs=4 --test_output=errors" \
+            BAZEL_TEST_TARGETS=//envpool/mujoco/mjlab:mjlab_test bazel-test
+      - uses: actions/cache/save@v6
+        if: ${{ !cancelled() }}
+        with:
+          path: ~/.cache/wuji-disk
+          key: wuji-build-${{ github.sha }}
