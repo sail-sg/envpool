@@ -11,6 +11,9 @@ on:
 permissions:
   contents: read
 
+env:
+  MJLAB_CANDIDATE: "https://github.com/Trinkle23897/envpool-assets/releases/download/mjlab-v0.6.0/envpool_assets_mjlab-0.6.0-py3-none-any.whl#sha256=ef9837a22c66701936a0dba8b0679a3eb3585266d059626b4fa41a4e17ee9914"
+
 jobs:
   wheel-versions:
     runs-on: ubuntu-24.04
@@ -91,7 +94,7 @@ jobs:
         run: |
           rm -rf dist wheelhouse
           make RELEASE_PYTHON=${{ matrix.python-version }} pypi-wheel
-          python -m pip install wheelhouse/*.whl --force-reinstall
+          python -m pip install wheelhouse/*.whl "$MJLAB_CANDIDATE" --force-reinstall
       - name: Test
         env:
           ENVPOOL_TEST_OUTPUT_DIR: ${{ runner.temp }}/render-mismatches
@@ -217,7 +220,7 @@ jobs:
         run: |
           rm -rf dist wheelhouse
           make PYPI_WHEEL_PLAT=manylinux_2_28_${{ matrix.arch }} pypi-wheel
-          python -m pip install wheelhouse/*.whl --force-reinstall
+          python -m pip install wheelhouse/*.whl "$MJLAB_CANDIDATE" --force-reinstall
       - name: Install Mesa runtime dependencies
         id: mesa-deps
         shell: bash
@@ -375,7 +378,7 @@ jobs:
         run: |
           rm -rf dist wheelhouse
           make RELEASE_PYTHON=${{ matrix.python-version }} pypi-wheel
-          python -m pip install wheelhouse/*.whl --force-reinstall
+          python -m pip install wheelhouse/*.whl "$MJLAB_CANDIDATE" --force-reinstall
       - name: Test
         shell: bash
         run: |
