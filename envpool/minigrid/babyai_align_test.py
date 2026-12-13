@@ -125,10 +125,7 @@ class BabyAIEnvPoolAlignTest(absltest.TestCase):
                     float(rew[0]),
                     rtol=1e-6,
                 )
-                self.assertEqual(
-                    bool(oracle_term and not oracle_trunc),
-                    bool(term[0]),
-                )
+                self.assertEqual(bool(oracle_term), bool(term[0]))
                 self.assertEqual(bool(oracle_trunc), bool(trunc[0]))
                 np.testing.assert_array_equal(
                     np.asarray(cast(Any, oracle_env.unwrapped).agent_pos),
