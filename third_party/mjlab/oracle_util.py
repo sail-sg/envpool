@@ -15,6 +15,7 @@
 
 import os
 import sys
+from io import TextIOWrapper
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +34,10 @@ def configure_cache(path: Path) -> None:
     # Bazel's Windows action environment has no profile directory. MJLab
     # imports Parso/IPython through mediapy, even without a viewer or notebook.
     if sys.platform == "win32":
+        # MJLab prints arrows for stacked observations. Preserve the pipe's
+        # encoding and escape glyphs that a Windows code page cannot encode.
+        if isinstance(sys.stdout, TextIOWrapper):
+            sys.stdout.reconfigure(errors="backslashreplace")
         os.environ.setdefault("USERPROFILE", str(path))
         os.environ.setdefault("LOCALAPPDATA", str(path))
         # Prefer Bazel's shorter physical wheel paths. Extended paths let
