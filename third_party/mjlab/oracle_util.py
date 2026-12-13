@@ -40,10 +40,10 @@ def configure_cache(path: Path) -> None:
             sys.stdout.reconfigure(errors="backslashreplace")
         os.environ.setdefault("USERPROFILE", str(path))
         os.environ.setdefault("LOCALAPPDATA", str(path))
-        # Prefer Bazel's shorter physical wheel paths. Extended paths let
-        # Python load deeply vendored W&B modules, but Warp's embedded Clang
-        # cannot resolve nested includes through a \\?\ import path.
-        wheel_paths = {}
+        # Prefer short physical import roots. Extended paths are useful for
+        # deeply vendored W&B modules, but disable the ".." in MJCF mesh
+        # directories and prevent Warp's Clang from resolving nested includes.
+        import_roots = {}
         manifest = os.environ.get("RUNFILES_MANIFEST_FILE")
         if not manifest:
             for variable in ("RUNFILES_DIR", "TEST_SRCDIR"):
@@ -56,19 +56,21 @@ def configure_cache(path: Path) -> None:
             for line in Path(manifest).read_text(encoding="utf-8").splitlines():
                 logical, _, physical = line.partition(" ")
                 prefix, separator, suffix = logical.partition("/site-packages/")
+                if not separator:
+                    prefix, separator, suffix = logical.partition("/src/")
                 normalized = physical.replace("\\", "/")
                 if separator and normalized.endswith("/" + suffix):
-                    wheel_paths[prefix + "/site-packages"] = normalized[
+                    import_roots[prefix + separator[:-1]] = normalized[
                         : -len(suffix) - 1
                     ]
 
         def extended(value: str) -> str:
             absolute = os.path.abspath(value)
             normalized = absolute.replace("\\", "/")
-            for logical, physical in wheel_paths.items():
+            for logical, physical in import_roots.items():
                 if normalized.endswith("/" + logical):
                     return physical
-            if absolute.startswith("\\\\?\\"):
+            if normalized.endswith("/src") or absolute.startswith("\\\\?\\"):
                 return absolute
             if absolute.startswith("\\\\"):
                 return "\\\\?\\UNC\\" + absolute[2:]
