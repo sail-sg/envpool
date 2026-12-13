@@ -25,6 +25,7 @@ archive_override(
         "//third_party/boost:json_sources.patch",
         "//third_party/boost:unused_dependencies.patch",
         "//third_party/boost:windows_common_defines.patch",
+        "//third_party/boost:hash2.patch",
     ],
     sha256 = "4f3e5a8091c4d2d369176e23a744a6bb1ee6f5b42beb1af192a6311cc3402ace",
     strip_prefix = "rules_boost-d4d306ef48b7dbddf0389e48b90f6eb74ec18a71",
@@ -207,5 +208,6 @@ use_repo(
     "vizdoom",
     "vizdoom_extra_maps",
     "vizdoom_lib",
+    "wuji_mjlab",
     "xminigrid_upstream",
 )

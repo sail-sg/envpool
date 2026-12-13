@@ -5,6 +5,8 @@ EnvPool implements the twelve built-in training tasks from
 `MJLab 1.6.1 <https://github.com/mujocolab/mjlab/tree/11ffee9816e1d0644e538854bfb8dd8acb82ebba>`_
 in C++. Each upstream ID has a versioned EnvPool ID and an alias without the suffix:
 ``Mjlab-Cartpole-Balance-v0`` and ``Mjlab-Cartpole-Balance``, for example.
+For the three hand manipulation tasks that share this simulator, see
+:doc:`wujihand`.
 
 The physics and observation cameras use ahead-of-time CPU kernels from
 MuJoCo-Warp 3.11.0 and Warp 1.14.0. This preserves the upstream float32

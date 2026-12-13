@@ -28,10 +28,14 @@
 #include <memory>
 #include <mutex>
 #include <regex>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <system_error>
 #include <vector>
+
+#include "boost/hash2/sha2.hpp"
+#include "envpool/mujoco/mjlab/physics.h"
 
 namespace mjlab {
 namespace {
@@ -171,8 +175,9 @@ Motion::Array ReadNpy(const Bytes& bytes) {
   return array;
 }
 
-std::shared_ptr<Motion> ReadMotion(const std::string& path, int joints,
-                                   int bodies) {
+std::shared_ptr<Motion> ReadMotion(const std::string& path, std::size_t joints,
+                                   std::size_t bodies,
+                                   const std::string& hash) {
   std::ifstream input(path, std::ios::binary | std::ios::ate);
   if (!input) {
     throw std::invalid_argument("cannot open MJLab motion_file: " + path);
@@ -185,6 +190,13 @@ std::shared_ptr<Motion> ReadMotion(const std::string& path, int joints,
   input.seekg(0);
   if (!input.read(reinterpret_cast<char*>(archive.data()), archive.size())) {
     throw std::invalid_argument("cannot read MJLab motion NPZ");
+  }
+  if (!hash.empty()) {
+    boost::hash2::sha2_256 digest;
+    digest.update(archive.data(), archive.size());
+    if (boost::hash2::to_string(digest.result()) != hash) {
+      throw std::invalid_argument("WUJI clip SHA-256 mismatch: " + path);
+    }
   }
   std::size_t end = archive.size() - 22;
   const std::size_t earliest =
@@ -203,9 +215,17 @@ std::shared_ptr<Motion> ReadMotion(const std::string& path, int joints,
   std::size_t cursor = ReadInt(archive, end + 16, 4);
   std::size_t total = 0;
   auto result = std::make_shared<Motion>();
-  const std::map<std::string, std::size_t> fields{
-      {"joint_pos", 0},   {"joint_vel", 0},      {"body_pos_w", 3},
-      {"body_quat_w", 4}, {"body_lin_vel_w", 3}, {"body_ang_vel_w", 3}};
+  using Shapes = std::map<std::string, std::vector<std::size_t>>;
+  const Shapes fields = hash.empty() ? Shapes{{"joint_pos", {joints}},
+                                              {"joint_vel", {joints}},
+                                              {"body_pos_w", {bodies, 3}},
+                                              {"body_quat_w", {bodies, 4}},
+                                              {"body_lin_vel_w", {bodies, 3}},
+                                              {"body_ang_vel_w", {bodies, 3}}}
+                                     : Shapes{{"reference_qpos", {joints}},
+                                              {"link_pos_w", {bodies, 3}},
+                                              {"wrist_pose_w", {7}},
+                                              {"object_pose_w", {7}}};
   for (int entry = 0; entry < entries; ++entry) {
     if (ReadInt(archive, cursor, 4) != 0x02014b50) {
       throw std::invalid_argument("invalid motion NPZ member");
@@ -272,32 +292,40 @@ std::shared_ptr<Motion> ReadMotion(const std::string& path, int joints,
     result->arrays.emplace(name, ReadNpy(bytes));
   }
   if (result->arrays.size() != fields.size()) {
-    throw std::invalid_argument(
-        "motion NPZ must contain all six MJLab motion arrays");
+    throw std::invalid_argument("missing required MJLab motion arrays");
   }
-  const auto frames = result->arrays.at("joint_pos").shape[0];
+  const auto frames = result->arrays.begin()->second.shape.front();
   for (const auto& field : fields) {
-    const auto& shape = result->arrays.at(field.first).shape;
-    const std::vector<std::size_t> expected =
-        field.second == 0
-            ? std::vector<std::size_t>{frames, static_cast<std::size_t>(joints)}
-            : std::vector<std::size_t>{frames, static_cast<std::size_t>(bodies),
-                                       field.second};
-    if (shape != expected) {
+    auto& array = result->arrays.at(field.first);
+    if (array.shape[0] != frames ||
+        !std::equal(array.shape.begin() + 1, array.shape.end(),
+                    field.second.begin(), field.second.end())) {
       throw std::invalid_argument("wrong MJLab motion shape for " +
                                   field.first);
     }
+    if (field.first == "object_pose_w" || field.first == "wrist_pose_w") {
+      for (std::size_t i = 0; i < frames; ++i) {
+        float* q = array.data.data() + i * 7 + 3;
+        double squared = 0;
+        for (int j = 0; j < 4; ++j) {
+          squared += static_cast<double>(q[j]) * q[j];
+        }
+        if (squared == 0) {
+          throw std::invalid_argument("zero WUJI motion quaternion");
+        }
+        for (int j = 0; j < 4; ++j) {
+          q[j] /= std::sqrt(squared);
+        }
+      }
+    }
   }
   result->frames = frames;
-  result->joints = joints;
-  result->bodies = bodies;
   return result;
 }
 
-}  // namespace
-
-std::shared_ptr<const Motion> LoadMotion(const std::string& path, int joints,
-                                         int bodies) {
+std::shared_ptr<const Motion> CachedMotion(const std::string& path, int joints,
+                                           int bodies,
+                                           const std::string& hash) {
   if (path.empty()) {
     throw std::invalid_argument(
         "MJLab tracking requires motion_file; upstream supplies no default "
@@ -313,16 +341,54 @@ std::shared_ptr<const Motion> LoadMotion(const std::string& path, int joints,
       ":" +
       std::to_string(static_cast<int64_t>(
           std::filesystem::last_write_time(file).time_since_epoch().count())) +
-      ":" + std::to_string(joints) + ":" + std::to_string(bodies);
+      ":" + std::to_string(joints) + ":" + std::to_string(bodies) + ":" + hash;
   static std::mutex mutex;
   static std::map<std::string, std::weak_ptr<const Motion>> cache;
   std::scoped_lock lock(mutex);
   if (auto found = cache[key].lock()) {
     return found;
   }
-  auto motion = ReadMotion(path, joints, bodies);
+  auto motion = ReadMotion(path, joints, bodies, hash);
   cache[key] = motion;
   return motion;
+}
+
+}  // namespace
+
+std::shared_ptr<const Motion> LoadMotion(const std::string& path, int joints,
+                                         int bodies) {
+  return CachedMotion(path, joints, bodies, "");
+}
+
+Clips LoadPenClips(const std::string& index, int joints, int links, float dt) {
+  Clips clips;
+  try {
+    const auto root = std::filesystem::absolute(index).parent_path();
+    const auto catalog = ReadJson(index);
+    const auto& entries = catalog.at("clips").as_array();
+    if (String(catalog.at("schema")) != "wuji_pen_spin_clips:1" ||
+        entries.empty() || Number(catalog.at("clip_count")) != entries.size() ||
+        std::abs(Number(catalog.at("frame_dt")) - dt) > 1.0e-6) {
+      throw std::invalid_argument("expected a non-empty 50 Hz WUJI clip group");
+    }
+    std::set<std::string> names;
+    for (const auto& entry : entries) {
+      const auto name = String(entry.at("file"));
+      const auto hash = String(entry.at("sha256"));
+      if (name != String(entry.at("clip_id")) + ".npz" || name == ".npz" ||
+          name.find_first_of("/\\:") != std::string::npos ||
+          name.find('\0') != std::string::npos || !names.insert(name).second ||
+          hash.size() != 64 || std::filesystem::is_symlink(root / name)) {
+        throw std::invalid_argument("invalid WUJI clip entry");
+      }
+      clips.push_back(
+          CachedMotion((root / name).string(), joints, links, hash));
+    }
+  } catch (const std::exception& error) {
+    throw std::invalid_argument("invalid PenSpin motion_file " + index + ": " +
+                                error.what());
+  }
+  return clips;
 }
 
 }  // namespace mjlab

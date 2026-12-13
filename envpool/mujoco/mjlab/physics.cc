@@ -298,16 +298,22 @@ mjData* Physics::RenderData() {
   auto* model = impl_->model.get();
   auto* data = impl_->render_data.get();
   // The pinned viewer copies entire expanded fields from float32 Warp, even
-  // elements untouched by randomization. Inertial offsets and subtree masses
-  // affect the tracking camera; retaining their original doubles shifts pixels.
+  // elements untouched by randomization. The tracking camera needs both the
+  // randomized body masses and their subtree sums to compute its look-at point.
   for (const auto& field : impl_->metadata.at("expanded_fields").as_array()) {
     if (field == "body_ipos") {
       std::copy_n(Get("model.body_ipos"), model->nbody * 3, model->body_ipos);
+    } else if (field == "body_mass") {
+      std::copy_n(Get("model.body_mass"), model->nbody, model->body_mass);
     } else if (field == "body_subtreemass") {
       std::copy_n(Get("model.body_subtreemass"), model->nbody,
                   model->body_subtreemass);
     } else if (field == "geom_rgba") {
       std::copy_n(Get("model.geom_rgba"), model->ngeom * 4, model->geom_rgba);
+    } else if (field == "geom_size") {
+      std::copy_n(Get("model.geom_size"), model->ngeom * 3, model->geom_size);
+    } else if (field == "geom_pos") {
+      std::copy_n(Get("model.geom_pos"), model->ngeom * 3, model->geom_pos);
     }
   }
   std::copy_n(Get("data.qpos"), model->nq, data->qpos);

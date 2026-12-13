@@ -312,7 +312,7 @@
   "moduleExtensions": {
     "//envpool:workspace0.bzl%repositories": {
       "general": {
-        "bzlTransitiveDigest": "tyHMIMZIbyDWhmJhuRAq4FNIYsWBn1PWByuSJdBNZjw=",
+        "bzlTransitiveDigest": "qHwJThlewbMcJg9YvcU/t1Jzep6a8/aOeATFkXinVQU=",
         "usagesDigest": "SajRKIR8nOGpEzuKj8QlLVuws2HdnARUg1NP1i0Q7/M=",
         "recordedInputs": [
           "REPO_MAPPING:,bazel_tools bazel_tools"
@@ -623,6 +623,10 @@
               ],
               "build_file": "@@//third_party/safety_gymnasium:safety_gymnasium.BUILD"
             }
+          },
+          "wuji_mjlab": {
+            "repoRuleId": "@@//third_party/mjlab:repositories.bzl%_wuji",
+            "attributes": {}
           },
           "mjlab_source": {
             "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_archive",

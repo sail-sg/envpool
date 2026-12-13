@@ -32,7 +32,7 @@ import warp as wp
 from capture import export_physics
 from pack import array_parts, pack_binary, prune_assets
 
-from third_party.mjlab.oracle_util import configure_cache
+from third_party.mjlab.oracle_util import configure_cache, configure_training
 
 
 def encode(value: Any) -> Any:
@@ -219,8 +219,20 @@ def metadata(env: Any, task: str) -> dict[str, Any]:
             result[name] = encode(getattr(env.cfg, name + "s", {}))
     result["observation_groups"] = encode(env.cfg.observations)
     result["command"] = encode(env.cfg.commands)
-    if "motion" in result["command"]:
-        result["command"]["motion"]["motion_file"] = ""
+    if hasattr(env, "max_common_steps"):
+        result["training_steps"] = env.max_common_steps
+    if "reorient_command" in result["command"]:
+        command = env.command_manager.get_term("reorient_command")
+        binding = env.reward_manager.get_term_cfg("tip_slide").func._binding
+        result["hand"] = {
+            "palm": command.palm_body_id,
+            "tag": command.tag_site_id,
+            "tip_contacts": encode(binding._indices),
+        }
+    motion = result["command"].get("motion", {})
+    for key in ("motion_file", "recipe_path", "clips_root"):
+        if key in motion:
+            motion[key] = ""
     result["action"] = {}
     for name, term in env.action_manager._terms.items():
         result["action"][name] = {
@@ -248,6 +260,7 @@ def main() -> None:
     wp.config.kernel_cache_dir = str(args.cache or Path(cache.name))
     import mjlab
     import mjlab.tasks  # noqa: F401
+    import wuji_mjlab.tasks  # noqa: F401
     from mjlab.envs import ManagerBasedRlEnv
     from mjlab.tasks.registry import list_tasks, load_env_cfg
     from motion_fixture import generate_motion
@@ -263,7 +276,13 @@ def main() -> None:
         cfg = load_env_cfg(task)
         cfg.scene.num_envs = 1
         cfg.seed = 0
-        if "motion" in cfg.commands:
+        if "PenSpin" in task:
+            clips = (
+                Path(cfg.commands["motion"].recipe_path).parents[1]
+                / "rawdata/clips"
+            )
+            shutil.copytree(clips, root / "testdata/clips", dirs_exist_ok=True)
+        elif "motion" in cfg.commands:
             fixture = root / "testdata/motion.npz"
             if not fixture.exists():
                 generate_motion(cfg, fixture)
@@ -271,6 +290,7 @@ def main() -> None:
         folder = root / "assets" / str(index)
         folder.mkdir(parents=True, exist_ok=True)
         env = ManagerBasedRlEnv(cfg, device="cpu")
+        configure_training(env, task)
         context = env.sim._sensor_context
         scene_bounds = (
             None

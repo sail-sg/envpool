@@ -136,6 +136,7 @@ wcwidth==0.2.14
 websockets==15.0.1
 werkzeug==3.1.7
 wrapt==2.0.1
+wuji-hand2-2-description==2026.11.26
 xxhash==3.6.0
 yourdfpy==0.0.58
 zipp==3.23.0

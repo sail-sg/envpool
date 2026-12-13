@@ -15,7 +15,18 @@
 
 import os
 import sys
+from io import TextIOWrapper
 from pathlib import Path
+from typing import Any
+
+
+def configure_training(env: Any, task: str) -> None:
+    """Supply the curriculum horizon normally set by WujiOnPolicyRunner."""
+    if task.startswith("WujiHand"):
+        from mjlab.tasks.registry import load_rl_cfg
+
+        cfg = load_rl_cfg(task)
+        env.max_common_steps = cfg.max_iterations * cfg.num_steps_per_env
 
 
 def configure_cache(path: Path) -> None:
@@ -23,12 +34,16 @@ def configure_cache(path: Path) -> None:
     # Bazel's Windows action environment has no profile directory. MJLab
     # imports Parso/IPython through mediapy, even without a viewer or notebook.
     if sys.platform == "win32":
+        # MJLab prints arrows for stacked observations. Preserve the pipe's
+        # encoding and escape glyphs that a Windows code page cannot encode.
+        if isinstance(sys.stdout, TextIOWrapper):
+            sys.stdout.reconfigure(errors="backslashreplace")
         os.environ.setdefault("USERPROFILE", str(path))
         os.environ.setdefault("LOCALAPPDATA", str(path))
-        # Prefer Bazel's shorter physical wheel paths. Extended paths let
-        # Python load deeply vendored W&B modules, but Warp's embedded Clang
-        # cannot resolve nested includes through a \\?\ import path.
-        wheel_paths = {}
+        # Prefer short physical import roots. Extended paths are useful for
+        # deeply vendored W&B modules, but disable the ".." in MJCF mesh
+        # directories and prevent Warp's Clang from resolving nested includes.
+        import_roots = {}
         manifest = os.environ.get("RUNFILES_MANIFEST_FILE")
         if not manifest:
             for variable in ("RUNFILES_DIR", "TEST_SRCDIR"):
@@ -41,19 +56,21 @@ def configure_cache(path: Path) -> None:
             for line in Path(manifest).read_text(encoding="utf-8").splitlines():
                 logical, _, physical = line.partition(" ")
                 prefix, separator, suffix = logical.partition("/site-packages/")
+                if not separator:
+                    prefix, separator, suffix = logical.partition("/src/")
                 normalized = physical.replace("\\", "/")
                 if separator and normalized.endswith("/" + suffix):
-                    wheel_paths[prefix + "/site-packages"] = normalized[
+                    import_roots[prefix + separator[:-1]] = normalized[
                         : -len(suffix) - 1
                     ]
 
         def extended(value: str) -> str:
             absolute = os.path.abspath(value)
             normalized = absolute.replace("\\", "/")
-            for logical, physical in wheel_paths.items():
+            for logical, physical in import_roots.items():
                 if normalized.endswith("/" + logical):
                     return physical
-            if absolute.startswith("\\\\?\\"):
+            if normalized.endswith("/src") or absolute.startswith("\\\\?\\"):
                 return absolute
             if absolute.startswith("\\\\"):
                 return "\\\\?\\UNC\\" + absolute[2:]

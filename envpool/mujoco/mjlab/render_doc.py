@@ -32,7 +32,7 @@ matplotlib.use("Agg")
 from matplotlib import pyplot as plt
 
 
-def generate(output: Path) -> None:
+def generate(output: Path, prefix: str = "") -> None:
     """Plot native-left / official-right frames after verified action rollouts."""
     output.mkdir(parents=True, exist_ok=True)
     groups: dict[str, list[tuple[str, np.ndarray, np.ndarray]]] = {}
@@ -40,6 +40,8 @@ def generate(output: Path) -> None:
     # The final column in the pinned presets is waves. A one-slot rough pool
     # starts on the flat column, which would hide terrain in these examples.
     for task in TASKS:
+        if not task.startswith(prefix):
+            continue
         columns = TERRAIN_COLUMNS.get(task, 1)
         native, official = case.compare_episodes(
             task,
@@ -48,7 +50,7 @@ def generate(output: Path) -> None:
             slots=(columns - 1,),
             render_size=(320, 240),
         )[0]
-        frame = min(3, len(native) - 1)
+        frame = 1 if task.startswith("WujiHand") else min(3, len(native) - 1)
         group = (
             "cartpole"
             if "Cartpole" in task
@@ -56,6 +58,8 @@ def generate(output: Path) -> None:
             if "Velocity" in task
             else "tracking"
             if "Tracking" in task
+            else "wuji"
+            if task.startswith("WujiHand")
             else "manipulation"
         )
         groups.setdefault(group, []).append((
@@ -65,6 +69,9 @@ def generate(output: Path) -> None:
         ))
         print(f"{task}: complete episode and rendered frames match", flush=True)
     for group, rows in groups.items():
+        if group == "wuji":
+            # First-generation reorientation, then Hand 2 cube and pen.
+            rows.reverse()
         fig, axes = plt.subplots(
             len(rows),
             2,
@@ -76,7 +83,11 @@ def generate(output: Path) -> None:
             for column, frame in enumerate((native, official)):
                 axes[row, column].imshow(frame, interpolation="none")
                 axes[row, column].set_axis_off()
-                label = "EnvPool" if column == 0 else "MJLab"
+                label = (
+                    "EnvPool"
+                    if column == 0
+                    else ("WUJI" if group == "wuji" else "MJLab")
+                )
                 axes[row, column].set_title(
                     f"{label}\n{task.removeprefix('Mjlab-')}", fontsize=9
                 )
@@ -87,12 +98,12 @@ def generate(output: Path) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--prefix", default="", help="Render matching task IDs")
     args = parser.parse_args()
     # The reused test harness needs an isolated scratch directory, not a source
     # checkout import or an installed copy of the oracle's Python environment.
     flags.FLAGS(["render_doc"])
     with tempfile.TemporaryDirectory(prefix="mjlab-doc-") as scratch:
-        os.environ.setdefault("TEST_SRCDIR", os.environ["RUNFILES_DIR"])
         os.environ["TEST_TMPDIR"] = scratch
         flags.FLAGS["test_tmpdir"].value = scratch
-        generate(args.output)
+        generate(args.output, args.prefix)

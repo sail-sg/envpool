@@ -27,23 +27,6 @@
 namespace mjlab {
 namespace {
 
-float RotationError(const Quat& a, const Quat& b) {
-  auto q = Multiply(a, Conjugate(b));
-  if (q[0] < 0) {
-    q = q * -1.0F;
-  }
-  Vec3 axis{q[1], q[2], q[3]};
-  const float half_angle = Atan2(Norm(axis), q[0]);
-  const float angle = 2.0F * half_angle;
-  const float divisor = std::abs(angle) > 1.0e-6F
-                            ? Sin(half_angle) / angle
-                            : 0.5F - (angle * angle) / 48.0F;
-  for (auto& value : axis) {
-    value /= divisor;
-  }
-  return Norm(axis);
-}
-
 class Tracking : public Task {
  public:
   Tracking(Simulation* simulation, const std::string& motion_file)

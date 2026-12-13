@@ -21,6 +21,7 @@
 #include <memory>
 #include <mutex>
 #include <numeric>
+#include <stdexcept>
 #include <string>
 #include <utility>
 
@@ -93,6 +94,11 @@ class MjlabEnvSpec : public EnvSpec<MjlabEnvFns> {
       throw std::invalid_argument(
           "MJLab tracking requires motion_file, an official-format NPZ motion");
     }
+    if (config["task_name"_] == kPenSpinId && config["motion_file"_].empty()) {
+      throw std::invalid_argument(
+          "WujiHand2_PenSpin requires motion_file pointing to a WUJI clip "
+          "group's index.json");
+    }
     config["max_episode_steps"_] =
         std::min(config["max_episode_steps"_],
                  static_cast<int>(Number(task.at("max_episode_steps"))));
@@ -164,9 +170,16 @@ class MjlabEnv : public Env<MjlabEnvSpec>, public RenderableEnv {
   void WriteState() {
     State state = Allocate();
     auto* output = static_cast<float*>(state["obs"_].Data());
+    const float* end = output + state["obs"_].size;
     // std::map order is also used by the Python dictionary-view adapter.
     for (const auto& entry : simulation_.observations) {
+      if (entry.second.size() > static_cast<std::size_t>(end - output)) {
+        throw std::runtime_error("oversized MJLab observation: " + entry.first);
+      }
       output = std::copy(entry.second.begin(), entry.second.end(), output);
+    }
+    if (output != end) {
+      throw std::runtime_error("incomplete MJLab observation");
     }
     state["reward"_] = simulation_.reward;
     state["discount"_] = simulation_.terminated ? 0.0F : 1.0F;

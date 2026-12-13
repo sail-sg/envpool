@@ -22,6 +22,14 @@
 
 namespace mjlab {
 
+float Simulation::Sample(const Json& range, const Json& params) {
+  if (Name(params, "distribution") == "log_uniform") {
+    return Exp(
+        random.Uniform(Log(Number(range.at(0))), Log(Number(range.at(1)))));
+  }
+  return Uniform(range);
+}
+
 void Simulation::Events(const std::string& mode) {
 #ifdef ENVPOOL_TEST
   if (mode == "interval") {
@@ -117,13 +125,7 @@ void Simulation::Events(const std::string& mode) {
         float sample = 0;
         for (std::size_t i = 0; i < ids.size(); ++i) {
           if (i == 0 || !Flag(p, "shared_random")) {
-            if (Name(p, "distribution", "uniform") == "log_uniform") {
-              const float lo = Log(static_cast<float>(Number(range.at(0))));
-              const float hi = Log(static_cast<float>(Number(range.at(1))));
-              sample = Exp(random.Unit() * (hi - lo) + lo);
-            } else {
-              sample = Uniform(range);
-            }
+            sample = Sample(range, p);
           }
           const int address = mapping[ids[i]] * width + axis;
           const auto operation = Name(p, "operation", "abs");
@@ -150,7 +152,7 @@ void Simulation::Events(const std::string& mode) {
       }
       recompute |= body;
     } else {
-      throw std::invalid_argument("unimplemented MJLab event: " + fn);
+      recompute |= task->Event(fn, p);
     }
   }
   if (recompute) {

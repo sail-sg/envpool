@@ -13,7 +13,9 @@
 # limitations under the License.
 """All-task native API, replay, render and default reset regression checks."""
 
+import hashlib
 import io
+import json
 from contextlib import ExitStack
 from pathlib import Path
 from zipfile import ZipFile
@@ -36,6 +38,50 @@ from envpool.registration import make_dm, make_gymnasium
 
 class MjlabTest(parameterized.TestCase):
     """Verify the public API and native randomness without an oracle overwrite."""
+
+    def test_pen_clip_end_and_integrity(self) -> None:
+        """A short external reference ends in truncation and must match its index."""
+        task = "WujiHand2_PenSpin"
+        source = Path(task_options(task)["motion_file"])
+        catalog = json.loads(source.read_text())
+        entry = catalog["clips"][0]
+        folder = Path(self.create_tempdir().full_path)
+        index = folder / source.name
+        path = folder / entry["file"]
+        with np.load(source.parent / path.name, allow_pickle=False) as clip:
+            np.savez(
+                path,
+                **{
+                    k: clip[k][:2]
+                    for k in (
+                        "reference_qpos",
+                        "link_pos_w",
+                        "wrist_pose_w",
+                        "object_pose_w",
+                    )
+                },
+            )
+        catalog.update(clips=[entry], clip_count=1)
+        index.write_text(json.dumps(catalog))
+        with self.assertRaisesRegex(ValueError, "SHA-256"):
+            make_gymnasium(task, motion_file=str(index))
+        entry["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+        index.write_text(json.dumps(catalog))
+        with ExitStack() as stack:
+            env = make_gymnasium(task, motion_file=str(index))
+            stack.callback(env.close)
+            # Some starts intentionally dwell on frame zero. On a moving
+            # start the first control consumes the last available reference.
+            for _ in range(12):
+                env.reset()
+                _, _, terminated, truncated, _ = env.step(
+                    np.zeros((1, *env.action_space.shape), np.float32)
+                )
+                if truncated[0]:
+                    self.assertFalse(terminated[0])
+                    break
+            else:
+                self.fail("the clip never ended")
 
     @parameterized.parameters(
         "stored", "deflated", "fortran", "big_endian", "float16", "float64"

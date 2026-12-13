@@ -33,13 +33,17 @@ exports_files([
     "oracle_requirements.txt",
     "warp.BUILD",
     "warp_native.patch",
+    "wuji.BUILD",
 ])
 
 py_library(
     name = "oracle",
     srcs = ["oracle_util.py"],
     imports = ["../.."],
-    deps = all_requirements + ["@mjlab_source//:python"],
+    deps = all_requirements + [
+        "@mjlab_source//:python",
+        "@wuji_mjlab//:python",
+    ],
 )
 
 py_binary_312(
@@ -181,5 +185,6 @@ filegroup(
         "NOTICE",
         "@mjlab_source//:licenses",
         "@mjlab_warp//:licenses",
+        "@wuji_mjlab//:licenses",
     ],
 )

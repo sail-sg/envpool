@@ -113,6 +113,7 @@ stable version through `envpool.readthedocs.io/en/stable/
    env/lab2d
    env/meltingpot
    env/jaxmarl
+   env/wujihand
 
 
 Indices and tables

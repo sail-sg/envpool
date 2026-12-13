@@ -35,7 +35,7 @@ from envpool.mujoco.render_oracle import (
     configure_windows_mujoco_renderer,
 )
 from envpool.python.glfw_context import preload_windows_gl_dlls
-from third_party.mjlab.oracle_util import configure_cache
+from third_party.mjlab.oracle_util import configure_cache, configure_training
 
 
 def synchronize(env: Any, source: Any, folder: Path) -> Any:
@@ -52,6 +52,24 @@ def synchronize(env: Any, source: Any, folder: Path) -> Any:
     state = json.loads(str(source["state"]))
     env.common_step_counter = state["total_steps"]
     env.curriculum_manager.compute(env_ids=torch.tensor([0], device="cpu"))
+    if "trajectory_ids" in state["command"]:
+        # Only the clip and start frame are random at the start of training.
+        # Let WUJI reconstruct the wrist transform, joints and velocities
+        # before the integrator state below can conceal a placement bug.
+        from wuji_mjlab.tasks.pen_spin.mdp.events import apply_reference_state
+
+        motion = env.command_manager.get_term("motion")
+        motion.trajectory_ids[:] = state["command"]["trajectory_ids"]
+        motion.time_steps[:] = state["command"]["start_frame"]
+        apply_reference_state(env, torch.tensor([0]), motion)
+        for key in ("qpos", "qvel", "mocap_pos", "mocap_quat"):
+            np.testing.assert_allclose(
+                np.frombuffer(source[f"physics:data.{key}"], np.float32),
+                getattr(env.sim.wp_data, key).numpy().ravel(),
+                atol=1e-4,
+                rtol=1e-5,
+                err_msg="reference reset " + key,
+            )
     for key in source.files:
         if not key.startswith("physics:"):
             continue
@@ -104,6 +122,7 @@ def synchronize(env: Any, source: Any, folder: Path) -> Any:
             "is_standing_env",
             "is_world_env",
             "is_forward_env",
+            "goal_quat_w",
             "time_steps",
             "body_pos_relative_w",
             "body_quat_relative_w",
@@ -136,6 +155,10 @@ def synchronize(env: Any, source: Any, folder: Path) -> Any:
         env.event_manager._interval_term_time_left[index][:] = timer
     env.sim.forward()
     if env.cfg.commands:
+        if hasattr(command, "goal_quat_w"):
+            command.hold_counter.zero_()
+            command.goal_timer.zero_()
+            command._update_command(torch.tensor([0]))
         command._update_metrics()
         if hasattr(command, "_cached_target_obj_pos"):
             command._cached_target_obj_pos[:] = torch.tensor(
@@ -159,6 +182,7 @@ def synchronize(env: Any, source: Any, folder: Path) -> Any:
                 )
         sensor._cache_valid = False
     env.sim.sense()
+    env.observation_manager.reset()
     return env.observation_manager.compute(update_history=True)
 
 
@@ -235,7 +259,18 @@ def native_sample_checks(env: Any, source: Any) -> tuple[Any, Any]:
         if env.cfg.commands
         else None
     )
-    if command is not None:
+    if command is not None and hasattr(command, "goal_quat_w"):
+
+        def sample_goal(env_ids: Any) -> None:
+            goal = torch.tensor(states[step]["command"]["goal_quat_w"])
+            np.testing.assert_allclose(
+                torch.linalg.vector_norm(goal), 1, atol=1e-5
+            )
+            command.goal_quat_w[env_ids] = goal
+
+        # WUJI still decides whether the goal was held long enough to switch.
+        command._sample_goal_in_world = sample_goal
+    elif command is not None and not hasattr(command, "trajectory_ids"):
         original = command._resample_command
 
         def resample(env_ids: Any) -> None:
@@ -430,20 +465,54 @@ def native_sample_checks(env: Any, source: Any) -> tuple[Any, Any]:
         env.event_manager._mode_term_names.get("interval", [])
     ):
         term = env.event_manager._mode_term_cfgs["interval"][index]
-        assert term.func.__name__ == "push_by_setting_velocity"
+        assert term.func.__name__ in (
+            "push_by_setting_velocity",
+            "apply_velocity_disturbance",
+        )
 
         def push(
             _env: Any,
             env_ids: Any,
             *,
-            velocity_range: Any,
+            velocity_range: Any = None,
             asset_cfg: Any = None,
             _index: int = index,
             _name: str = name,
+            _apply: Any = term.func,
+            **params: Any,
         ) -> None:
             assert (
                 states[step - 1]["event_timers"][_name] <= env.step_dt + 1e-5
             ), "premature push"
+            timer = states[step]["event_timers"][_name]
+            within(
+                timer,
+                env.event_manager._mode_term_cfgs["interval"][
+                    _index
+                ].interval_range_s,
+                "push duration",
+            )
+            env.event_manager._interval_term_time_left[_index][:] = timer
+            if velocity_range is None:
+                # Supply only the direction and speed. WUJI still computes
+                # the warmup, allowable speed and change in root velocity.
+                current = states[step]["command"]
+                direction = torch.tensor([current["direction"]])
+
+                def magnitude(tensor: Any, lo: float, hi: float) -> Any:
+                    np.testing.assert_allclose(
+                        torch.linalg.vector_norm(direction), 1, atol=1e-5
+                    )
+                    speed = np.linalg.norm(current["kick"])
+                    within(speed, (lo, hi), "kick speed")
+                    return tensor.fill_(float(speed))
+
+                with (
+                    patch.object(torch, "randn", return_value=direction),
+                    patch.object(torch.Tensor, "uniform_", magnitude),
+                ):
+                    _apply(env, env_ids, **params)
+                return
             entity = "robot" if asset_cfg is None else asset_cfg.name
             velocity = torch.tensor(
                 states[step]["push_velocities"][_name], dtype=torch.float32
@@ -459,15 +528,6 @@ def native_sample_checks(env: Any, source: Any) -> tuple[Any, Any]:
             env.scene[entity].write_root_link_velocity_to_sim(
                 velocity, env_ids=env_ids
             )
-            timer = states[step]["event_timers"][_name]
-            within(
-                timer,
-                env.event_manager._mode_term_cfgs["interval"][
-                    _index
-                ].interval_range_s,
-                "push duration",
-            )
-            env.event_manager._interval_term_time_left[_index][:] = timer
 
         term.func = push
 
@@ -495,8 +555,9 @@ def native_sample_checks(env: Any, source: Any) -> tuple[Any, Any]:
             np.testing.assert_allclose(
                 command.time_left.item(), state["time_left"], atol=1e-5
             )
-            if hasattr(command, "motion"):
+            if hasattr(command, "time_steps"):
                 assert command.time_steps.item() == state["time_steps"]
+            if hasattr(command, "bin_failed_count"):
                 np.testing.assert_allclose(
                     command.bin_failed_count.numpy(),
                     state["bin_failed_count"],
@@ -536,6 +597,7 @@ def main() -> None:
 
     wp.config.kernel_cache_dir = str(args.cache)
     import mjlab.tasks  # noqa: F401
+    import wuji_mjlab.tasks  # noqa: F401
     from mjlab.tasks.registry import list_tasks
 
     if args.registry:
@@ -561,18 +623,47 @@ def replay(input_path: Path, output: Path) -> None:
         cfg.scene.num_envs = 1
         cfg.seed = 17
         cfg.auto_reset = False
+        if (
+            "Reorient" in task
+            and json.loads(str(source["state"]))["total_steps"]
+        ):
+            # Match the held-goal fixture. WUJI computes all progress,
+            # bonuses, timing and disturbances independently.
+            metadata = json.loads(str(source["metadata"]))
+            cfg.commands["reorient_command"].success_threshold = metadata[
+                "command"
+            ]["reorient_command"]["success_threshold"]
+            limit = metadata["termination"]["cage_drop"]["params"][
+                "max_outside_steps"
+            ]
+            cfg.terminations["cage_drop"].params["max_outside_steps"] = limit
+            cfg.episode_length_s = limit * metadata["step_dt"]
         # Compare the independently computed sensor values. Native observation
         # noise is checked separately against the pinned noise contract.
         for group in cfg.observations.values():
             group.enable_corruption = False
+            if "Reorient" in task:
+                for term in group.terms.values():
+                    if "injection_prob" in term.params:
+                        term.params["injection_prob"] = 0
         cfg.viewer.width, cfg.viewer.height = map(
             int, source.get("render_size", (96, 80))
         )
-        if "motion" in cfg.commands:
+        if "PenSpin" in task:
+            cfg.commands["motion"].clips_root = str(
+                Path(str(source["motion_file"])).parents[1]
+            )
+            # Use the upstream ideal sensor for the clean comparison. The
+            # camera bias, delay and dropped frames are tested separately.
+            cfg.observations["policy"].terms["object_pose"] = cfg.observations[
+                "critic"
+            ].terms["object_pose"]
+        elif "motion" in cfg.commands:
             cfg.commands["motion"].motion_file = str(source["motion_file"])
         env = ManagerBasedRlEnv(cfg, device="cpu")
         renderer: Any = None
         try:
+            configure_training(env, task)
             env.reset()
             obs = synchronize(env, source, output.parent)
             prepare, check_samples = native_sample_checks(env, source)
@@ -597,6 +688,12 @@ def replay(input_path: Path, output: Path) -> None:
                     qpos=env.sim.data.qpos.numpy().copy(),
                     qvel=env.sim.data.qvel.numpy().copy(),
                 )
+                if task.startswith("WujiHand"):
+                    values["reward_terms"] = (
+                        (env.reward_manager._step_reward[0] * env.step_dt)
+                        .numpy()
+                        .copy()
+                    )
                 for key, value in values.items():
                     rows.setdefault(key, []).append(value)
                 if step in render_steps:

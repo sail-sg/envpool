@@ -22,38 +22,47 @@ import numpy as np
 from envpool.mujoco.render_test_utils import assert_rgb_images
 
 
+def runfile(*names: str) -> Path:
+    """Find a test input or executable in Bazel's manifest or runfiles tree."""
+    from envpool.mujoco.oracle import runfiles_root
+
+    if manifest := os.environ.get("RUNFILES_MANIFEST_FILE"):
+        for line in Path(manifest).read_text(encoding="utf-8").splitlines():
+            logical, _, physical = line.partition(" ")
+            if logical.replace("\\", "/").endswith(names):
+                path = Path(physical or logical)
+                if path.is_file():
+                    return path
+    root = runfiles_root()
+    for workspace in (
+        os.environ.get("TEST_WORKSPACE", "_main"),
+        "_main",
+        "envpool",
+    ):
+        for name in names:
+            path = root / workspace / name
+            if path.is_file():
+                return path
+    raise FileNotFoundError(f"missing Bazel runfile {names[0]}")
+
+
 def motion_file() -> str:
     """Locate the motion made by the pinned official CSV-to-NPZ converter."""
     if path := os.environ.get("ENVPOOL_MJLAB_TEST_MOTION"):
         return str(Path(path).resolve(strict=True))
-    suffix = "third_party/mjlab/generated/testdata/motion.npz"
-    if manifest := os.environ.get("RUNFILES_MANIFEST_FILE"):
-        for line in Path(manifest).read_text(encoding="utf-8").splitlines():
-            logical, _, physical = line.partition(" ")
-            if logical.replace("\\", "/").endswith(suffix):
-                return str(Path(physical or logical).resolve(strict=True))
-    roots = [Path(os.environ.get("TEST_SRCDIR", "."))]
-    roots.extend(
-        p
-        for p in Path(__file__).absolute().parents
-        if p.name.endswith(".runfiles")
-    )
-    for root in roots:
-        for workspace in (
-            os.environ.get("TEST_WORKSPACE", "_main"),
-            "_main",
-            "envpool",
-        ):
-            path = root / workspace / suffix
-            if path.is_file():
-                return str(path.resolve())
-    raise FileNotFoundError(
-        "set ENVPOOL_MJLAB_TEST_MOTION to the generated test motion.npz"
+    return str(
+        runfile("third_party/mjlab/generated/testdata/motion.npz").resolve()
     )
 
 
 def task_options(task: str) -> dict[str, Any]:
     """Provide the required motion input without changing any task defaults."""
+    if "PenSpin" in task:
+        index = (
+            Path(motion_file()).parent
+            / "clips/03_continuous_multi_axis/index.json"
+        )
+        return {"motion_file": str(index)}
     return {"motion_file": motion_file()} if "Tracking" in task else {}
 
 
@@ -115,6 +124,17 @@ def public_components(task: str, obs: dict[str, np.ndarray], slot: int) -> dict:
         return {"goal": critic[offset : offset + 3]}
     if "Tracking" in task:
         return {"motion": critic[:58], "pose": critic[67:109]}
+    if "PenSpin" in task:
+        return {"motion": critic[:20], "pose": critic[89:109]}
+    if "Reorient" in task:
+        # World-frame goal and cube rotations are also checked independently
+        # in the native snapshots. Here we see their relative orientation.
+        return {
+            "joints": critic[:20],
+            "cube": critic[372:375],
+            "rotation_error": critic[375:381],
+            "palm": critic[-6:],
+        }
     # The Yam robot's reset is fixed; cubes and target positions are random.
     if "Multi-Cube" in task:
         depth, mask = obs["camera"][slot]
