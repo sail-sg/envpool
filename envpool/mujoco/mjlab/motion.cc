@@ -307,10 +307,15 @@ std::shared_ptr<Motion> ReadMotion(const std::string& path, std::size_t joints,
       for (std::size_t i = 0; i < frames; ++i) {
         float* q = array.data.data() + i * 7 + 3;
         double squared = 0;
-        for (int j = 0; j < 4; ++j) squared += static_cast<double>(q[j]) * q[j];
-        if (squared == 0)
+        for (int j = 0; j < 4; ++j) {
+          squared += static_cast<double>(q[j]) * q[j];
+        }
+        if (squared == 0) {
           throw std::invalid_argument("zero WUJI motion quaternion");
-        for (int j = 0; j < 4; ++j) q[j] /= std::sqrt(squared);
+        }
+        for (int j = 0; j < 4; ++j) {
+          q[j] /= std::sqrt(squared);
+        }
       }
     }
   }

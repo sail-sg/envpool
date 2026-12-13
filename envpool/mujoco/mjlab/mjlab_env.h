@@ -179,7 +179,9 @@ class MjlabEnv : public Env<MjlabEnvSpec>, public RenderableEnv {
       }
       output = std::copy(entry.second.begin(), entry.second.end(), output);
     }
-    if (output != end) throw std::runtime_error("incomplete MJLab observation");
+    if (output != end) {
+      throw std::runtime_error("incomplete MJLab observation");
+    }
     state["reward"_] = simulation_.reward;
     state["discount"_] = simulation_.terminated ? 0.0F : 1.0F;
     state["terminated"_] = simulation_.terminated;

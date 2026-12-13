@@ -91,7 +91,9 @@ class Reorient : public Hand {
     } else if (fn == "reset_object_orientation") {
       auto pos = sim_.origin + Read<3>(object_.root_default.data());
       const float noise = Param(p, "pos_noise");
-      for (auto& x : pos) x += rng.Uniform(-noise, noise);
+      for (auto& x : pos) {
+        x += rng.Uniform(-noise, noise);
+      }
       sim_.WritePose(object_, pos, rng.Direction<4>());
     } else if (fn == "randomize_geom_pos_uniform") {
       const float noise = Param(p, "max_offset");
@@ -115,10 +117,13 @@ class Reorient : public Hand {
         } else if (fn == "randomize_body_mass_and_inertia") {
           const float scale = sim_.Uniform(p.at("scale_range"));
           mass[b] *= scale;
-          for (int i = 0; i < 3; ++i) inertia[3 * b + i] *= scale;
+          for (int i = 0; i < 3; ++i) {
+            inertia[3 * b + i] *= scale;
+          }
         } else {
-          for (int i = 0; i < 3; ++i)
+          for (int i = 0; i < 3; ++i) {
             inertia[3 * b + i] *= sim_.Uniform(p.at("scale_range"));
+          }
         }
       }
       return true;
@@ -143,11 +148,12 @@ class Reorient : public Hand {
     const auto& p =
         sim_.cfg.at("curriculum").at("adaptive_episode").at("params");
     const float progress = sim_.steps / Param(p, "target_steps");
-    if (progress >= 1)
+    if (progress >= 1) {
       adaptive_ += Param(p, "inc_rate");
-    else if (sim_.terminated)
+    } else if (sim_.terminated) {
       adaptive_ -=
           Param(p, "dec_rate") * std::pow(1 - progress, Param(p, "drop_gamma"));
+    }
     adaptive_ = std::clamp(adaptive_, Param(p, "min_scale"), 1.0F);
   }
 
@@ -159,7 +165,9 @@ class Reorient : public Hand {
     holds_ = window_ = successes_ = hold_bonus_ = 0;
     counter = 1;
     time_left = Number(command_cfg_.at("resampling_time_range").at(0));
-    if (dr_.empty()) dr_ = Dynamics();
+    if (dr_.empty()) {
+      dr_ = Dynamics();
+    }
   }
 
   void ApplyAction() override {
@@ -176,7 +184,9 @@ class Reorient : public Hand {
                              ? rest
                              : alpha * target + (1 - alpha) * processed_[i];
       const float delta = next - processed_[i];
-      if (sim_.steps >= 2) jerk_ += Square(delta - delta_[i]);
+      if (sim_.steps >= 2) {
+        jerk_ += Square(delta - delta_[i]);
+      }
       delta_[i] = delta;
       processed_[i] = next;
       ctrl[sim_.action_controls[i]] = next - robot_.bias[j];
@@ -184,10 +194,11 @@ class Reorient : public Hand {
   }
 
   void Update(bool resetting) override {
-    if (resetting)
+    if (resetting) {
       SampleGoal();
-    else
+    } else {
       time_left -= sim_.step_dt;
+    }
     within_ = Error() < Param(command_cfg_, "success_threshold");
     if (window_ == 0) {
       holds_ = within_ ? holds_ + 1 : 0;
@@ -198,7 +209,9 @@ class Reorient : public Hand {
       }
     } else {
       ++window_;
-      if (within_) ++hold_bonus_;
+      if (within_) {
+        ++hold_bonus_;
+      }
     }
     // The switch step reports the completed window with the new goal.
     observed_window_ = window_;
@@ -210,8 +223,12 @@ class Reorient : public Hand {
 
   bool Terminated(const std::string& fn, const Json& p) override {
     // The manager checks termination before the reward updates this counter.
-    if (fn == "cage_drop") return cage_count_ >= Param(p, "max_outside_steps");
-    if (fn == "nan_detection") return InvalidPhysics();
+    if (fn == "cage_drop") {
+      return cage_count_ >= Param(p, "max_outside_steps");
+    }
+    if (fn == "nan_detection") {
+      return InvalidPhysics();
+    }
     return Task::Terminated(fn, p);
   }
 
@@ -223,11 +240,14 @@ class Reorient : public Hand {
     }
     if (fn == "hand_pose_penalty") {
       auto q = sim_.JointPositions(robot_);
-      for (std::size_t i = 0; i < q.size(); ++i)
+      for (std::size_t i = 0; i < q.size(); ++i) {
         q[i] -= robot_.joint_default[i];
+      }
       return SquaredNorm(q);
     }
-    if (fn == "ActionHighFreqPenalty") return jerk_;
+    if (fn == "ActionHighFreqPenalty") {
+      return jerk_;
+    }
     if (fn == "torque_penalty") {
       const auto* force = sim_.physics.Get("data.actuator_force");
       return Sum(robot_.controls, [&](int id) { return Square(force[id]); });
@@ -247,9 +267,15 @@ class Reorient : public Hand {
       }
       return penalty;
     }
-    if (fn == "CageEscapePenalty") return CagePenalty(p);
-    if (fn == "finger_self_collision_penalty") return Hits("finger_collision");
-    if (fn == "hold_escalation") return within_ && window_ ? hold_bonus_ : 0;
+    if (fn == "CageEscapePenalty") {
+      return CagePenalty(p);
+    }
+    if (fn == "finger_self_collision_penalty") {
+      return Hits("finger_collision");
+    }
+    if (fn == "hold_escalation") {
+      return within_ && window_ ? hold_bonus_ : 0;
+    }
     if (fn == "palm_detach_reward") {
       return !Hits("palm_object_found") && Hits("distal_finger_object_found");
     }
@@ -267,7 +293,9 @@ class Reorient : public Hand {
                             -1.0F, 1.0F);
         };
         q[i] = normalized(q[i]);
-        if (fn == "joint_pos_target_error") q[i] -= normalized(processed_[i]);
+        if (fn == "joint_pos_target_error") {
+          q[i] -= normalized(processed_[i]);
+        }
       }
       return q;
     }
@@ -282,7 +310,9 @@ class Reorient : public Hand {
       auto obj = Multiply(tag_inv, sim_.Orientation(object_.root));
       return LastRows(Multiply(obj, Inverse(Multiply(tag_inv, goal_))));
     }
-    if (fn == "previous_raw_action") return sim_.previous_action;
+    if (fn == "previous_raw_action") {
+      return sim_.previous_action;
+    }
     if (fn == "body_pos_rel") {
       auto origin = sim_.origin + Read<3>(Floats(p.at("offset")).data());
       std::vector<float> result;
@@ -297,10 +327,12 @@ class Reorient : public Hand {
                                         : sim_.AngularVelocity(object_.root);
       return {vel.begin(), vel.end()};
     }
-    if (fn == "perturbation_direction")
+    if (fn == "perturbation_direction") {
       return {direction_.begin(), direction_.end()};
-    if (fn == "perturbation_velocity")
+    }
+    if (fn == "perturbation_velocity") {
       return {kick_[0], kick_[1], kick_[2], 0, 0, 0};
+    }
     if (fn == "command_state_progress") {
       return {static_cast<float>(holds_) / hold_steps_,
               static_cast<float>(observed_window_) / switch_delay_,
@@ -310,16 +342,24 @@ class Reorient : public Hand {
     if (fn == "cage_counter_progress") {
       return {std::min(cage_count_ / Param(p, "max_outside_steps", 10), 1.0F)};
     }
-    if (fn == "dr_params_privileged") return dr_;
-    if (fn == "palm_rot_6d_w") return LastRows(sim_.Orientation(palm_));
+    if (fn == "dr_params_privileged") {
+      return dr_;
+    }
+    if (fn == "palm_rot_6d_w") {
+      return LastRows(sim_.Orientation(palm_));
+    }
     return Task::Observation(fn, p);
   }
 
   void Corrupt(const Json& term, std::vector<float>* values) override {
     const float prob = Param(term.at("params"), "injection_prob");
-    if (prob == 0 || sim_.random.Unit() >= prob) return;
+    if (prob == 0 || sim_.random.Unit() >= prob) {
+      return;
+    }
     if (Function(term) == "cube_pos_in_tag") {
-      for (auto& x : *values) x = sim_.random.Uniform(-0.5F, 0.5F);
+      for (auto& x : *values) {
+        x = sim_.random.Uniform(-0.5F, 0.5F);
+      }
     } else {
       *values = LastRows(sim_.random.Direction<4>());
     }

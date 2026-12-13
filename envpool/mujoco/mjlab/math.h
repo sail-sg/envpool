@@ -209,7 +209,9 @@ class Random {
   template <std::size_t N>
   std::array<float, N> Direction() {
     std::array<float, N> result;
-    for (auto& v : result) v = Normal();
+    for (auto& v : result) {
+      v = Normal();
+    }
     return result * (1.0F / std::max(Norm(result), 1.0e-9F));
   }
   float Uniform(float low, float high) {

@@ -93,7 +93,9 @@ bool Hand::Event(const std::string& fn, const Json& p) {
     const float damping = sim_.Uniform(p.at("solref_dampratio_range"));
     const float width = sim_.Uniform(p.at("solimp_width_range"));
     const float dmin = sim_.Uniform(p.at("solimp_dmin_range"));
-    if (fn == "randomize_contact_params_independent_damping") time /= damping;
+    if (fn == "randomize_contact_params_independent_damping") {
+      time /= damping;
+    }
     auto* solref = physics.Get("model.geom_solref");
     auto* solimp = physics.Get("model.geom_solimp");
     for (int id : sim_.Select(robot_, p, "geom", "robot_cfg")) {

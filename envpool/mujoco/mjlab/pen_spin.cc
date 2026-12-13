@@ -64,7 +64,9 @@ void StretchLink(Simulation& sim, int body, const Json& p) {
   std::copy(base.begin(), base.end(), com);
   auto* inertia = physics.Get("model.body_inertia") + 3 * body;
   if (!p.as_object().contains("d_range")) {
-    for (int i = 0; i < 3; ++i) inertia[i] *= density;
+    for (int i = 0; i < 3; ++i) {
+      inertia[i] *= density;
+    }
     return;
   }
   auto* quat = physics.Get("model.body_iquat") + 4 * body;
@@ -72,7 +74,9 @@ void StretchLink(Simulation& sim, int body, const Json& p) {
   for (int i = 0; i < 3; ++i) {
     const float scale = Exp(sim.Uniform(p.at("d_range")));
     com[i] *= scale;
-    for (int j = 0; j < 3; ++j) rotation[3 * i + j] *= scale;
+    for (int j = 0; j < 3; ++j) {
+      rotation[3 * i + j] *= scale;
+    }
   }
   const double half_trace = 0.5 * Sum(Read<3>(inertia));
   mjtNum tensor[9]{}, axes[9], moments[3], orientation[4];
@@ -85,9 +89,13 @@ void StretchLink(Simulation& sim, int body, const Json& p) {
     }
   }
   const double trace = tensor[0] + tensor[4] + tensor[8];
-  for (int i = 0; i < 3; ++i) tensor[4 * i] -= trace;
+  for (int i = 0; i < 3; ++i) {
+    tensor[4 * i] -= trace;
+  }
   mju_eig3(moments, axes, orientation, tensor);
-  for (int i = 0; i < 3; ++i) inertia[i] = density * half_trace * moments[i];
+  for (int i = 0; i < 3; ++i) {
+    inertia[i] = density * half_trace * moments[i];
+  }
   std::copy_n(orientation, 4, quat);
 }
 
@@ -157,7 +165,9 @@ class PenSpin : public Hand {
         charge_(processed_.size()),
         velocity_(processed_.size()),
         frozen_(processed_.size()) {
-    for (int& id : links_) id = robot_.bodies[id];
+    for (int& id : links_) {
+      id = robot_.bodies[id];
+    }
     bin_size_ = std::lround(
         Param(command_cfg_, "adaptive_sampling_bin_seconds") / sim_.step_dt);
     for (int c = 0; c < static_cast<int>(clips_.size()); ++c) {
@@ -175,17 +185,21 @@ class PenSpin : public Hand {
     const auto scales = Floats(bump.at("_force_scale")),
                radii = Floats(bump.at("_link_radius"));
     gravity_ = Param(bump, "_gravity_mag");
-    for (std::size_t i = 0; i < body_ids.size(); ++i)
+    for (std::size_t i = 0; i < body_ids.size(); ++i) {
       bumps_.push_back({body_ids[i], scales[i], radii[i]});
+    }
     // Distal and tip-sensor contact on one finger counts as a single link.
     const auto& slots =
         sim_.cfg.at("sensors").at("finger_collision").at("state").at("slots");
     for (std::size_t i = 0; i < slots.as_array().size(); ++i) {
       auto name = Name(slots.at(i), "primary_name");
-      if (name.find("_link1_") != std::string::npos) continue;
+      if (name.find("_link1_") != std::string::npos) {
+        continue;
+      }
       const auto tip = name.find("_tip_sensor_col");
-      if (tip != std::string::npos)
+      if (tip != std::string::npos) {
         name.replace(tip, std::string::npos, "_link4_col");
+      }
       contact_columns_[name].push_back(i);
     }
   }
@@ -199,8 +213,9 @@ class PenSpin : public Hand {
   bool Event(const std::string& fn, const Json& p) override {
     if (fn == "pseudo_inertia") {
       const auto& entity = sim_.Asset(p);
-      for (int id : sim_.Select(entity, p, "body"))
+      for (int id : sim_.Select(entity, p, "body")) {
         StretchLink(sim_, entity.bodies[id], p);
+      }
       return true;
     }
     if (fn == "randomize_pen_dimensions") {
@@ -230,8 +245,9 @@ class PenSpin : public Hand {
   void Reset() override {
     counter = 1;
     time_left = Number(command_cfg_.at("resampling_time_range").at(0));
-    for (auto* v : {&charge_, &velocity_, &processed_})
+    for (auto* v : {&charge_, &velocity_, &processed_}) {
       std::fill(v->begin(), v->end(), 0);
+    }
     std::fill(frozen_.begin(), frozen_.end(), false);
     mask_left_ = age_ = held_ = 0;
     previous_ = sim_.JointPositions(robot_);
@@ -260,7 +276,9 @@ class PenSpin : public Hand {
         score_steps_ = 0;
         const float decay = Param(command_cfg_, "adaptive_sampling_ema_decay");
         for (auto& bin : bins_) {
-          if (bin.visits == 0) continue;
+          if (bin.visits == 0) {
+            continue;
+          }
           const float keep = std::pow(decay, bin.visits);
           bin.score = keep * bin.score + (1 - keep) * bin.failures / bin.visits;
           bin.visits = bin.failures = 0;
@@ -286,7 +304,9 @@ class PenSpin : public Hand {
 
   void ApplyAction() override {
     if (mask_left_ > 0) {
-      if (--mask_left_ == 0) std::fill(frozen_.begin(), frozen_.end(), false);
+      if (--mask_left_ == 0) {
+        std::fill(frozen_.begin(), frozen_.end(), false);
+      }
     } else if (sim_.random.Unit() <
                Param(action_cfg_, "mask_prob") * curriculum_) {
       int count = Param(action_cfg_, "mask_num_dofs");
@@ -318,7 +338,9 @@ class PenSpin : public Hand {
   }
 
   bool Terminated(const std::string& fn, const Json& p) override {
-    if (fn == "reference_end") return frame_ + 1 >= clips_[clip_]->frames;
+    if (fn == "reference_end") {
+      return frame_ + 1 >= clips_[clip_]->frames;
+    }
     if (fn == "object_position_error_exceeded") {
       return Norm(Object().pos - reference_.pos) > Param(p, "threshold");
     }
@@ -432,7 +454,9 @@ class PenSpin : public Hand {
     }
     if (fn == "joint_position_error") {
       auto pos = sim_.JointPositions(robot_);
-      for (std::size_t j = 0; j < pos.size(); ++j) pos[j] -= command[j];
+      for (std::size_t j = 0; j < pos.size(); ++j) {
+        pos[j] -= command[j];
+      }
       return pos;
     }
     if (fn == "link_pos_wrist_local" || fn == "link_position_error") {
@@ -440,7 +464,9 @@ class PenSpin : public Hand {
       std::vector<float> result;
       for (std::size_t i = 0; i < links_.size(); ++i) {
         auto pos = wrist.Local(sim_.Position(links_[i]));
-        if (fn == "link_position_error") pos = pos - ref_links_[i];
+        if (fn == "link_position_error") {
+          pos = pos - ref_links_[i];
+        }
         result.insert(result.end(), pos.begin(), pos.end());
       }
       return result;
@@ -449,7 +475,9 @@ class PenSpin : public Hand {
   }
 
   void Corrupt(const Json& term, std::vector<float>* values) override {
-    if (Function(term) != "ObjectPoseCameraModel") return;
+    if (Function(term) != "ObjectPoseCameraModel") {
+      return;
+    }
     Pose pose = Object();
     const Pose jitter =
         CameraNoise("noise_position_m", "noise_orientation_rad");
@@ -459,13 +487,16 @@ class PenSpin : public Hand {
     const auto& lag = camera_.at("lag_ticks");
     const int low = Number(lag.at(0)), high = Number(lag.at(1));
     const int limit = Param(camera_, "dropout_max_ticks");
-    if (static_cast<int>(frames_.size()) > high + limit + 1) frames_.pop_back();
+    if (static_cast<int>(frames_.size()) > high + limit + 1) {
+      frames_.pop_back();
+    }
     const float prob =
         Param(camera_, held_ ? "dropout_continue_prob" : "dropout_enter_prob");
     held_ = held_ < limit && sim_.random.Unit() < prob ? held_ + 1 : 0;
     age_ = std::min(age_ + 1, static_cast<int>(frames_.size()) - 1);
-    if (!held_)
+    if (!held_) {
       age_ = std::min(age_, low + sim_.random.Integer(high - low + 1));
+    }
     *values = Points(frames_[age_]);
   }
 
@@ -496,14 +527,18 @@ class PenSpin : public Hand {
     const float scale = Param(command_cfg_, "object_position_tanh_scale_m");
     std::vector<float> result;
     for (const auto& point : {pose.pos + half, pose.pos - half}) {
-      for (float v : point) result.push_back(scale * std::tanh(v / scale));
+      for (float v : point) {
+        result.push_back(scale * std::tanh(v / scale));
+      }
     }
     return result;
   }
 
   Pose CameraNoise(const char* position, const char* angle) {
     Vec3 pos;
-    for (auto& v : pos) v = sim_.Uniform(camera_.at(position));
+    for (auto& v : pos) {
+      v = sim_.Uniform(camera_.at(position));
+    }
     const auto axis = sim_.random.Direction<3>();
     return {pos, AxisAngle(axis, sim_.Uniform(camera_.at(angle)))};
   }
@@ -517,15 +552,20 @@ class PenSpin : public Hand {
         return offsets_[clip_] + std::clamp(f, 0, last) / bin_size_;
       };
       const int end = bin_at(frame_);
-      for (int i = bin_at(start_); i <= end; ++i) ++bins_[i].visits;
-      if (sim_.terminated) ++bins_[end].failures;
+      for (int i = bin_at(start_); i <= end; ++i) {
+        ++bins_[i].visits;
+      }
+      if (sim_.terminated) {
+        ++bins_[end].failures;
+      }
     }
     const float mix = Param(command_cfg_, "adaptive_sampling_uniform_mix");
     const float total = Sum(bins_, [](const Bin& b) { return b.score; });
     std::vector<float> weights(bins_.size(), 1.0F);
     if (total > 0) {
-      for (std::size_t i = 0; i < bins_.size(); ++i)
+      for (std::size_t i = 0; i < bins_.size(); ++i) {
         weights[i] = mix / bins_.size() + (1 - mix) * bins_[i].score / total;
+      }
     }
     const auto& bin = bins_[sim_.random.Choice(weights)];
     clip_ = bin.clip;
@@ -568,12 +608,18 @@ class PenSpin : public Hand {
     const auto roll =
         curriculum_ * sim_.Uniform(p.at("object_reset_roll_range"));
     auto quat = Multiply(pen.quat, AxisAngle({1, 0, 0}, roll));
-    if (quat[0] < 0) quat = quat * -1.0F;
+    if (quat[0] < 0) {
+      quat = quat * -1.0F;
+    }
     sim_.WritePose(object_, pen.pos + pen.Axis() * slide, quat);
-    if (next == frame) return;
+    if (next == frame) {
+      return;
+    }
     const auto future = world(next);
     auto delta = Multiply(future.quat, Conjugate(pen.quat));
-    if (delta[0] < 0) delta = delta * -1.0F;
+    if (delta[0] < 0) {
+      delta = delta * -1.0F;
+    }
     const Vec3 axis = Read<3>(delta.data() + 1);
     const float norm = Norm(axis);
     const float speed = 2 * Atan2(norm, delta[0]) / sim_.step_dt;
@@ -589,8 +635,9 @@ class PenSpin : public Hand {
 
   void ObjectPulse(const Json& p) {
     if (curriculum_ == 0 ||
-        sim_.steps * sim_.step_dt < Param(p, "warmup_time_s"))
+        sim_.steps * sim_.step_dt < Param(p, "warmup_time_s")) {
       return;
+    }
     const int b = object_.root;
     const auto rotation = sim_.Orientation(b);
     const auto inertia =
@@ -610,8 +657,9 @@ class PenSpin : public Hand {
       force_ =
           sim_.random.Direction<3>() * (mult * mass * gravity_ * curriculum_);
       auto angular = RotateInverse(rotation, sim_.random.Direction<3>());
-      for (int i = 0; i < 3; ++i)
+      for (int i = 0; i < 3; ++i) {
         angular[i] *= mult * acceleration * inertia[i] / Number(range.at(1));
+      }
       torque_ = Rotate(rotation, angular);
       pulse_left_ = sim_.Uniform(p.at("active_s_range"));
       decay_ = std::pow(Param(p, "decay_to_frac"), sim_.step_dt / pulse_left_);
@@ -630,10 +678,14 @@ class PenSpin : public Hand {
   }
 
   void FingertipBumps(const Json& p) {
-    if (curriculum_ == 0) return;
+    if (curriculum_ == 0) {
+      return;
+    }
     for (auto& bump : bumps_) {
       bump.remaining -= sim_.step_dt;
-      if (bump.remaining > 0) continue;
+      if (bump.remaining > 0) {
+        continue;
+      }
       bump.active = !bump.active;
       const int b = bump.body;
       if (!bump.active) {

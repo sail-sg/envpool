@@ -84,6 +84,32 @@ def assert_observation_noise(
         offset += width
         term = terms[name]
         noisy, base = actual[..., section], clean[..., section]
+        history = term["history_length"]
+        if history > 1:
+            # The oldest sample is shifted out. Count each noisy draw once.
+            frame = width // history
+            np.testing.assert_array_equal(
+                noisy[1:, ..., :-frame], noisy[:-1, ..., frame:]
+            )
+            noisy, base = noisy[..., -frame:], base[..., -frame:]
+        params = term["params"]
+        if term["func"]["callable"].endswith(".ObjectPoseCameraModel"):
+            # A lost frame repeats the last measurement. For a fresh one
+            # tanh is 1-Lipschitz and a rotation by a moves a 10 cm endpoint
+            # by at most 0.1*a. Include the episode bias and per-tick noise.
+            tolerance = sum(
+                params[key + "_position_m"][1]
+                + 0.1 * params[key + "_orientation_rad"][1]
+                for key in ("bias", "noise")
+            )
+            np.testing.assert_array_equal(noisy[0], noisy[1])
+            source = 0
+            for tick, value in enumerate(noisy):
+                if tick and not np.array_equal(value, noisy[tick - 1]):
+                    source = tick - 1
+                assert tick - source <= 1 + params["dropout_max_ticks"]
+                np.testing.assert_allclose(value, base[source], atol=tolerance)
+            continue
         noise = term["noise"]
         if noise is None:
             np.testing.assert_array_equal(noisy, base, err_msg=context + name)
@@ -99,6 +125,27 @@ def assert_observation_noise(
             * (1 + np.abs(noisy) + np.abs(base))
             / np.abs(scale)
         )
+        if prob := params.get("injection_prob", 0):
+            # Some cube poses are replaced *before* sensor noise is added.
+            # Separate those outliers from regular measurements.
+            limit = 6 * noise["std"] if "std" in noise else noise["n_max"]
+            valid = np.all(np.abs(samples) <= limit + rounding, axis=-1)
+            assert (
+                abs((~valid).mean() - prob)
+                <= 6 * np.sqrt(prob / valid.size) + 1 / valid.size
+            )
+            assert (
+                np.max(np.abs(noisy[~valid]), initial=0)
+                <= (1 if "std" in noise else 0.5) + limit
+            )
+            samples, rounding = samples[valid], rounding[valid]
+        if "std" in noise:
+            z = (samples - noise["mean"]) / noise["std"]
+            assert abs(z.mean()) < 6 / np.sqrt(z.size), context + name
+            assert abs(np.square(z).mean() - 1) < 6 * np.sqrt(2 / z.size), (
+                context + name
+            )
+            continue
         low, high = noise["n_min"], noise["n_max"]
         assert np.all(samples >= low - rounding), context + name
         assert np.all(samples <= high + rounding), context + name
@@ -148,6 +195,53 @@ def native_components(
             reset["goal:" + axis] = np.array([command["command"][i]])
         reset["heading_target"] = np.array([command["heading_target"]])
         fixed["joints"] = qpos[joints]
+    elif name.startswith("WujiHand"):
+        obj = metadata["entities"]["object"]
+        ids = np.asarray(obj["indexing"]["free_joint_q_adr"]).ravel()
+        reset.update(
+            joints=qpos[joints], position=qpos[ids[:3]], rotation=qpos[ids[3:]]
+        )
+        np.testing.assert_allclose(
+            np.linalg.norm(reset["rotation"]), 1, atol=1e-5
+        )
+        if "Reorient" in name:
+            reset["wrist"] = array("data.mocap_quat")
+            reset["goal"] = np.array(state["command"]["goal_quat_w"])
+            np.testing.assert_allclose(
+                np.linalg.norm(reset["goal"]), 1, atol=1e-5
+            )
+            center = np.asarray(obj["default_root_state"]).ravel()[:3]
+            radius = metadata["event"]["reset_object_pose"]["params"][
+                "pos_noise"
+            ]
+            np.testing.assert_allclose(
+                reset["position"], center, atol=radius + 1e-6
+            )
+            if "contact_surface_jitter_reset" in metadata["event"]:
+                reset["contact_geometry"] = array("model.geom_pos")
+                default = np.asarray(
+                    metadata["default_model_fields"]["geom_pos"]
+                ).ravel()
+                np.testing.assert_allclose(
+                    reset["contact_geometry"], default, atol=5.1e-4
+                )
+        else:
+            fixed["wrist"] = array("data.mocap_quat")
+            reset["reference"] = np.array(state["command"]["command"])
+        for field in (
+            "geom_size",
+            "body_mass",
+            "body_inertia",
+            "actuator_gainprm",
+            "actuator_biasprm",
+            "dof_armature",
+            "geom_solref",
+            "geom_solimp",
+        ):
+            # Small masses and inertias need a relative variation check.
+            base = np.asarray(metadata["default_model_fields"][field]).ravel()
+            active = base != 0
+            startup[field] = array("model." + field)[active] / base[active]
     elif "Tracking" in name:
         command = state["command"]
         reset["reference"] = np.array(command["command"])
@@ -212,6 +306,10 @@ def native_components(
         }:
             continue
         target = startup if term["mode"] == "startup" else reset
+        if "PenSpin" in name and function == "body_com_offset":
+            # The later pseudo-inertia term rebuilds the mass properties
+            # from defaults, including the object's center of mass.
+            target = fixed
         params = term["params"]
         asset = params.get("asset_cfg", {"name": "robot"})
         entity = asset["name"]
@@ -300,6 +398,70 @@ def _curriculum_cases() -> Iterator[tuple[str, str, int, bool]]:
 class MjlabAlignTest(parameterized.TestCase):
     """Exercise every preset against the pinned official CPU implementation."""
 
+    def test_pen_training(self) -> None:
+        """Late in training a mask holds motor targets and fingertip forces vary."""
+        task = "WujiHand2_PenSpin"
+        with ExitStack() as stack:
+            pool: Any = make_gymnasium(task, seed=17, **task_options(task))
+            stack.callback(pool.close)
+            pool.reset()
+            initial = pool._snapshot(include_model=True)
+            cfg = json.loads(initial["metadata"])
+            event = cfg["event"]["fingertip_random_force"]
+            fingers = event["func"]["state"]
+            ids = fingers["_global_body_ids"]
+            masses = np.frombuffer(
+                initial["physics"]["model.body_mass"], np.float32
+            )[ids]
+            limit = (
+                masses
+                * fingers["_gravity_mag"]
+                * fingers["_force_scale"]
+                * event["params"]["grav_mult_range"][1]
+            )
+            pool._prepare_reset(cfg["training_steps"], False)
+            pool.reset()
+            previous = None
+            seen = set()
+            for action in actions(pool.action_space.shape[0], 512):
+                pool.step(action[None])
+                state = pool._snapshot(
+                    fields=["data.ctrl", "data.xfrc_applied"]
+                )
+                progress = json.loads(state["task"])
+                cmd = progress["command"]
+                targets = np.frombuffer(
+                    state["physics"]["data.ctrl"], np.float32
+                )
+                mask = np.array(cmd["mask"], dtype=bool)
+                if mask.any() and progress["steps"] > 1:
+                    assert previous is not None
+                    self.assertEqual(
+                        mask.sum(),
+                        cfg["action"]["joint_pos"]["cfg"]["mask_num_dofs"],
+                    )
+                    np.testing.assert_array_equal(targets[mask], previous[mask])
+                    if np.any(targets[~mask] != previous[~mask]):
+                        seen.add("mask")
+                previous = targets
+                wrenches = np.frombuffer(
+                    state["physics"]["data.xfrc_applied"], np.float32
+                ).reshape(-1, 6)
+                forces = np.linalg.norm(wrenches[ids, :3], axis=1)
+                self.assertTrue(np.all(forces <= limit + 1e-6))
+                if forces.any():
+                    seen.add("perturbation")
+                if cmd["score_sum"] > 0:
+                    seen.add("adaptive sampling")
+                if cmd["age"] > 1:
+                    seen.add("camera dropout")
+                if len(seen) == 4:
+                    break
+            self.assertEqual(
+                seen,
+                {"mask", "perturbation", "adaptive sampling", "camera dropout"},
+            )
+
     @parameterized.named_parameters((task, task) for task in TASKS)
     def test_native_randomization_components(self, task: str) -> None:
         """Never synchronize an oracle into these native default resets."""
@@ -318,6 +480,19 @@ class MjlabAlignTest(parameterized.TestCase):
             "model.hfield_nrow",
             "model.hfield_ncol",
         ]
+        if task.startswith("WujiHand"):
+            fields.extend((
+                "data.mocap_quat",
+                "model.geom_pos",
+                "model.geom_size",
+                "model.body_mass",
+                "model.body_inertia",
+                "model.actuator_gainprm",
+                "model.actuator_biasprm",
+                "model.dof_armature",
+                "model.geom_solref",
+                "model.geom_solimp",
+            ))
         sequences = []
         metadata = None
         for seed in (11, 11, 43):
@@ -730,6 +905,14 @@ class MjlabAlignTest(parameterized.TestCase):
                 truncated=np.array(truncated),
                 elapsed_step=info["elapsed_step"].copy(),
             )
+            if task.startswith("WujiHand"):
+                values["reward_terms"] = np.array(
+                    [
+                        task_state["reward_terms"].get(name, 0)
+                        for name in metadata["reward"]
+                    ],
+                    np.float32,
+                )
             for key in ("qpos", "qvel"):
                 values[key] = np.frombuffer(
                     state["physics"]["data." + key], np.float32

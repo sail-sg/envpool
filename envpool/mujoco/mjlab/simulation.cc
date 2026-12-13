@@ -718,7 +718,9 @@ void Simulation::Observe() {
       auto record = [&](std::vector<float>& dest,
                         const std::vector<float>& frame) {
         const std::size_t end = offset + width * history;
-        if (dest.size() < end) dest.resize(end);
+        if (dest.size() < end) {
+          dest.resize(end);
+        }
         if (steps == 0) {
           // MJLab fills a freshly reset history with copies of the first frame.
           for (int h = 0; h < history - 1; ++h) {
@@ -733,7 +735,9 @@ void Simulation::Observe() {
       };
 #ifdef ENVPOOL_TEST
       std::vector<float> pristine;
-      if (clean) pristine = values;
+      if (clean) {
+        pristine = values;
+      }
 #endif
       task->Corrupt(term, &values);
       const auto& noise = term.at("noise");
@@ -778,7 +782,9 @@ void Simulation::Observe() {
       }
       record(result, values);
 #ifdef ENVPOOL_TEST
-      if (clean) record(*clean, pristine);
+      if (clean) {
+        record(*clean, pristine);
+      }
 #endif
       offset += width * history;
     }
