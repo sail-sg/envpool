@@ -41,10 +41,13 @@ cc_library(
     srcs = [
         "assets.cc",
         "events.cc",
+        "hand.cc",
         "manipulation.cc",
         "math.cc",
         "motion.cc",
+        "pen_spin.cc",
         "physics.cc",
+        "reorient.cc",
         "sensors.cc",
         "simulation.cc",
         "terrain.cc",
@@ -53,6 +56,7 @@ cc_library(
     ],
     hdrs = [
         "assets.h",
+        "hand.h",
         "math.h",
         "motion.h",
         "physics.h",
@@ -62,6 +66,7 @@ cc_library(
     data = [":assets"],
     deps = [
         "//third_party/mjlab:kernels",
+        "@boost//:hash2",
         "@boost//:json",
         "@mjlab_warp//:native",
         "@mujoco//:mujoco_lib",

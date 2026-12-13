@@ -24,7 +24,7 @@
 
 namespace mjlab {
 
-// Quaternion conventions follow MJLab 1.6.0 and its Isaac Lab math helpers.
+// Quaternion conventions follow MJLab and its Isaac Lab math helpers.
 // See third_party/mjlab/NOTICE for attribution.
 
 using Vec3 = std::array<float, 3>;
@@ -44,6 +44,7 @@ struct Eigen3 {
 };
 
 Eigen3 SymmetricEigen(Mat3 matrix);
+float RotationError(const Quat& a, const Quat& b);
 inline float Log1p(float v) { return std::log1p(v); }
 inline float Atan2(float a, float b) { return std::atan2(a, b); }
 
@@ -204,6 +205,13 @@ class Random {
  public:
   explicit Random(uint32_t seed) : seed_(seed), engine_(seed) {}
   float Unit() { return Uniform(0, 1); }
+  float Normal() { return normal_(engine_); }
+  template <std::size_t N>
+  std::array<float, N> Direction() {
+    std::array<float, N> result;
+    for (auto& v : result) v = Normal();
+    return result * (1.0F / std::max(Norm(result), 1.0e-9F));
+  }
   float Uniform(float low, float high) {
     return std::uniform_real_distribution<float>(low, high)(engine_);
   }
@@ -219,6 +227,7 @@ class Random {
  private:
   uint32_t seed_;
   std::mt19937 engine_;
+  std::normal_distribution<float> normal_;
 };
 
 }  // namespace mjlab

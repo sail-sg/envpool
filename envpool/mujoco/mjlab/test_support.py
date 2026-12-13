@@ -54,6 +54,12 @@ def motion_file() -> str:
 
 def task_options(task: str) -> dict[str, Any]:
     """Provide the required motion input without changing any task defaults."""
+    if "PenSpin" in task:
+        index = (
+            Path(motion_file()).parent
+            / "clips/03_continuous_multi_axis/index.json"
+        )
+        return {"motion_file": str(index)}
     return {"motion_file": motion_file()} if "Tracking" in task else {}
 
 
@@ -115,6 +121,17 @@ def public_components(task: str, obs: dict[str, np.ndarray], slot: int) -> dict:
         return {"goal": critic[offset : offset + 3]}
     if "Tracking" in task:
         return {"motion": critic[:58], "pose": critic[67:109]}
+    if "PenSpin" in task:
+        return {"motion": critic[:20], "pose": critic[89:109]}
+    if "Reorient" in task:
+        # World-frame goal and cube rotations are also checked independently
+        # in the native snapshots. Here we see their relative orientation.
+        return {
+            "joints": critic[:20],
+            "cube": critic[372:375],
+            "rotation_error": critic[375:381],
+            "palm": critic[-6:],
+        }
     # The Yam robot's reset is fixed; cubes and target positions are random.
     if "Multi-Cube" in task:
         depth, mask = obs["camera"][slot]

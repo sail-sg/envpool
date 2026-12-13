@@ -1,0 +1,18 @@
+diff --git boost.BUILD boost.BUILD
+--- boost.BUILD
++++ boost.BUILD
+@@ -2677,3 +2677,14 @@
+         ":variant2",
+     ],
+ )
++
++boost_library(
++    name = "hash2",
++    deps = [
++        ":assert",
++        ":config",
++        ":container_hash",
++        ":describe",
++        ":mp11",
++    ],
++)

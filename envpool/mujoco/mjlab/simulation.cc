@@ -59,6 +59,9 @@ float Task::Reward(const std::string& fn, const Json&, const Json&) {
 bool Task::Terminated(const std::string& fn, const Json&) {
   throw std::invalid_argument("unimplemented MJLab termination: " + fn);
 }
+bool Task::Event(const std::string& fn, const Json&) {
+  throw std::invalid_argument("unimplemented MJLab event: " + fn);
+}
 Json Task::State() const {
   return boost::json::object{{"command", ToJson(command)},
                              {"time_left", time_left},
@@ -209,7 +212,12 @@ Simulation::Simulation(const std::string& asset_path, uint32_t seed,
     }
   }
   const auto& commands = cfg.at("command").as_object();
-  if (commands.contains("motion")) {
+  if (commands.contains("reorient_command")) {
+    task = MakeReorient(this);
+  } else if (commands.contains("motion") &&
+             commands.at("motion").as_object().contains("recipe_path")) {
+    task = MakePenSpin(this, motion_file);
+  } else if (commands.contains("motion")) {
     task = MakeTracking(this, motion_file);
   } else if (commands.contains("twist")) {
     task = MakeVelocity(this);
@@ -363,15 +371,16 @@ std::vector<float> Simulation::SamplePose(const Json& ranges) {
   return result;
 }
 
-void Simulation::WriteActions(bool resetting) {
-  auto* ctrl = physics.Get("data.ctrl");
-  const auto& entity = entities.at(action_entity);
-  for (std::size_t i = 0; i < action.size(); ++i) {
-    float target = action[i] * action_scale[i] + action_offset[i];
-    if (position_action) {
-      target -= entity.bias[action_joints[i]];
+void Task::ApplyAction() {
+  auto* ctrl = sim_.physics.Get("data.ctrl");
+  const auto& entity = sim_.entities.at(sim_.action_entity);
+  for (std::size_t i = 0; i < sim_.action.size(); ++i) {
+    float target =
+        sim_.action[i] * sim_.action_scale[i] + sim_.action_offset[i];
+    if (sim_.position_action) {
+      target -= entity.bias[sim_.action_joints[i]];
     }
-    ctrl[action_controls[i]] = resetting ? 0 : target;
+    ctrl[sim_.action_controls[i]] = target;
   }
 }
 
@@ -405,7 +414,6 @@ void Simulation::Reset() {
   steps = 0;
   reward = 0;
   terminated = truncated = false;
-  WriteActions(true);
   physics.Run("forward");
   task->Update(true);
   UpdateContacts(false);
@@ -422,8 +430,10 @@ void Simulation::Step(const float* input) {
   previous_previous_action = previous_action;
   previous_action = action;
   std::copy_n(input, action.size(), action.begin());
+  // The motor targets persist across physics substeps. Stateful controllers
+  // process an action once per control step.
+  task->ApplyAction();
   for (int i = 0; i < decimation; ++i) {
-    WriteActions(false);
     physics.Run("step");
     UpdateContacts(true);
   }
@@ -548,12 +558,16 @@ float Simulation::EvaluateReward(const Json& term) {
     }
     return count;
   }
-  if (fn == "action_rate_l2") {
-    std::vector<float> change(action.size());
+  if (fn == "action_rate_l2" || fn == "action_rate_combined") {
+    double change = 0;
     for (std::size_t i = 0; i < action.size(); ++i) {
-      change[i] = action[i] - previous_action[i];
+      change += Square(action[i] - previous_action[i]);
+      if (fn == "action_rate_combined") {
+        change += Square(action[i] - 2 * previous_action[i] +
+                         previous_previous_action[i]);
+      }
     }
-    return SquaredNorm(change);
+    return change;
   }
   if (fn == "joint_pos_limits" || fn == "joint_velocity_hinge_penalty") {
     const auto& entity = Asset(p);
@@ -685,7 +699,7 @@ std::vector<float> Simulation::EvaluateObservation(const Json& term) {
 void Simulation::Observe() {
   for (const auto& group : cfg.at("observation").as_object()) {
     auto& result = observations[std::string(group.key())];
-    result.clear();
+    std::size_t offset = 0;
 #ifdef ENVPOOL_TEST
     std::vector<float>* clean = nullptr;
     if (std::any_of(group.value().as_object().begin(),
@@ -693,22 +707,44 @@ void Simulation::Observe() {
                       return !term.value().at("noise").is_null();
                     })) {
       clean = &clean_observations[std::string(group.key())];
-      clean->clear();
     }
 #endif
     for (const auto& entry : group.value().as_object()) {
       const auto& term = entry.value();
       auto values = EvaluateObservation(term);
+      const int history =
+          std::max(1, static_cast<int>(Param(term, "history_length")));
+      const std::size_t width = values.size();
+      auto record = [&](std::vector<float>& dest,
+                        const std::vector<float>& frame) {
+        const std::size_t end = offset + width * history;
+        if (dest.size() < end) dest.resize(end);
+        if (steps == 0) {
+          // MJLab fills a freshly reset history with copies of the first frame.
+          for (int h = 0; h < history - 1; ++h) {
+            std::copy(frame.begin(), frame.end(),
+                      dest.begin() + offset + h * width);
+          }
+        } else if (history > 1) {
+          std::move(dest.begin() + offset + width, dest.begin() + end,
+                    dest.begin() + offset);
+        }
+        std::copy(frame.begin(), frame.end(), dest.begin() + end - width);
+      };
+#ifdef ENVPOOL_TEST
+      std::vector<float> pristine;
+      if (clean) pristine = values;
+#endif
+      task->Corrupt(term, &values);
+      const auto& noise = term.at("noise");
       for (std::size_t i = 0; i < values.size(); ++i) {
         float& value = values[i];
-#ifdef ENVPOOL_TEST
-        const float pristine = value;
-#endif
-        const auto& noise = term.at("noise");
         if (!noise.is_null()) {
-          const float low = Param(noise, "n_min");
-          const float high = Param(noise, "n_max");
-          const float sample = random.Uniform(low, high);
+          const float sample =
+              noise.as_object().contains("std")
+                  ? Param(noise, "mean") + Param(noise, "std") * random.Normal()
+                  : random.Uniform(Param(noise, "n_min"),
+                                   Param(noise, "n_max"));
           const auto operation = Name(noise, "operation");
           if (operation == "add") {
             value += sample;
@@ -736,11 +772,15 @@ void Simulation::Observe() {
         value = finish(value);
 #ifdef ENVPOOL_TEST
         if (clean != nullptr) {
-          clean->push_back(finish(pristine));
+          pristine[i] = finish(pristine[i]);
         }
 #endif
       }
-      result.insert(result.end(), values.begin(), values.end());
+      record(result, values);
+#ifdef ENVPOOL_TEST
+      if (clean) record(*clean, pristine);
+#endif
+      offset += width * history;
     }
   }
 }

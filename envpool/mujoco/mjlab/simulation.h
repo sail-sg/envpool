@@ -84,6 +84,9 @@ class Task {
   virtual void Reset() {}
   virtual void Update(bool resetting) {}
   virtual void Curriculum() {}
+  virtual void ApplyAction();
+  virtual bool Event(const std::string& fn, const Json& params);
+  virtual void Corrupt(const Json& term, std::vector<float>* values) {}
   virtual std::vector<float> Observation(const std::string& fn, const Json& p);
   virtual float Reward(const std::string& fn, const Json& p, const Json& term);
   virtual bool Terminated(const std::string& fn, const Json& p);
@@ -100,6 +103,9 @@ std::unique_ptr<Task> MakeManipulation(Simulation* sim);
 std::unique_ptr<Task> MakeVelocity(Simulation* sim);
 std::unique_ptr<Task> MakeTracking(Simulation* sim,
                                    const std::string& motion_file);
+std::unique_ptr<Task> MakeReorient(Simulation* sim);
+std::unique_ptr<Task> MakePenSpin(Simulation* sim,
+                                  const std::string& motion_file);
 
 class Simulation {
  public:
@@ -113,7 +119,6 @@ class Simulation {
   void UpdateContacts(bool substep);
   void Events(const std::string& mode);
   void Curriculum();
-  void WriteActions(bool resetting);
 
   Entity& Asset(const Json& params, const std::string& key = "asset_cfg");
   const Entity& Asset(const Json& params,
@@ -136,6 +141,7 @@ class Simulation {
   std::vector<float> Sensor(const std::string& name) const;
   std::vector<float> Heights(const std::string& name, float offset = 0) const;
   float Uniform(const Json& range);
+  float Sample(const Json& range, const Json& params);
   std::vector<float> SamplePose(const Json& ranges);
   float EvaluateReward(const Json& term);
   bool EvaluateTermination(const Json& term);

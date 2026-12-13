@@ -308,6 +308,10 @@ mjData* Physics::RenderData() {
                   model->body_subtreemass);
     } else if (field == "geom_rgba") {
       std::copy_n(Get("model.geom_rgba"), model->ngeom * 4, model->geom_rgba);
+    } else if (field == "geom_size") {
+      std::copy_n(Get("model.geom_size"), model->ngeom * 3, model->geom_size);
+    } else if (field == "geom_pos") {
+      std::copy_n(Get("model.geom_pos"), model->ngeom * 3, model->geom_pos);
     }
   }
   std::copy_n(Get("data.qpos"), model->nq, data->qpos);

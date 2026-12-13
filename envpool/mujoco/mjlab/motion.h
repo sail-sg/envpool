@@ -32,11 +32,13 @@ struct Motion {
     }
   };
   std::map<std::string, Array> arrays;
-  int frames, joints, bodies;
+  int frames;
 };
 
 std::shared_ptr<const Motion> LoadMotion(const std::string& path, int joints,
                                          int bodies);
+using Clips = std::vector<std::shared_ptr<const Motion>>;
+Clips LoadPenClips(const std::string& index, int joints, int links, float dt);
 
 }  // namespace mjlab
 
