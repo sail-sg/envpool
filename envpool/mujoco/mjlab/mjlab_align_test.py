@@ -163,6 +163,18 @@ def assert_observation_noise(
     assert offset == actual.shape[-1]
 
 
+HAND_MODEL_FIELDS = (
+    "geom_size",
+    "body_mass",
+    "body_inertia",
+    "actuator_gainprm",
+    "actuator_biasprm",
+    "dof_armature",
+    "geom_solref",
+    "geom_solimp",
+)
+
+
 def native_components(
     snapshot: dict, metadata: dict, motion: dict
 ) -> tuple[dict, dict, dict]:
@@ -228,16 +240,7 @@ def native_components(
         else:
             fixed["wrist"] = array("data.mocap_quat")
             reset["reference"] = np.array(state["command"]["command"])
-        for field in (
-            "geom_size",
-            "body_mass",
-            "body_inertia",
-            "actuator_gainprm",
-            "actuator_biasprm",
-            "dof_armature",
-            "geom_solref",
-            "geom_solimp",
-        ):
+        for field in HAND_MODEL_FIELDS:
             # Small masses and inertias need a relative variation check.
             base = np.asarray(metadata["default_model_fields"][field]).ravel()
             active = base != 0
@@ -481,18 +484,8 @@ class MjlabAlignTest(parameterized.TestCase):
             "model.hfield_ncol",
         ]
         if task.startswith("WujiHand"):
-            fields.extend((
-                "data.mocap_quat",
-                "model.geom_pos",
-                "model.geom_size",
-                "model.body_mass",
-                "model.body_inertia",
-                "model.actuator_gainprm",
-                "model.actuator_biasprm",
-                "model.dof_armature",
-                "model.geom_solref",
-                "model.geom_solimp",
-            ))
+            fields.extend(("data.mocap_quat", "model.geom_pos"))
+            fields.extend("model." + name for name in HAND_MODEL_FIELDS)
         sequences = []
         metadata = None
         for seed in (11, 11, 43):
@@ -622,7 +615,7 @@ class MjlabAlignTest(parameterized.TestCase):
         return outputs
 
     def test_registry(self) -> None:
-        """Fail when a builtin upstream task has no native registration."""
+        """Compare the complete MJLab and WUJI registry to the compiled IDs."""
         folder = Path(self.create_tempdir().full_path)
         self.assertEqual(
             sorted(TASKS),
@@ -637,8 +630,13 @@ class MjlabAlignTest(parameterized.TestCase):
         if seed != 17 or task not in TERRAIN_COLUMNS
     )
     def test_complete_episode(self, task: str, seed: int) -> None:
-        """Compare through termination or the preset time limit."""
-        self.compare_episodes(task, seed)
+        """Compare through an episode boundary, including held cube goals."""
+        stage = (
+            (_metadata(task)["training_steps"], True)
+            if seed == 43 and "Reorient" in task
+            else None
+        )
+        self.compare_episodes(task, seed, curriculum=stage)
 
     @parameterized.named_parameters(
         (task, task) for task in TASKS if "Tracking" in task
@@ -677,6 +675,10 @@ class MjlabAlignTest(parameterized.TestCase):
         """Compare independent transitions from native physics and checked event state."""
         folder = Path(self.create_tempdir().full_path)
         options = task_options(task)
+        if curriculum and "Reorient" in task:
+            # Reach the first kick after the 3 s warmup and at least one
+            # goal switch. The other episode uses the default drop threshold.
+            options["max_episode_steps"] = round(5 / _metadata(task)["step_dt"])
         if short_motion:
             with np.load(motion_file(), allow_pickle=False) as data:
                 np.savez_compressed(
@@ -846,9 +848,12 @@ class MjlabAlignTest(parameterized.TestCase):
             )
         controls = actions(
             native.action_space.shape[0],
-            TASKS[task]["max_episode_steps"],
+            config.max_episode_steps,
             seed,
         )
+        if seed == 43 and task.startswith("WujiHand"):
+            # Exercise both limits after the cube controller's warmup.
+            controls[25 if "Reorient" in task else 0] = np.tile([-2, 2], 10)
         render_steps = {0, 1, 17, 31, 64, 127, 255, 511}
         rows: dict[str, list[Any]] = {}
         noisy_rows: dict[str, list[np.ndarray]] = {}
@@ -937,6 +942,14 @@ class MjlabAlignTest(parameterized.TestCase):
             terminated[0] or truncated[0],
             "compare through the actual episode boundary",
         )
+        if curriculum and "Reorient" in task:
+            first, final = (
+                json.loads(row)["command"]
+                for row in (step_states[0], step_states[-1])
+            )
+            self.assertNotEqual(first["goal_quat_w"], final["goal_quat_w"])
+            self.assertGreater(np.linalg.norm(final["kick"]), 0)
+            self.assertTrue(truncated[0])
         if short_motion:
             self.assertTrue(
                 np.any(np.diff(motion_frames) < 0),
@@ -963,7 +976,9 @@ class MjlabAlignTest(parameterized.TestCase):
             native_ctrl=np.stack(motor_targets),
             task=task,
             motion_file=config.motion_file,
-            actions=controls,
+            # Stop at the last recorded input even if the oracle disagrees
+            # about that boundary. Compare the flags before any autoreset.
+            actions=controls[:step],
             render_steps=np.array(frame_steps),
             render_size=np.array(render_size),
         )

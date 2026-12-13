@@ -34,33 +34,45 @@ jobs:
       - name: Summarize transition differences
         if: failure()
         run: |
-          python -m pip install numpy
+          python -m pip install numpy pillow
           python - <<'PY'
-          import io
+          import os
           import zipfile
           import numpy as np
           from pathlib import Path
-          for path in Path("bazel-testlogs/envpool/mujoco/mjlab").rglob("outputs.zip"):
+          from PIL import Image
+          root = Path("bazel-testlogs/envpool/mujoco/mjlab")
+          images = Path(os.environ["RUNNER_TEMP"]) / "differences"
+          images.mkdir(exist_ok=True)
+          for path in root.rglob("outputs.zip"):
               with zipfile.ZipFile(path) as z:
-                  for name in z.namelist():
-                      if not name.endswith("/oracle.npz"):
-                          continue
-                      print(name)
-                      ref = np.load(io.BytesIO(z.read(name)))
-                      act = np.load(io.BytesIO(z.read(name.replace("oracle.npz", "native.npz"))))
-                      for k in act:
-                          a, r = act[k], ref[k]
-                          if a.shape != r.shape:
-                              print(k, "shape", a.shape, r.shape)
-                              a, r = a[:len(r)], r[:len(a)]
-                          diff = np.abs(a.astype(float) - r)
-                          bad = diff > 1e-4 * (1 + np.abs(r.astype(float)))
-                          if bad.any():
-                              i = np.unravel_index(diff.argmax(), diff.shape)
-                              print(k, "max", i, a[i], r[i], "first", np.argwhere(bad)[0])
-                              if k.startswith("obs:") or k == "reward_terms":
-                                  print("columns", np.where(bad.reshape(-1, bad.shape[-1]).any(axis=0))[0][:48])
+                  z.extractall(path.parent)
+          for path in root.rglob("oracle.npz"):
+              print(path)
+              ref = np.load(path)
+              act = np.load(path.with_name("native.npz"))
+              for k in act:
+                  a, r = act[k], ref[k]
+                  if a.shape != r.shape:
+                      print(k, "shape", a.shape, r.shape)
+                      a, r = a[:len(r)], r[:len(a)]
+                  diff = np.abs(a.astype(float) - r)
+                  bad = diff > 1e-4 * (1 + np.abs(r.astype(float)))
+                  if bad.any():
+                      i = np.unravel_index(diff.argmax(), diff.shape)
+                      print(k, "max", i, a[i], r[i], "first", np.argwhere(bad)[0])
+                      if k == "frames":
+                          frames = np.hstack([a[i[0]], r[i[0]]])
+                          Image.fromarray(frames).save(images / (path.parent.name + ".png"))
+                      if k.startswith("obs:") or k == "reward_terms":
+                          print("columns", np.where(bad.reshape(-1, bad.shape[-1]).any(axis=0))[0][:48])
           PY
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          path: ${{ runner.temp }}/differences/*.png
+          name: wuji-differences
+          if-no-files-found: ignore
       - name: Render comparisons
         run: |
           export PATH="$HOME/go/bin:$PATH"

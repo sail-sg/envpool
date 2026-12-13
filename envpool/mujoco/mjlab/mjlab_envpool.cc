@@ -58,6 +58,16 @@ PYBIND11_MODULE(mjlab_envpool, m) {
           sim.task->command[0] = 1;
           sim.task->command[1] = 0;
         }
+      } else if (promote && sim.cfg.at("command").as_object().contains(
+                                "reorient_command")) {
+        // In the held-goal fixture every rotation qualifies, even if the
+        // cube leaves the hand. Keep the real hold and goal-switch timers.
+        sim.cfg.at("command").at("reorient_command").at("success_threshold") =
+            4;
+        sim.cfg.at("termination")
+            .at("cage_drop")
+            .at("params")
+            .at("max_outside_steps") = sim.max_steps;
       }
       sim.total_steps = total_steps;
     });

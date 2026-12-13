@@ -274,10 +274,13 @@ class Reorient : public Hand {
       return Hits("finger_collision");
     }
     if (fn == "hold_escalation") {
-      return within_ && window_ ? hold_bonus_ : 0;
+      return within_ && window_ > 0 ? hold_bonus_ : 0;
     }
     if (fn == "palm_detach_reward") {
-      return !Hits("palm_object_found") && Hits("distal_finger_object_found");
+      return Hits("palm_object_found") == 0 &&
+                     Hits("distal_finger_object_found") > 0
+                 ? 1.0F
+                 : 0.0F;
     }
     return Task::Reward(fn, p, term);
   }
@@ -287,7 +290,8 @@ class Reorient : public Hand {
     if (fn == "joint_pos_limit_normalized" || fn == "joint_pos_target_error") {
       auto q = sim_.JointPositions(robot_);
       for (std::size_t i = 0; i < q.size(); ++i) {
-        const float lo = robot_.limits[2 * i], hi = robot_.limits[2 * i + 1];
+        const float lo = robot_.limits[2 * i];
+        const float hi = robot_.limits[2 * i + 1];
         auto normalized = [&](float v) {
           return std::clamp((v - 0.5F * (lo + hi)) / (0.5F * (hi - lo) + 1e-6F),
                             -1.0F, 1.0F);
@@ -368,10 +372,8 @@ class Reorient : public Hand {
   Json State() const override {
     auto result = Task::State();
     result.as_object()["goal_quat_w"] = ToJson(goal_);
-    result.as_object()["hold_counter"] = holds_;
     result.as_object()["direction"] = ToJson(direction_);
     result.as_object()["kick"] = ToJson(kick_);
-    result.as_object()["adaptive"] = adaptive_;
     return result;
   }
 
@@ -399,7 +401,8 @@ class Reorient : public Hand {
   float CagePenalty(const Json& p) {
     const auto q = sim_.Orientation(palm_);
     const auto pos = sim_.Position(palm_);
-    Vec3 lo{}, hi{};
+    Vec3 lo{};
+    Vec3 hi{};
     for (int id : cage_) {
       const auto local =
           RotateInverse(q, sim_.Position(robot_.bodies[id]) - pos);
@@ -444,7 +447,9 @@ class Reorient : public Hand {
                            return ratio("geom_friction", robot_.geoms[g], 3, 0);
                          }) /
                      ids.size();
-    float kp = 0, kd = 0, damp = 0;
+    float kp = 0;
+    float kd = 0;
+    float damp = 0;
     for (int id : robot_.controls) {
       kp += ratio("actuator_gainprm", id, mjNGAIN, 0);
       kd += ratio("actuator_biasprm", id, mjNBIAS, 2);

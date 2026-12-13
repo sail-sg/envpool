@@ -79,7 +79,10 @@ void StretchLink(Simulation& sim, int body, const Json& p) {
     }
   }
   const double half_trace = 0.5 * Sum(Read<3>(inertia));
-  mjtNum tensor[9]{}, axes[9], moments[3], orientation[4];
+  std::array<mjtNum, 9> tensor{};
+  std::array<mjtNum, 9> axes{};
+  std::array<mjtNum, 3> moments{};
+  std::array<mjtNum, 4> orientation{};
   for (int i = 0; i < 3; ++i) {
     for (int j = 0; j < 3; ++j) {
       for (int k = 0; k < 3; ++k) {
@@ -92,11 +95,11 @@ void StretchLink(Simulation& sim, int body, const Json& p) {
   for (int i = 0; i < 3; ++i) {
     tensor[4 * i] -= trace;
   }
-  mju_eig3(moments, axes, orientation, tensor);
+  mju_eig3(moments.data(), axes.data(), orientation.data(), tensor.data());
   for (int i = 0; i < 3; ++i) {
     inertia[i] = density * half_trace * moments[i];
   }
-  std::copy_n(orientation, 4, quat);
+  std::copy(orientation.begin(), orientation.end(), quat);
 }
 
 // The shaft and two identical boxes have a common density. Moving the boxes
@@ -106,8 +109,10 @@ void ResizePen(Simulation& sim, const Json& p) {
   const auto& pen = sim.Asset(p);
   const float radius = 0.5F * sim.Uniform(p.at("diameter_range_m"));
   const float length = sim.Uniform(p.at("total_length_range_m"));
-  const float shaft = length - 0.072F, end = length * 0.5F - 0.018F;
-  const int g = pen.geoms[0], b = pen.root;
+  const float shaft = length - 0.072F;
+  const float end = length * 0.5F - 0.018F;
+  const int g = pen.geoms[0];
+  const int b = pen.root;
   auto* size = physics.Get("model.geom_size") + g * 3;
   size[0] = radius;
   size[1] = shaft * 0.5F;
@@ -123,8 +128,8 @@ void ResizePen(Simulation& sim, const Json& p) {
   const float boxes_volume = 2 * Square(0.018F) * 0.036F;
   const float density =
       physics.Get("model.body_mass")[b] / (shaft_volume + boxes_volume);
-  const float shaft_mass = shaft_volume * density,
-              boxes_mass = boxes_volume * density;
+  const float shaft_mass = shaft_volume * density;
+  const float boxes_mass = boxes_volume * density;
   auto* inertia = physics.Get("model.body_inertia") + 3 * b;
   inertia[0] =
       shaft_mass * Square(radius) / 2 + boxes_mass * Square(0.018F) / 6;
@@ -182,8 +187,8 @@ class PenSpin : public Hand {
                            .at("func")
                            .at("state");
     const auto body_ids = Indices(bump.at("_global_body_ids"));
-    const auto scales = Floats(bump.at("_force_scale")),
-               radii = Floats(bump.at("_link_radius"));
+    const auto scales = Floats(bump.at("_force_scale"));
+    const auto radii = Floats(bump.at("_link_radius"));
     gravity_ = Param(bump, "_gravity_mag");
     for (std::size_t i = 0; i < body_ids.size(); ++i) {
       bumps_.push_back({body_ids[i], scales[i], radii[i]});
@@ -198,7 +203,8 @@ class PenSpin : public Hand {
       }
       const auto tip = name.find("_tip_sensor_col");
       if (tip != std::string::npos) {
-        name.replace(tip, std::string::npos, "_link4_col");
+        name.resize(tip);
+        name += "_link4_col";
       }
       contact_columns_[name].push_back(i);
     }
@@ -245,10 +251,9 @@ class PenSpin : public Hand {
   void Reset() override {
     counter = 1;
     time_left = Number(command_cfg_.at("resampling_time_range").at(0));
-    for (auto* v : {&charge_, &velocity_, &processed_}) {
+    for (auto* v : {&charge_, &velocity_, &processed_, &frozen_}) {
       std::fill(v->begin(), v->end(), 0);
     }
-    std::fill(frozen_.begin(), frozen_.end(), false);
     mask_left_ = age_ = held_ = 0;
     previous_ = sim_.JointPositions(robot_);
     frames_.clear();
@@ -305,15 +310,15 @@ class PenSpin : public Hand {
   void ApplyAction() override {
     if (mask_left_ > 0) {
       if (--mask_left_ == 0) {
-        std::fill(frozen_.begin(), frozen_.end(), false);
+        std::fill(frozen_.begin(), frozen_.end(), 0.0F);
       }
     } else if (sim_.random.Unit() <
                Param(action_cfg_, "mask_prob") * curriculum_) {
       int count = Param(action_cfg_, "mask_num_dofs");
       while (count > 0) {
         const int j = sim_.random.Integer(frozen_.size());
-        if (!frozen_[j]) {
-          frozen_[j] = true;
+        if (frozen_[j] == 0.0F) {
+          frozen_[j] = 1.0F;
           --count;
         }
       }
@@ -324,13 +329,14 @@ class PenSpin : public Hand {
     }
     auto* ctrl = sim_.physics.Get("data.ctrl");
     const auto& clip = action_cfg_.at("residual_clip");
-    const float low = Number(clip.at(0)), high = Number(clip.at(1));
+    const float low = Number(clip.at(0));
+    const float high = Number(clip.at(1));
     const float alpha = Param(action_cfg_, "alpha");
     for (std::size_t i = 0; i < processed_.size(); ++i) {
       const float residual =
           std::clamp(sim_.action[i] * sim_.action_scale[i], low, high);
       processed_[i] = alpha * residual + (1 - alpha) * processed_[i];
-      if (!frozen_[i] || sim_.steps == 0) {
+      if (frozen_[i] == 0.0F || sim_.steps == 0) {
         ctrl[sim_.action_controls[i]] =
             command[i] + processed_[i] - robot_.bias[sim_.action_joints[i]];
       }
@@ -485,16 +491,17 @@ class PenSpin : public Hand {
     pose.quat = Multiply(jitter.quat, Multiply(bias_.quat, pose.quat));
     frames_.push_front(pose);
     const auto& lag = camera_.at("lag_ticks");
-    const int low = Number(lag.at(0)), high = Number(lag.at(1));
+    const int low = Number(lag.at(0));
+    const int high = Number(lag.at(1));
     const int limit = Param(camera_, "dropout_max_ticks");
     if (static_cast<int>(frames_.size()) > high + limit + 1) {
       frames_.pop_back();
     }
-    const float prob =
-        Param(camera_, held_ ? "dropout_continue_prob" : "dropout_enter_prob");
+    const float prob = Param(
+        camera_, held_ > 0 ? "dropout_continue_prob" : "dropout_enter_prob");
     held_ = held_ < limit && sim_.random.Unit() < prob ? held_ + 1 : 0;
     age_ = std::min(age_ + 1, static_cast<int>(frames_.size()) - 1);
-    if (!held_) {
+    if (held_ == 0) {
       age_ = std::min(age_, low + sim_.random.Integer(high - low + 1));
     }
     *values = Points(frames_[age_]);
@@ -546,7 +553,7 @@ class PenSpin : public Hand {
   int Frame() const { return std::clamp(frame_, 0, clips_[clip_]->frames - 1); }
 
   void SampleFrame() {
-    if (sim_.steps && !unstable_ && (sim_.terminated || sim_.truncated)) {
+    if (sim_.steps > 0 && !unstable_ && (sim_.terminated || sim_.truncated)) {
       auto bin_at = [&](int f) {
         const int last = std::max(0, clips_[clip_]->frames - 2);
         return offsets_[clip_] + std::clamp(f, 0, last) / bin_size_;

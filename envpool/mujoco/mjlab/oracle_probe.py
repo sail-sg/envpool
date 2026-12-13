@@ -123,7 +123,6 @@ def synchronize(env: Any, source: Any, folder: Path) -> Any:
             "is_world_env",
             "is_forward_env",
             "goal_quat_w",
-            "hold_counter",
             "time_steps",
             "body_pos_relative_w",
             "body_quat_relative_w",
@@ -156,6 +155,10 @@ def synchronize(env: Any, source: Any, folder: Path) -> Any:
         env.event_manager._interval_term_time_left[index][:] = timer
     env.sim.forward()
     if env.cfg.commands:
+        if hasattr(command, "goal_quat_w"):
+            command.hold_counter.zero_()
+            command.goal_timer.zero_()
+            command._update_command(torch.tensor([0]))
         command._update_metrics()
         if hasattr(command, "_cached_target_obj_pos"):
             command._cached_target_obj_pos[:] = torch.tensor(
@@ -256,7 +259,7 @@ def native_sample_checks(env: Any, source: Any) -> tuple[Any, Any]:
         if env.cfg.commands
         else None
     )
-    if hasattr(command, "goal_quat_w"):
+    if command is not None and hasattr(command, "goal_quat_w"):
 
         def sample_goal(env_ids: Any) -> None:
             goal = torch.tensor(states[step]["command"]["goal_quat_w"])
@@ -620,6 +623,21 @@ def replay(input_path: Path, output: Path) -> None:
         cfg.scene.num_envs = 1
         cfg.seed = 17
         cfg.auto_reset = False
+        if (
+            "Reorient" in task
+            and json.loads(str(source["state"]))["total_steps"]
+        ):
+            # Match the held-goal fixture. WUJI computes all progress,
+            # bonuses, timing and disturbances independently.
+            metadata = json.loads(str(source["metadata"]))
+            cfg.commands["reorient_command"].success_threshold = metadata[
+                "command"
+            ]["reorient_command"]["success_threshold"]
+            limit = metadata["termination"]["cage_drop"]["params"][
+                "max_outside_steps"
+            ]
+            cfg.terminations["cage_drop"].params["max_outside_steps"] = limit
+            cfg.episode_length_s = limit * metadata["step_dt"]
         # Compare the independently computed sensor values. Native observation
         # noise is checked separately against the pinned noise contract.
         for group in cfg.observations.values():

@@ -735,7 +735,7 @@ void Simulation::Observe() {
       };
 #ifdef ENVPOOL_TEST
       std::vector<float> pristine;
-      if (clean) {
+      if (clean != nullptr) {
         pristine = values;
       }
 #endif
@@ -782,7 +782,7 @@ void Simulation::Observe() {
       }
       record(result, values);
 #ifdef ENVPOOL_TEST
-      if (clean) {
+      if (clean != nullptr) {
         record(*clean, pristine);
       }
 #endif

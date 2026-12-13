@@ -11,7 +11,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Register every built-in task from the pinned official MJLab registry."""
+"""Register the training tasks exported from MJLab and WUJI."""
 
 from envpool.registration import asset_base_path, register
 
