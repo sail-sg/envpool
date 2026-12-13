@@ -95,12 +95,15 @@ so one slot's resets cannot change the training progress of another.
 The tests transfer sampled model parameters, starting poses and goals to
 the official CPU tasks. They compare each transition from the same
 integrator state, including motor targets, clean observations, rewards
-and both episode flags. Separate checks cover sensor noise, reference
-placement, reset variation, multi-step replay and rendering.
+and both episode flags. Separate checks cover reference placement, reset
+variation, multi-step replay and rendering. They check the sampled hand and
+object properties independently. PenSpin's observed endpoints reveal both
+the camera calibration change between episodes and the smaller frame jitter.
 A second cube rollout uses a wider success threshold and postpones drops
 to exercise the hold bonus, goal changes and disturbances on both hands.
 One PenSpin training test shortens the wait before the first force pulse.
-It checks that the force decays and that resets favor failed motion segments.
+It checks force decay, the torque limit along the rotating pen shaft and
+whether resets favor failed motion segments.
 
 .. figure:: /_static/render_samples/mjlab-wuji.png
    :alt: Both WUJI hands with cubes and Hand 2 with a pen

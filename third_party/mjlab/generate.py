@@ -276,15 +276,17 @@ def main() -> None:
         cfg = load_env_cfg(task)
         cfg.scene.num_envs = 1
         cfg.seed = 0
-        motion = cfg.commands.get("motion")
-        if hasattr(motion, "recipe_path"):
-            clips = Path(motion.recipe_path).parents[1] / "rawdata/clips"
+        if "PenSpin" in task:
+            clips = (
+                Path(cfg.commands["motion"].recipe_path).parents[1]
+                / "rawdata/clips"
+            )
             shutil.copytree(clips, root / "testdata/clips", dirs_exist_ok=True)
-        elif motion is not None:
+        elif "motion" in cfg.commands:
             fixture = root / "testdata/motion.npz"
             if not fixture.exists():
                 generate_motion(cfg, fixture)
-            motion.motion_file = str(fixture)
+            cfg.commands["motion"].motion_file = str(fixture)
         folder = root / "assets" / str(index)
         folder.mkdir(parents=True, exist_ok=True)
         env = ManagerBasedRlEnv(cfg, device="cpu")

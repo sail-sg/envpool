@@ -214,8 +214,7 @@ Simulation::Simulation(const std::string& asset_path, uint32_t seed,
   const auto& commands = cfg.at("command").as_object();
   if (commands.contains("reorient_command")) {
     task = MakeReorient(this);
-  } else if (commands.contains("motion") &&
-             commands.at("motion").as_object().contains("recipe_path")) {
+  } else if (cfg.at("id") == kPenSpinId) {
     task = MakePenSpin(this, motion_file);
   } else if (commands.contains("motion")) {
     task = MakeTracking(this, motion_file);

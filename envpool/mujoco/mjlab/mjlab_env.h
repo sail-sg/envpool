@@ -94,8 +94,7 @@ class MjlabEnvSpec : public EnvSpec<MjlabEnvFns> {
       throw std::invalid_argument(
           "MJLab tracking requires motion_file, an official-format NPZ motion");
     }
-    if (config["task_name"_] == "WujiHand2_PenSpin" &&
-        config["motion_file"_].empty()) {
+    if (config["task_name"_] == kPenSpinId && config["motion_file"_].empty()) {
       throw std::invalid_argument(
           "WujiHand2_PenSpin requires motion_file pointing to a WUJI clip "
           "group's index.json");

@@ -515,6 +515,11 @@ class PenSpin : public Hand {
     fields["start_frame"] = start_;
     fields["age"] = age_;
     fields["mask"] = ToJson(frozen_);
+#ifdef ENVPOOL_TEST
+    if (pulse_) {
+      fields["pulse_axis"] = ToJson(pulse_axis_);
+    }
+#endif
     return result;
   }
 
@@ -676,6 +681,10 @@ class PenSpin : public Hand {
     if (pulse_) {
       // A world-frame pulse may project onto the low-inertia shaft as it turns.
       const auto shaft = Rotate(rotation, {1, 0, 0});
+#ifdef ENVPOOL_TEST
+      // The following physics forward pass updates xquat after this event.
+      pulse_axis_ = shaft;
+#endif
       const float along = Dot(torque_, shaft);
       const float limit = acceleration * inertia[0];
       Wrench(b, force_,
@@ -726,6 +735,9 @@ class PenSpin : public Hand {
   std::vector<Bump> bumps_;
   float gravity_, curriculum_{0}, pulse_left_{0}, decay_{1};
   Vec3 force_{}, torque_{};
+#ifdef ENVPOOL_TEST
+  Vec3 pulse_axis_{};
+#endif
   bool unstable_{false}, pulse_{false};
 };
 
