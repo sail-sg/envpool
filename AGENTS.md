@@ -14,6 +14,8 @@ Ship a native EnvPool implementation that is:
 - pinned to a specific official oracle/version when one exists
 - alignment-tested against the official oracle when one exists
 - render-tested when rendering is supported
+- accompanied by a [tested heuristic solution](#7-heuristic-solutions) for
+  every task and action mode
 - green in full-platform CI and release packaging
 
 Do not stop at a partial port.
@@ -311,10 +313,6 @@ Use nontrivial rollout lengths.
 - Heuristic return / score regression checks are useful only as a coarse sanity
   check. They do not establish semantic alignment when a step-level oracle
   comparison is available.
-- For each new heuristic, check episode return and task outcome in the
-  regular family tests. Keep parameter searches and large evaluations out
-  of CI. Share a real rollout video for each task and action mode with the
-  reviewer. Keep the videos out of the repository and wheels.
 
 ### 6. Multi-Agent / Multi-Player Cases
 
@@ -324,6 +322,44 @@ If the env family supports multiple players:
 - test done / terminated semantics carefully
 - check whether official APIs expose per-player values or env-level values
 - document any remaining API mismatch as a TODO in code
+
+### 7. Heuristic Solutions
+
+Every integration PR must include a runnable rule-based policy for each new
+task ID, scenario and action mode, including additions to existing families.
+Reuse [the controllers and evaluator](examples/heuristics/) where possible.
+Aliases with identical behavior can share a score check. Keep per-ID reset
+coverage. Choose legal actions using only the agent's public inputs and
+history. Never rely on hidden simulator state or seed-specific scripts.
+
+1. **Set the target.** Aim for the best attainable score under the default
+   settings and reset distribution while meeting the task's objectives and
+   constraints. Use a proven optimum when available. Otherwise seek the
+   strongest credible result from any algorithm under comparable settings,
+   including task version, observations, rewards, time limits and opponents.
+   If neither is available, derive a measurable goal from the task's rules.
+   Beating a weak baseline or passing a CI threshold is insufficient.
+2. **Iterate to convergence.** Refine both the rules and their parameters.
+   Compare candidates on the same development seeds and confirm gains across
+   starts. Stop early only if the policy demonstrably attains the optimum.
+   Otherwise require at least 100 consecutive iterations without a confirmed
+   gain for each task and mode. Count each rule revision or search generation
+   once. Replaying an unchanged policy does not count. Reset the count
+   after each gain. If a meaningful gap remains, investigate failures and
+   try a different strategy. Keep the integration open while promising
+   changes remain untested. A plateau alone does not prove optimality.
+3. **Verify the result.** Freeze the policy and evaluate complete episodes on
+   fresh seeds, including failures. Compare with the reference on the same
+   starts when possible. In the PR, report the seeds, mean and spread of
+   returns, task outcomes, target source and remaining gap. Give the evidence
+   of optimality or the number of iterations since the last gain. Run searches
+   and large evaluations remotely, outside CI.
+4. **Test and show each solution.** Run the same policy in the regular family
+   tests. Assert both a score threshold and the actual task outcome on a small
+   reproducible batch. Base thresholds on measured performance and variation
+   across supported platforms. Share a real rollout video for each task and
+   action mode with the reviewer. If the task has no renderer, visualize the
+   recorded trajectory. Keep videos out of the repository and wheels.
 
 ## Validation Commands
 
