@@ -32,6 +32,7 @@ py_library(
     srcs = ["heuristic.py"],
     deps = [
         ":registration",
+        "//envpool/python:protocol",
         requirement("numpy"),
     ],
 )

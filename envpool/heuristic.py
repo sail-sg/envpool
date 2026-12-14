@@ -14,13 +14,17 @@
 
 """Evaluate rule-based policies for single-player tasks with scalar rewards."""
 
+from abc import ABC, abstractmethod
+from collections import defaultdict
 from collections.abc import Callable, Iterable
 from contextlib import closing
 from dataclasses import dataclass
+from functools import partial
 from itertools import batched
 
 import numpy as np
 
+from envpool.python.protocol import InfoDict
 from envpool.registration import make_gymnasium
 
 Policy = Callable[[np.ndarray, int], np.ndarray]
@@ -34,23 +38,32 @@ class Episode:
     score: float
     steps: int
     outcome: str
-    speed: float | None
+    metrics: dict[str, float]
 
 
-@dataclass(frozen=True)
-class Heuristic:
-    """A default task, its policy and how to classify the final transition."""
+class Heuristic(ABC):
+    """A rule-based policy and its evaluation on the default task."""
 
     task: str
-    policy: Policy
-    outcome: Callable[[np.ndarray, float, bool], str]
+
+    @abstractmethod
+    def __call__(self, obs: np.ndarray, step: int) -> np.ndarray:
+        """Choose one action per observation at the zero-based episode step."""
+
+    @abstractmethod
+    def _outcome(self, obs: np.ndarray, reward: float, terminated: bool) -> str:
+        """Classify the final transition of one episode."""
+
+    def _measurements(self, info: InfoDict) -> dict[str, np.ndarray]:
+        """Return optional per-step measurements to average over each episode."""
+        return {}
 
     def evaluate(
         self, seeds: Iterable[int], policy: Policy | None = None
     ) -> list[Episode]:
         """Score one episode per seed in order, optionally using another policy."""
         if policy is None:
-            policy = self.policy
+            policy = self
         episodes: list[Episode] = []
         for batch in batched(seeds, 32):
             n = len(batch)
@@ -65,7 +78,9 @@ class Heuristic:
                 obs, info = env.reset()
                 ids = info["env_id"]
                 score = np.zeros(n)
-                velocity = np.zeros(n) if "x_velocity" in info else None
+                totals: defaultdict[str, np.ndarray] = defaultdict(
+                    partial(np.zeros, n)
+                )
                 finished = {}
                 step = 0
                 while ids.size:
@@ -76,8 +91,8 @@ class Heuristic:
                     step += 1
                     ids = info["env_id"]
                     score[ids] += reward
-                    if velocity is not None:
-                        velocity[ids] += info["x_velocity"]
+                    for name, values in self._measurements(info).items():
+                        totals[name][ids] += values
                     done = terminated | truncated
                     for row in np.flatnonzero(done):
                         slot = ids[row]
@@ -85,12 +100,13 @@ class Heuristic:
                             seed=batch[slot],
                             score=float(score[slot]),
                             steps=step,
-                            outcome=self.outcome(
+                            outcome=self._outcome(
                                 obs[row], reward[row], terminated[row]
                             ),
-                            speed=float(velocity[slot] / step)
-                            if velocity is not None
-                            else None,
+                            metrics={
+                                name: float(total[slot] / step)
+                                for name, total in totals.items()
+                            },
                         )
                     ids, obs = ids[~done], obs[~done]
                 episodes.extend(finished[i] for i in range(n))

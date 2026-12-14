@@ -13,12 +13,13 @@ The [example](__main__.py) imports the same policies as the regular family
 tests. To use one from Python, import it directly.
 
 ```python
-from envpool.classic_control.heuristic import MOUNTAIN_CAR
+from envpool.classic_control.heuristic import MountainCar
 
-episodes = MOUNTAIN_CAR.evaluate(range(4))
+agent = MountainCar()
+episodes = agent.evaluate(range(4))
 ```
 
-`MOUNTAIN_CAR.policy(obs, step)` returns one action per observation. All
+`agent(obs, step)` returns one action per observation. All
 five policies take only the public observation batch and the zero-based
 step within the episode. They use NumPy and fixed parameters with no
 model files, simulator calls or training dependencies.
@@ -38,8 +39,10 @@ model files, simulator calls or training dependencies.
 [The evaluator](../../envpool/heuristic.py) starts one episode per seed,
 removes finished slots before the next step and includes the final reward in
 the total. It returns one `Episode` per seed in order, including failures.
-To compare another controller on the same task, supply a callable with the
-same signature to `MOUNTAIN_CAR.evaluate(seeds, policy)`.
+Each policy class defines its task's outcomes and any extra measurements.
+For example, `Humanoid` reports mean forward speed in
+`episode.metrics["speed_m_s"]`. To compare another controller under the
+same scoring rules, pass it to `agent.evaluate(seeds, policy)`.
 
 ## Regression tests
 

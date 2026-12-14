@@ -19,24 +19,24 @@ from collections import Counter
 
 import numpy as np
 
-from envpool.box2d.heuristic import LUNAR_LANDER, LUNAR_LANDER_CONTINUOUS
-from envpool.classic_control.heuristic import CARTPOLE, MOUNTAIN_CAR
-from envpool.mujoco.gym.heuristic import HUMANOID
+from envpool.box2d.heuristic import LunarLander, LunarLanderContinuous
+from envpool.classic_control.heuristic import CartPole, MountainCar
+from envpool.mujoco.gym.heuristic import Humanoid
 
 TASKS = {
-    rule.task: rule
-    for rule in (
-        CARTPOLE,
-        MOUNTAIN_CAR,
-        LUNAR_LANDER,
-        LUNAR_LANDER_CONTINUOUS,
-        HUMANOID,
+    policy.task: policy
+    for policy in (
+        CartPole(),
+        MountainCar(),
+        LunarLander(),
+        LunarLanderContinuous(),
+        Humanoid(),
     )
 }
 
 
 def main() -> None:
-    """Report returns, completion counts and speed across consecutive seeds."""
+    """Report returns, outcomes and task metrics across consecutive seeds."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("task", nargs="?", choices=list(TASKS))
     parser.add_argument("--episodes", type=int, default=4)
@@ -50,11 +50,13 @@ def main() -> None:
         scores = [e.score for e in runs]
         outcomes = Counter(e.outcome for e in runs)
         counts = " ".join(f"{k}={v}" for k, v in outcomes.items())
-        speeds = [e.speed for e in runs if e.speed is not None]
-        speed = f" speed={np.mean(speeds):.2f} m/s" if speeds else ""
+        metrics = "".join(
+            f" {name}={np.mean([e.metrics[name] for e in runs]):.2f}"
+            for name in runs[0].metrics
+        )
         print(
             f"{task} mean={np.mean(scores):.2f} sd={np.std(scores):.2f}"
-            f" steps={np.mean([e.steps for e in runs]):.1f} {counts}{speed}"
+            f" steps={np.mean([e.steps for e in runs]):.1f} {counts}{metrics}"
         )
 
 

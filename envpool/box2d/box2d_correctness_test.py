@@ -21,7 +21,7 @@ from absl import logging
 from absl.testing import absltest
 
 import envpool.box2d.registration  # noqa: F401
-from envpool.box2d.heuristic import LUNAR_LANDER, LUNAR_LANDER_CONTINUOUS
+from envpool.box2d.heuristic import LunarLander, LunarLanderContinuous
 from envpool.box2d.oracle import prepare_box2d_import
 from envpool.registration import make_gym
 
@@ -60,9 +60,9 @@ class _Box2dEnvPoolCorrectnessTest(absltest.TestCase):
         self.run_space_check(env0, env1)
 
     def test_lunar_lander_score(self) -> None:
-        for rule in (LUNAR_LANDER, LUNAR_LANDER_CONTINUOUS):
-            with self.subTest(task=rule.task):
-                episodes = rule.evaluate(range(64))
+        for policy in (LunarLander(), LunarLanderContinuous()):
+            with self.subTest(task=policy.task):
+                episodes = policy.evaluate(range(64))
                 self.assertGreaterEqual(
                     np.mean([e.score for e in episodes]), 280
                 )

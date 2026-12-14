@@ -21,7 +21,7 @@ import numpy as np
 from absl.testing import absltest
 
 import envpool.classic_control.registration  # noqa: F401
-from envpool.classic_control.heuristic import CARTPOLE, MOUNTAIN_CAR
+from envpool.classic_control.heuristic import CartPole, MountainCar
 from envpool.python.seed_test_utils import check_seeded_resets
 from envpool.registration import make_gym
 
@@ -87,7 +87,7 @@ class _ClassicControlEnvPoolTest(absltest.TestCase):
             self.run_deterministic_check(task_id)
 
     def test_cartpole_score(self) -> None:
-        for episode in CARTPOLE.evaluate(range(4)):
+        for episode in CartPole().evaluate(range(4)):
             self.assertEqual(episode.outcome, "balanced")
             self.assertEqual(episode.score, 500)
 
@@ -181,7 +181,7 @@ class _ClassicControlEnvPoolTest(absltest.TestCase):
         self.run_align_check(env0, env1, reset_fn)
 
     def test_mountain_car_score(self) -> None:
-        episodes = MOUNTAIN_CAR.evaluate(range(64))
+        episodes = MountainCar().evaluate(range(64))
         for episode in episodes:
             self.assertEqual(episode.outcome, "summit")
             self.assertEqual(episode.score, -episode.steps)
