@@ -311,6 +311,10 @@ Use nontrivial rollout lengths.
 - Heuristic return / score regression checks are useful only as a coarse sanity
   check. They do not establish semantic alignment when a step-level oracle
   comparison is available.
+- For each new heuristic, check episode return and task outcome in the
+  regular family tests. Keep parameter searches and large evaluations out
+  of CI. Share a real rollout video for each task and action mode with the
+  reviewer. Keep the videos out of the repository and wheels.
 
 ### 6. Multi-Agent / Multi-Player Cases
 

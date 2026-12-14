@@ -23,6 +23,7 @@ from absl.testing import absltest
 import envpool.classic_control.registration  # noqa: F401
 from envpool.python.seed_test_utils import check_seeded_resets
 from envpool.registration import make_gym
+from examples.heuristics.evaluate import evaluate
 
 
 class _ClassicControlEnvPoolTest(absltest.TestCase):
@@ -84,6 +85,11 @@ class _ClassicControlEnvPoolTest(absltest.TestCase):
         self.run_space_check(env0, env1)
         for task_id in ("CartPole-v0", "CartPole-v1"):
             self.run_deterministic_check(task_id)
+
+    def test_cartpole_score(self) -> None:
+        for episode in evaluate("CartPole-v1", range(4)):
+            self.assertEqual(episode.outcome, "balanced")
+            self.assertEqual(episode.score, 500)
 
     def test_cartpole_gymnasium_vector_wrapper(self) -> None:
         num_envs = 4
@@ -173,6 +179,13 @@ class _ClassicControlEnvPoolTest(absltest.TestCase):
         env1 = make_gym("MountainCarContinuous-v0")
         self.run_space_check(env0, env1)
         self.run_align_check(env0, env1, reset_fn)
+
+    def test_mountain_car_score(self) -> None:
+        episodes = evaluate("MountainCar-v0", range(64))
+        for episode in episodes:
+            self.assertEqual(episode.outcome, "summit")
+            self.assertEqual(episode.score, -episode.steps)
+        self.assertGreaterEqual(np.mean([e.score for e in episodes]), -100)
 
     def test_continuous_mountain_car_wall(self) -> None:
         name = "MountainCarContinuous-v0"

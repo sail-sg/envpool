@@ -268,7 +268,7 @@ release-test1:
 release-test2:
 	cd examples || exit 1; \
 	status=0; \
-	for test in make_env.py env_step.py heuristics/evaluate_test.py; do python3 "$$test" || status=1; done; \
+	for test in make_env.py env_step.py; do python3 "$$test" || status=1; done; \
 	exit $$status
 
 PROCGEN_QT_RUNTIME ?= present

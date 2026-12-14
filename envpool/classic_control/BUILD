@@ -70,6 +70,7 @@ py_test(
         ":classic_control",
         ":classic_control_registration",
         "//envpool/python:seed_test_utils",
+        "//examples/heuristics",
         requirement("absl-py"),
         requirement("dm_env"),
         requirement("gymnasium"),

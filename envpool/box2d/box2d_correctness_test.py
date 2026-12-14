@@ -23,6 +23,7 @@ from absl.testing import absltest
 import envpool.box2d.registration  # noqa: F401
 from envpool.box2d.oracle import prepare_box2d_import
 from envpool.registration import make_gym
+from examples.heuristics.evaluate import evaluate
 
 prepare_box2d_import()
 
@@ -58,34 +59,16 @@ class _Box2dEnvPoolCorrectnessTest(absltest.TestCase):
         env1 = make_gym("CarRacing-v3")
         self.run_space_check(env0, env1)
 
-    def solve_lunar_lander(self, num_envs: int, continuous: bool) -> None:
-        from gymnasium.envs.box2d.lunar_lander import heuristic
-
-        name = "LunarLanderContinuous-v3" if continuous else "LunarLander-v3"
-        oracle = gym.make(name)
-        self.addCleanup(oracle.close)
-        env = make_gym(name, num_envs=num_envs, num_threads=2)
-        self.addCleanup(env.close)
-        # Small contact differences can change the heuristic's next action.
-        # Check Gymnasium's solved score over two episodes per slot. The
-        # alignment test checks individual rewards and contacts independently.
-        scores = np.zeros((2, num_envs))
-        for returns in scores:
-            obs, info = env.reset()
-            env_id = info["env_id"]
-            while env_id.size:
-                action = np.array([heuristic(oracle, s) for s in obs])
-                obs, rew, terminated, truncated, info = env.step(action, env_id)
-                returns[info["env_id"]] += rew
-                active = ~(terminated | truncated)
-                obs = obs[active]
-                env_id = info["env_id"][active]
-        logging.info("%s %.6f ± %.6f", name, scores.mean(), scores.std())
-        self.assertGreaterEqual(scores.mean(), gym.spec(name).reward_threshold)
-
-    def test_lunar_lander_correctness(self, num_envs: int = 100) -> None:
-        self.solve_lunar_lander(num_envs, True)
-        self.solve_lunar_lander(num_envs, False)
+    def test_lunar_lander_score(self) -> None:
+        for task in ("LunarLander-v3", "LunarLanderContinuous-v3"):
+            with self.subTest(task=task):
+                episodes = evaluate(task, range(64))
+                self.assertGreaterEqual(
+                    np.mean([e.score for e in episodes]), 280
+                )
+                self.assertGreaterEqual(
+                    sum(e.outcome == "on_pad" for e in episodes), 62
+                )
 
     def solve_car_racing(
         self, num_envs: int, action: list[float], target_reward: float

@@ -1,11 +1,12 @@
 # Rule-based policies
 
-Run the five examples from the repository root with an EnvPool wheel installed.
+With an EnvPool wheel installed, run the controllers from `examples/`.
 Each task runs four episodes by default.
 
 ```sh
-python examples/heuristics/evaluate.py
-python examples/heuristics/evaluate.py Humanoid-v5 --seed 12 --episodes 8
+cd examples
+python -m heuristics.evaluate
+python -m heuristics.evaluate Humanoid-v5 --seed 12 --episodes 8
 ```
 
 In [policies.py](policies.py), `POLICIES[task](obs, step)` returns one action
@@ -30,7 +31,16 @@ reward, and reports failures alongside successes. To compare another policy,
 pass a callable with the same signature to `evaluate(task, seeds, policy)`.
 It returns one `Episode` per input seed in order.
 
-## Scores
+## Regression tests
+
+The regular [classic control](../../envpool/classic_control/classic_control_test.py),
+[Box2D](../../envpool/box2d/box2d_correctness_test.py) and
+[MuJoCo](../../envpool/mujoco/gym/mujoco_gym_deterministic_test.py) tests
+use the same controllers and evaluator. They check mean returns and task
+outcomes on small batches starting at seed 0. Box2D and MuJoCo allow a few
+failed episodes because small contact differences can change the trajectory.
+
+## Evaluation
 
 We tuned the MountainCar, LunarLander and Humanoid parameters offline with
 CMA-ES and checked reliability on additional development seeds. We froze all
@@ -38,7 +48,7 @@ five controllers before testing on 2,048 fresh seeds. To repeat the full
 run, use EnvPool 1.3.0, NumPy 2.3.5 and Python 3.12 on Linux x86-64.
 
 ```sh
-python examples/heuristics/evaluate.py --seed 20000000 --episodes 2048
+python -m heuristics.evaluate --seed 20000000 --episodes 2048
 ```
 
 | Task | Mean return ± SD | Outcome / 2,048 | Reference mean | Difference [95% interval] |
@@ -55,7 +65,8 @@ replayed with deterministic actions on the same seeds. The last column is
 the mean of per-seed differences (example minus reference). Its 95% interval
 uses 10,000 bootstrap resamples of those pairs. Results can vary by platform.
 
-- MountainCar took 83–104 steps. Its reward is −1 per step.
+- MountainCar's reward is −1 per step. Its best return on these starts was
+  −83 and its worst was −104. The initial position varies across seeds.
   [DQN](https://huggingface.co/sb3/dqn-MountainCar-v0/tree/fef256e4b7d9baea57241ddc2a048a970e4c3f21) averaged −101.46 on the same starts.
 - A landing counts if the body comes to rest with terminal reward +100
   and its center is inside the pad (`abs(x) <= 0.2`). The discrete rule had

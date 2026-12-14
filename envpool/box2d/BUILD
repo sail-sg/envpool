@@ -136,6 +136,7 @@ py_test(
         ":box2d",
         ":box2d_registration",
         ":oracle",
+        "//examples/heuristics",
         requirement("absl-py"),
         requirement("box2d"),
         requirement("gymnasium"),

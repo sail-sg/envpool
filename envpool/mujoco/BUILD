@@ -1047,6 +1047,7 @@ py_test(
     deps = [
         ":mujoco_gym",
         ":mujoco_gym_registration",
+        "//examples/heuristics",
         requirement("numpy"),
         requirement("absl-py"),
         requirement("gymnasium"),

@@ -14,9 +14,12 @@
 
 """Rule-based controllers taking a batch of observations and a zero-based step."""
 
+from collections.abc import Callable
 from functools import partial
 
 import numpy as np
+
+Policy = Callable[[np.ndarray, int], np.ndarray]
 
 
 def cartpole(obs: np.ndarray, _: int) -> np.ndarray:
@@ -168,7 +171,7 @@ def humanoid(obs: np.ndarray, step: int) -> np.ndarray:
     return np.clip(torque.T / gear, -0.4, 0.4)
 
 
-POLICIES = {
+POLICIES: dict[str, Policy] = {
     "CartPole-v1": cartpole,
     "MountainCar-v0": mountain_car,
     "LunarLander-v3": partial(lunar_lander, continuous=False),

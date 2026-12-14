@@ -16,15 +16,16 @@
 
 import argparse
 from collections import Counter
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from contextlib import closing
 from dataclasses import dataclass
 from itertools import batched
 
 import numpy as np
-from policies import POLICIES
 
-import envpool
+from envpool.registration import make_gymnasium
+
+from .policies import POLICIES, Policy
 
 
 @dataclass
@@ -58,18 +59,18 @@ def _outcome(
 def evaluate(
     task: str,
     seeds: Iterable[int],
-    policy: Callable[[np.ndarray, int], np.ndarray] | None = None,
+    policy: Policy | None = None,
 ) -> list[Episode]:
     """Score the first episode in each slot, preserving the input seed order."""
     if task not in POLICIES:
         raise ValueError(f"Unsupported task {task!r}")
     if policy is None:
         policy = POLICIES[task]
-    episodes = []
+    episodes: list[Episode] = []
     for batch in batched(seeds, 32):
         n = len(batch)
         with closing(
-            envpool.make_gymnasium(
+            make_gymnasium(
                 task, num_envs=n, num_threads=min(n, 4), seed=list(batch)
             )
         ) as env:
