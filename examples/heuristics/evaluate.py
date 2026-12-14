@@ -49,7 +49,7 @@ def _outcome(
     if not terminated:
         return "timeout"
     if task == "MountainCar-v0":
-        return "summit"
+        return "summit" if obs[0] >= 0.5 and obs[1] >= 0 else "missed_goal"
     # LunarLander gives +100 when the body comes to rest, even off the pad.
     if reward != 100:
         return "crash_or_out_of_bounds"

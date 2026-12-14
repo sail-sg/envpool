@@ -66,7 +66,8 @@ the mean of per-seed differences (example minus reference). Its 95% interval
 uses 10,000 bootstrap resamples of those pairs. Results can vary by platform.
 
 - MountainCar's reward is −1 per step. Its best return on these starts was
-  −83 and its worst was −104. The initial position varies across seeds.
+  −83 and its worst was −104. On seed 20000011, the car starts at
+  `x ≈ −0.403`, pushes left for 33 steps, then right for 50 to reach the goal.
   [DQN](https://huggingface.co/sb3/dqn-MountainCar-v0/tree/fef256e4b7d9baea57241ddc2a048a970e4c3f21) averaged −101.46 on the same starts.
 - A landing counts if the body comes to rest with terminal reward +100
   and its center is inside the pad (`abs(x) <= 0.2`). The discrete rule had

@@ -42,7 +42,8 @@ class _MujocoGymDeterministicTest(absltest.TestCase):
         episodes = evaluate("Humanoid-v5", range(32))
         self.assertGreaterEqual(np.mean([e.score for e in episodes]), 9200)
         self.assertGreaterEqual(
-            sum(e.outcome == "finished" for e in episodes), 30
+            sum(e.outcome == "finished" and e.steps == 1000 for e in episodes),
+            30,
         )
         self.assertGreaterEqual(np.mean([e.speed or 0 for e in episodes]), 3.8)
 
