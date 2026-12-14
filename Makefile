@@ -269,6 +269,7 @@ release-test2:
 	cd examples || exit 1; \
 	status=0; \
 	for test in make_env.py env_step.py; do python3 "$$test" || status=1; done; \
+	PYTHONPATH= python3 heuristic MountainCar-v0 --episodes 1 || status=1; \
 	exit $$status
 
 PROCGEN_QT_RUNTIME ?= present

@@ -1,4 +1,4 @@
-# Copyright 2021 Garena Online Private Limited
+# Copyright 2026 Garena Online Private Limited
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -12,76 +12,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Rule-based controllers taking a batch of observations and a zero-based step."""
-
-from collections.abc import Callable
-from functools import partial
+"""Rule-based policies for Gymnasium MuJoCo tasks."""
 
 import numpy as np
 
-Policy = Callable[[np.ndarray, int], np.ndarray]
-
-
-def cartpole(obs: np.ndarray, _: int) -> np.ndarray:
-    """Catch the falling pole while steering the cart back toward the center."""
-    x, vx, tilt, spin = obs.T
-    return (tilt + 0.25 * spin + 0.04 * x + 0.07 * vx > 0).astype(np.int32)
-
-
-def mountain_car(obs: np.ndarray, _: int) -> np.ndarray:
-    """Reverse thrust just before each turning point to shorten the climb."""
-    x, v = obs.T
-    # The two curves estimate when to brake on the approach to each slope.
-    # Once moving fast enough to clear the valley, keep pushing right.
-    start_left = (x < 0) & (v < 0.022) & (x >= -0.474 + v * (6.49 - 133 * v))
-    keep_left = x > -0.849 + v * (8.22 + 178 * v)
-    left = np.where(v < 0, keep_left, start_left)
-    return np.where(left, 0, 2).astype(np.int32)
-
-
-def lunar_lander(obs: np.ndarray, _: int, *, continuous: bool) -> np.ndarray:
-    """Steer toward the pad, brake on descent and cushion the first contact."""
-    x, y, vx, vy, angle, spin, left, right = obs.T
-    if continuous:
-        position, speed, max_tilt, damping = 1.29, 1.04, 0.93, 0.74
-        slope, sink, cushion = 1.15, 0.20, 0.09
-        center, drift, lead, turn = 1.06, 0.29, 0.33, -0.09
-        threshold, gain = 0.057, 12.91
-        landing_speed, braking, tilt_margin = 0.25, 1.14, 0.04
-    else:
-        position, speed, max_tilt, damping = 1.02, 1.25, 0.83, 1.75
-        slope, sink, cushion = 0.76, 0.40, 0.083
-        center, drift, lead, turn = 0.82, 1.76, 0.32, 0.23
-        threshold, gain = 0.075, 2.34
-        landing_speed, braking, tilt_margin = 0.26, 1.28, 0.03
-
-    tilt = np.clip(position * x + speed * vx, -max_tilt, max_tilt)
-    steering = angle + damping * spin - tilt
-    # Allow time to recenter when the projected touchdown is off target.
-    offset = x + lead * vx - turn * angle
-    descent = slope * np.sqrt(np.maximum(0, y)) + sink
-    descent -= center * np.abs(x) + drift * np.abs(offset)
-    # A leg can briefly lose contact while the lander is settling.
-    resting = (y < 0.01) & (np.abs(vx) + np.abs(vy) < 0.07)
-    contact = (left + right > 0) | resting
-    steering = np.where(contact, 0, steering)
-    thrust = -np.where(contact, cushion, descent) - vy
-    # Full braking has priority if there is too little altitude left.
-    safe = landing_speed**2 + braking * y - tilt_margin * np.abs(angle)
-    brake = vy < -np.sqrt(np.maximum(0.01, safe))
-
-    # With both feet down, sliding distance is roughly proportional to
-    # squared speed. Use side thrust to stop near the center of the pad.
-    stop = x + vx * np.abs(vx)
-    sliding = (left + right == 2) & (np.abs(stop) > 0.002)
-    side = np.where(sliding, -np.sign(stop), 0.5 * steering / threshold)
-    if continuous:
-        main = np.where(brake, 1, np.clip(gain * thrust, 0, 1))
-        return np.column_stack((main, np.clip(side, -1, 1))).astype(np.float32)
-    # Discrete actions can fire only one engine at a time.
-    fire = brake | (thrust > gain * np.maximum(np.abs(steering) - threshold, 0))
-    lateral = np.where(side < -0.5, 1, np.where(side > 0.5, 3, 0))
-    return np.where(fire, 2, lateral).astype(np.int32)
+from envpool.heuristic import Heuristic
 
 
 def humanoid(obs: np.ndarray, step: int) -> np.ndarray:
@@ -171,10 +106,8 @@ def humanoid(obs: np.ndarray, step: int) -> np.ndarray:
     return np.clip(torque.T / gear, -0.4, 0.4)
 
 
-POLICIES: dict[str, Policy] = {
-    "CartPole-v1": cartpole,
-    "MountainCar-v0": mountain_car,
-    "LunarLander-v3": partial(lunar_lander, continuous=False),
-    "LunarLanderContinuous-v3": partial(lunar_lander, continuous=True),
-    "Humanoid-v5": humanoid,
-}
+HUMANOID = Heuristic(
+    "Humanoid-v5",
+    humanoid,
+    lambda _obs, _reward, failed: "unhealthy" if failed else "finished",
+)

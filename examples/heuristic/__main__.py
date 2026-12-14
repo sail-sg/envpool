@@ -1,0 +1,62 @@
+# Copyright 2026 Garena Online Private Limited
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#      http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Run the rule-based policies shipped with EnvPool."""
+
+import argparse
+from collections import Counter
+
+import numpy as np
+
+from envpool.box2d.heuristic import LUNAR_LANDER, LUNAR_LANDER_CONTINUOUS
+from envpool.classic_control.heuristic import CARTPOLE, MOUNTAIN_CAR
+from envpool.mujoco.gym.heuristic import HUMANOID
+
+TASKS = {
+    rule.task: rule
+    for rule in (
+        CARTPOLE,
+        MOUNTAIN_CAR,
+        LUNAR_LANDER,
+        LUNAR_LANDER_CONTINUOUS,
+        HUMANOID,
+    )
+}
+
+
+def main() -> None:
+    """Report returns, completion counts and speed across consecutive seeds."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("task", nargs="?", choices=list(TASKS))
+    parser.add_argument("--episodes", type=int, default=4)
+    parser.add_argument("--seed", type=int, default=0)
+    args = parser.parse_args()
+    if args.episodes <= 0:
+        parser.error("--episodes must be positive")
+    seeds = range(args.seed, args.seed + args.episodes)
+    for task in [args.task] if args.task else TASKS:
+        runs = TASKS[task].evaluate(seeds)
+        scores = [e.score for e in runs]
+        outcomes = Counter(e.outcome for e in runs)
+        counts = " ".join(f"{k}={v}" for k, v in outcomes.items())
+        speeds = [e.speed for e in runs if e.speed is not None]
+        speed = f" speed={np.mean(speeds):.2f} m/s" if speeds else ""
+        print(
+            f"{task} mean={np.mean(scores):.2f} sd={np.std(scores):.2f}"
+            f" steps={np.mean([e.steps for e in runs]):.1f} {counts}{speed}"
+        )
+
+
+if __name__ == "__main__":
+    main()

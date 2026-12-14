@@ -1,35 +1,45 @@
 # Rule-based policies
 
-With an EnvPool wheel installed, run the controllers from `examples/`.
-Each task runs four episodes by default.
+Install a wheel built from this revision or a release that includes the
+controllers. The original PyPI 1.3.0 wheel predates these modules. From the
+repository root, run all five tasks or select one by ID.
 
 ```sh
-cd examples
-python -m heuristics.evaluate
-python -m heuristics.evaluate Humanoid-v5 --seed 12 --episodes 8
+python examples/heuristic
+python examples/heuristic Humanoid-v5 --seed 12 --episodes 8
 ```
 
-In [policies.py](policies.py), `POLICIES[task](obs, step)` returns one action
-per observation. The only inputs are the public observation batch and the
-zero-based step within the episode. The controllers use NumPy and fixed
-parameters with no model files, simulator calls or training dependencies.
+The [example](__main__.py) imports the same policies as the regular family
+tests. To use one from Python, import it directly.
 
-- **CartPole** balances the pole while correcting the cart's position and velocity.
-- **MountainCar** uses position and velocity to reverse thrust before the car
-  changes direction on each slope.
-- **LunarLander** steers toward the pad, slows the descent and uses side
-  thrust to stop sliding near the center. Both modes share the control law.
-  The discrete mode chooses one engine at a time.
-- **Humanoid** alternates the supporting leg, moves the swing foot to catch
-  excess velocity and counteracts torso tilt. A gait clock sets joint angle
-  targets, and proportional–derivative controllers convert them to torques.
-  The default 15 ms step and the ordering of the 17 motors matter.
+```python
+from envpool.classic_control.heuristic import MOUNTAIN_CAR
 
-[The evaluator](evaluate.py) starts one episode per seed and removes finished
-slots before the next step. It sums every reward, including the terminal
-reward, and reports failures alongside successes. To compare another policy,
-pass a callable with the same signature to `evaluate(task, seeds, policy)`.
-It returns one `Episode` per input seed in order.
+episodes = MOUNTAIN_CAR.evaluate(range(4))
+```
+
+`MOUNTAIN_CAR.policy(obs, step)` returns one action per observation. All
+five policies take only the public observation batch and the zero-based
+step within the episode. They use NumPy and fixed parameters with no
+model files, simulator calls or training dependencies.
+
+- [**CartPole and MountainCar**](../../envpool/classic_control/heuristic.py)
+  both use position and velocity. CartPole balances the pole while centering
+  the cart. MountainCar reverses thrust before each turning point.
+- [**LunarLander**](../../envpool/box2d/heuristic.py) steers toward the
+  pad, slows the descent and uses side thrust to stop sliding near the center.
+  Both modes share the control law. The discrete mode chooses one engine at a time.
+- [**Humanoid**](../../envpool/mujoco/gym/heuristic.py) alternates the
+  supporting leg, moves the swing foot to catch excess velocity and
+  counteracts torso tilt. A gait clock sets joint angle targets, and
+  proportional–derivative controllers convert them to torques. The default
+  15 ms step and the ordering of the 17 motors matter.
+
+[The evaluator](../../envpool/heuristic.py) starts one episode per seed,
+removes finished slots before the next step and includes the final reward in
+the total. It returns one `Episode` per seed in order, including failures.
+To compare another controller on the same task, supply a callable with the
+same signature to `MOUNTAIN_CAR.evaluate(seeds, policy)`.
 
 ## Regression tests
 
@@ -44,11 +54,12 @@ failed episodes because small contact differences can change the trajectory.
 
 We tuned the MountainCar, LunarLander and Humanoid parameters offline with
 CMA-ES and checked reliability on additional development seeds. We froze all
-five controllers before testing on 2,048 fresh seeds. To repeat the full
-run, use EnvPool 1.3.0, NumPy 2.3.5 and Python 3.12 on Linux x86-64.
+five controllers before testing on 2,048 fresh seeds with EnvPool 1.3.0,
+NumPy 2.3.5 and Python 3.12 on Linux x86-64. To evaluate the installed
+controllers on those seeds, run the following command.
 
 ```sh
-python -m heuristics.evaluate --seed 20000000 --episodes 2048
+python examples/heuristic --seed 20000000 --episodes 2048
 ```
 
 | Task | Mean return ± SD | Outcome / 2,048 | Reference mean | Difference [95% interval] |
@@ -62,7 +73,7 @@ python -m heuristics.evaluate --seed 20000000 --episodes 2048
 Each return is the undiscounted episode sum under the default task settings.
 The reference column uses the CartPole ceiling or a public checkpoint
 replayed with deterministic actions on the same seeds. The last column is
-the mean of per-seed differences (example minus reference). Its 95% interval
+the mean of per-seed differences (heuristic minus reference). Its 95% interval
 uses 10,000 bootstrap resamples of those pairs. Results can vary by platform.
 
 - MountainCar's reward is −1 per step. Its best return on these starts was

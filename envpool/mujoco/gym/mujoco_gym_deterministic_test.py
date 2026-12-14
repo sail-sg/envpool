@@ -20,8 +20,8 @@ import numpy as np
 from absl.testing import absltest
 
 import envpool.mujoco.gym.registration as reg
+from envpool.mujoco.gym.heuristic import HUMANOID
 from envpool.registration import make, make_dm, make_gym, make_spec
-from examples.heuristics.evaluate import evaluate
 
 _TASK_IDS = tuple(
     sorted(
@@ -39,7 +39,7 @@ def _max_episode_steps(task_id: str) -> int:
 
 class _MujocoGymDeterministicTest(absltest.TestCase):
     def test_humanoid_score(self) -> None:
-        episodes = evaluate("Humanoid-v5", range(32))
+        episodes = HUMANOID.evaluate(range(32))
         self.assertGreaterEqual(np.mean([e.score for e in episodes]), 9200)
         self.assertGreaterEqual(
             sum(e.outcome == "finished" and e.steps == 1000 for e in episodes),

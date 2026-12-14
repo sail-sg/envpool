@@ -600,6 +600,15 @@ py_library(
 )
 
 py_library(
+    name = "mujoco_gym_heuristic",
+    srcs = ["gym/heuristic.py"],
+    deps = [
+        "//envpool:heuristic",
+        requirement("numpy"),
+    ],
+)
+
+py_library(
     name = "mujoco_gym_registration",
     srcs = ["gym/registration.py"],
     imports = ["../.."],
@@ -1046,8 +1055,8 @@ py_test(
     imports = ["../.."],
     deps = [
         ":mujoco_gym",
+        ":mujoco_gym_heuristic",
         ":mujoco_gym_registration",
-        "//examples/heuristics",
         requirement("numpy"),
         requirement("absl-py"),
         requirement("gymnasium"),

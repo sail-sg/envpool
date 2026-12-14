@@ -61,6 +61,15 @@ py_library(
     ],
 )
 
+py_library(
+    name = "heuristic",
+    srcs = ["heuristic.py"],
+    deps = [
+        "//envpool:heuristic",
+        requirement("numpy"),
+    ],
+)
+
 py_test(
     name = "classic_control_test",
     size = "enormous",
@@ -69,8 +78,8 @@ py_test(
     deps = [
         ":classic_control",
         ":classic_control_registration",
+        ":heuristic",
         "//envpool/python:seed_test_utils",
-        "//examples/heuristics",
         requirement("absl-py"),
         requirement("dm_env"),
         requirement("gymnasium"),

@@ -327,10 +327,14 @@ If the env family supports multiple players:
 
 Every integration PR must include a runnable rule-based policy for each new
 task ID, scenario and action mode, including additions to existing families.
-Reuse [the controllers and evaluator](examples/heuristics/) where possible.
-Aliases with identical behavior can share a score check. Keep per-ID reset
-coverage. Choose legal actions using only the agent's public inputs and
-history. Never rely on hidden simulator state or seed-specific scripts.
+Put policies and task outcome checks in `heuristic.py` beside the family's
+`registration.py`. The regular family tests and the
+[example](examples/heuristic/) should import the same policies directly.
+Reuse [the evaluator](envpool/heuristic.py) where applicable. Tests must not
+depend on examples. Share policies across related tasks. Aliases with
+identical behavior can share a score check.
+Keep per-ID reset coverage. Choose legal actions using only the agent's
+public inputs and history. Never rely on hidden state or seed-specific scripts.
 
 1. **Set the target.** Aim for the best attainable score under the default
    settings and reset distribution while meeting the task's objectives and

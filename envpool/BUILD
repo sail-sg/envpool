@@ -28,6 +28,15 @@ py_library(
 )
 
 py_library(
+    name = "heuristic",
+    srcs = ["heuristic.py"],
+    deps = [
+        ":registration",
+        requirement("numpy"),
+    ],
+)
+
+py_library(
     name = "entry",
     srcs = ["entry.py"],
     imports = [".."],
@@ -74,7 +83,9 @@ py_library(
         ":registration",
         "//envpool/atari",
         "//envpool/box2d",
+        "//envpool/box2d:heuristic",
         "//envpool/classic_control",
+        "//envpool/classic_control:heuristic",
         "//envpool/crafter",
         "//envpool/gfootball",
         "//envpool/gymnax",
@@ -87,6 +98,7 @@ py_library(
         "//envpool/mo_gymnasium",
         "//envpool/mpe2",
         "//envpool/mujoco",
+        "//envpool/mujoco:mujoco_gym_heuristic",
         "//envpool/pettingzoo",
         "//envpool/pgx",
         "//envpool/procgen",
