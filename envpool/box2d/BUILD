@@ -139,16 +139,3 @@ py_test(
         requirement("pygame-ce"),
     ],
 )
-
-py_test(
-    name = "box2d_correctness_test",
-    size = "enormous",
-    srcs = ["box2d_correctness_test.py"],
-    imports = ["../.."],
-    deps = [
-        ":box2d",
-        ":box2d_registration",
-        requirement("absl-py"),
-        requirement("numpy"),
-    ],
-)

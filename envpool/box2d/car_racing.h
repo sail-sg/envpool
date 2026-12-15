@@ -40,10 +40,6 @@ class CarRacingEnvFns {
         TerminationSpec(conf),
         "obs"_.Bind(Spec<uint8_t>({96, 96, 3}, {0, 255})),
         "info:tile_visited_count"_.Bind(Spec<int>({-1})),
-        "info:car_fuel_spent"_.Bind(Spec<float>({-1})),
-        "info:car_gas"_.Bind(Spec<float>({-1, 2})),
-        "info:car_steer"_.Bind(Spec<float>({-1, 2})),
-        "info:car_brake"_.Bind(Spec<float>({-1, 4})),
         "info:track"_.Bind(Spec<Container<float>>({-1}, Spec<float>({-1, 4}))),
         "info:road_poly"_.Bind(
             Spec<Container<float>>({-1}, Spec<float>({-1, 4, 2}))),
@@ -51,9 +47,6 @@ class CarRacingEnvFns {
             Spec<Container<float>>({-1}, Spec<float>({-1, 3}))),
         "info:car_body_states"_.Bind(Spec<float>({5, 7})),
         "info:car_wheel_states"_.Bind(Spec<float>({4, 5})),
-        "info:car_reward"_.Bind(Spec<float>({-1})),
-        "info:car_prev_reward"_.Bind(Spec<float>({-1})),
-        "info:car_time"_.Bind(Spec<float>({-1})),
         "info:new_lap"_.Bind(Spec<float>({-1})));
 #else
     return MakeDict(TerminationSpec(conf),
@@ -92,13 +85,6 @@ class CarRacingEnv : public TimeLimitEnv<CarRacingEnvSpec>,
     state["obs"_].Assign(img_array_.data, 96 * 96 * 3);
 #ifdef ENVPOOL_TEST
     state["info:tile_visited_count"_] = tile_visited_count_;
-    state["info:car_fuel_spent"_] = car_->GetFuelSpent();
-    auto car_gas = car_->GetGas();
-    auto car_steer = car_->GetSteer();
-    auto car_brake = car_->GetBrake();
-    state["info:car_gas"_].Assign(car_gas.data(), car_gas.size());
-    state["info:car_steer"_].Assign(car_steer.data(), car_steer.size());
-    state["info:car_brake"_].Assign(car_brake.data(), car_brake.size());
     auto track = TrackState();
     Container<float>& track_container = state["info:track"_];
     auto* track_array = new TArray<float>(
@@ -126,9 +112,6 @@ class CarRacingEnv : public TimeLimitEnv<CarRacingEnvSpec>,
                                           body_states.size());
     state["info:car_wheel_states"_].Assign(wheel_states.data(),
                                            wheel_states.size());
-    state["info:car_reward"_] = reward_;
-    state["info:car_prev_reward"_] = prev_reward_;
-    state["info:car_time"_] = t_;
     state["info:new_lap"_] = new_lap_ ? 1.0f : 0.0f;
 #endif
   }

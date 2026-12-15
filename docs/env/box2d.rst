@@ -167,7 +167,7 @@ The episode finishes if:
 Notes on Box2D versions
 -----------------------
 
-``box2d_correctness_test.py`` checks EnvPool against the current Gymnasium
+``box2d_align_test.py`` checks EnvPool against the current Gymnasium
 ``v3`` Box2D baselines.
 
 Older EnvPool releases used Gym's historical baseline with dependency

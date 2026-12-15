@@ -449,8 +449,6 @@ bool CarRacingBox2dEnv::CarRacingStep(const float* action) {
   // Reset advances the physics without charging a step penalty.
   if (action != nullptr) {
     reward_ -= 0.1;
-    // We actually don't want to count fuel spent, we want car to be faster.
-    car_->fuel_spent_ = 0.0;
     step_reward_ = reward_ - prev_reward_;
     prev_reward_ = reward_;
     terminated =

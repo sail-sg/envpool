@@ -121,12 +121,11 @@ class BipedalWalkerBox2dEnv : public RenderableEnv, protected WalkerWorld {
   // info
   float scroll_;
   float initial_force_{0.0f};
-  std::vector<float> terrain_edge_path2_, terrain_poly_path4_, leg_path4_,
-      hull_path5_;
+#ifdef ENVPOOL_TEST
+  std::vector<float> terrain_edges_, obstacles_, clouds_;
+#endif
   Walker walker_;
   std::unique_ptr<BipedalWalkerContactDetector> listener_;
-  [[nodiscard]] std::array<float, 7> BodyState(const b2Body* body) const;
-  [[nodiscard]] std::vector<float> CloudPolyState() const;
 
  public:
   explicit BipedalWalkerBox2dEnv(bool hardcore);
