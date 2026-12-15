@@ -13,82 +13,44 @@
 # limitations under the License.
 """Unit tests for box2d environments correctness check."""
 
-from typing import Any, no_type_check
+from typing import no_type_check
 
-import gymnasium as gym
 import numpy as np
 from absl import logging
 from absl.testing import absltest
 
 import envpool.box2d.registration  # noqa: F401
-from envpool.box2d.heuristic import LunarLander, LunarLanderContinuous
-from envpool.box2d.oracle import prepare_box2d_import
 from envpool.registration import make_gym
-
-prepare_box2d_import()
 
 
 class _Box2dEnvPoolCorrectnessTest(absltest.TestCase):
-    def run_space_check(self, env0: gym.Env, env1: Any) -> None:
-        """Check observation_space and action space."""
-        obs0, obs1 = env0.observation_space, env1.observation_space
-        self.assertEqual(obs0.shape, obs1.shape)
-        act0, act1 = env0.action_space, env1.action_space
-        if isinstance(act0, gym.spaces.Box):
-            np.testing.assert_allclose(act0.low, act1.low)
-            np.testing.assert_allclose(act0.high, act1.high)
-        elif isinstance(act0, gym.spaces.Discrete):
-            self.assertEqual(act0.n, act1.n)
-
-    def test_bipedal_walker_space(self) -> None:
-        env0 = gym.make("BipedalWalker-v3")
-        env1 = make_gym("BipedalWalker-v3")
-        self.run_space_check(env0, env1)
-
-    def test_lunar_lander_space(self) -> None:
-        env0 = gym.make("LunarLander-v3")
-        env1 = make_gym("LunarLander-v3")
-        self.run_space_check(env0, env1)
-
-        env0 = gym.make("LunarLanderContinuous-v3")
-        env1 = make_gym("LunarLanderContinuous-v3")
-        self.run_space_check(env0, env1)
-
-    def test_car_racing_space(self) -> None:
-        env0 = gym.make("CarRacing-v3")
-        env1 = make_gym("CarRacing-v3")
-        self.run_space_check(env0, env1)
-
-    def test_lunar_lander_score(self) -> None:
-        for policy in (LunarLander(), LunarLanderContinuous()):
-            with self.subTest(task=policy.task):
-                episodes = policy.evaluate(range(64))
-                self.assertGreaterEqual(
-                    np.mean([e.score for e in episodes]), 280
-                )
-                self.assertGreaterEqual(
-                    sum(e.outcome == "on_pad" for e in episodes), 62
-                )
-
-    def solve_car_racing(
-        self, num_envs: int, action: list[float], target_reward: float
-    ) -> None:
-        env = make_gym("CarRacing-v3", num_envs=num_envs)
+    def test_car_racing_controls(self) -> None:
+        # Same track and starting pose. Keep one car stationary throughout.
+        env = make_gym("CarRacing-v3", num_envs=5, seed=[0] * 5)
         self.addCleanup(env.close)
         env.reset()
-        rewards = np.zeros(num_envs)
-        actions = np.tile(action, (num_envs, 1))
-        for step in range(100):
-            _, rew, terminated, truncated, info = env.step(actions)
-            self.assertFalse((terminated | truncated).any(), (step, action))
-            rewards[info["env_id"]] += rew
-        logging.info(f"{rewards.mean():.6f} ± {rewards.std():.6f}")
-        self.assertLess(abs(target_reward - rewards.mean()), 1)
-
-    def test_car_racing_correctness(self, num_envs: int = 100) -> None:
-        self.solve_car_racing(num_envs, [0, 0.5, 0], 65)
-        self.solve_car_racing(num_envs, [0.1, 0.3, 0], 18.5)
-        self.solve_car_racing(num_envs, [0, 0.7, 0.1], 42.7)
+        returns = np.zeros(5)
+        controls = np.zeros((5, 3), np.float32)
+        controls[:4, 1] = 0.5
+        for step in range(33):
+            if step == 21:
+                # Turn left, turn right, coast, brake, idle.
+                controls.fill(0)
+                controls[:2, 0] = [-0.5, 0.5]
+                controls[3, 2] = 1
+            _, reward, term, trunc, info = env.step(controls)
+            self.assertFalse((term | trunc).any())
+            returns += reward
+        hull = info["car_body_states"][:, 0]
+        speed = np.linalg.norm(hull[:, 3:5], axis=1)
+        self.assertGreater(hull[0, 2] - hull[2, 2], 0.1)
+        self.assertGreater(hull[2, 2] - hull[1, 2], 0.1)
+        self.assertGreater(speed[2], speed[4] + 1)
+        self.assertLess(speed[3], 0.5 * speed[2])
+        self.assertGreater(
+            info["tile_visited_count"][2], info["tile_visited_count"][4]
+        )
+        self.assertGreater(returns[2], returns[4])
 
     @staticmethod
     @no_type_check

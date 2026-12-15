@@ -80,11 +80,8 @@ void CarRacingFrictionDetector::Contact(b2Contact* contact, bool begin) {
   }
 }
 
-CarRacingBox2dEnv::CarRacingBox2dEnv(int max_episode_steps,
-                                     float lap_complete_percent)
+CarRacingBox2dEnv::CarRacingBox2dEnv(float lap_complete_percent)
     : lap_complete_percent_(lap_complete_percent),
-      max_episode_steps_(max_episode_steps),
-      elapsed_step_(max_episode_steps),
       world_(new b2World(b2Vec2(0.0, 0.0))) {
   b2PolygonShape shape;
   std::array<b2Vec2, 4> vertices = {b2Vec2(0, 0), b2Vec2(1, 0), b2Vec2(1, -1),
@@ -397,10 +394,8 @@ bool CarRacingBox2dEnv::CreateTrack(std::mt19937* gen) {
 }
 
 void CarRacingBox2dEnv::CarRacingReset(std::mt19937* gen) {
-  elapsed_step_ = 0;
-  done_ = false;
   ResetBox2d(gen);
-  StepBox2d(gen, 0.0, 0.0, 0.0, false);
+  CarRacingStep(nullptr);
 }
 
 void CarRacingBox2dEnv::ResetBox2d(std::mt19937* gen) {
@@ -434,22 +429,15 @@ void CarRacingBox2dEnv::ResetBox2d(std::mt19937* gen) {
       std::make_unique<Car>(world_, track_[0][1], track_[0][2], track_[0][3]);
 }
 
-void CarRacingBox2dEnv::CarRacingStep(std::mt19937* gen, float action0,
-                                      float action1, float action2) {
-  ++elapsed_step_;
-  StepBox2d(gen, action0, action1, action2, true);
-}
-
-void CarRacingBox2dEnv::StepBox2d(std::mt19937* gen, float action0,
-                                  float action1, float action2, bool isAction) {
+bool CarRacingBox2dEnv::CarRacingStep(const float* action) {
   assert(car_ != nullptr);
-  assert(-1 <= action0 && action0 <= 1);
-  assert(0 <= action1 && action1 <= 1);
-  assert(0 <= action2 && action2 <= 1);
-  if (isAction) {
-    car_->Steer(-action0);
-    car_->Gas(action1);
-    car_->Brake(action2);
+  if (action != nullptr) {
+    assert(-1 <= action[0] && action[0] <= 1);
+    assert(0 <= action[1] && action[1] <= 1);
+    assert(0 <= action[2] && action[2] <= 1);
+    car_->Steer(-action[0]);
+    car_->Gas(action[1]);
+    car_->Brake(action[2]);
   }
 
   car_->Step(1.0f / kFps);
@@ -457,35 +445,26 @@ void CarRacingBox2dEnv::StepBox2d(std::mt19937* gen, float action0,
   t_ += 1.0f / kFps;
 
   step_reward_ = 0;
-  done_ = false;
-  // First step without action, called from reset()
-  if (isAction) {
+  bool terminated = false;
+  // Reset advances the physics without charging a step penalty.
+  if (action != nullptr) {
     reward_ -= 0.1;
     // We actually don't want to count fuel spent, we want car to be faster.
     car_->fuel_spent_ = 0.0;
     step_reward_ = reward_ - prev_reward_;
     prev_reward_ = reward_;
-    if (tile_visited_count_ == static_cast<int>(track_.size()) || new_lap_) {
-      // Truncation due to finishing lap
-      // This should not be treated as a failure
-      // but like a timeout
-      // truncated = true;
-      done_ = true;
-    }
+    terminated =
+        tile_visited_count_ == static_cast<int>(track_.size()) || new_lap_;
     float x = car_->hull_->GetPosition().x;
     float y = car_->hull_->GetPosition().y;
 
     if (abs(x) > kPlayfiled || abs(y) > kPlayfiled) {
-      // terminated = true;
-      done_ = true;
+      terminated = true;
       step_reward_ = -100;
-    }
-
-    if (elapsed_step_ >= max_episode_steps_) {
-      done_ = true;
     }
   }
   Render();
+  return terminated;
 }
 
 void CarRacingBox2dEnv::CreateImageArray() {

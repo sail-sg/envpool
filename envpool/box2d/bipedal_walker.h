@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <vector>
 
 #include "envpool/box2d/bipedal_walker_env.h"
@@ -34,8 +35,18 @@ class BipedalWalkerEnvFns {
   }
   template <typename Config>
   static decltype(auto) StateSpec(const Config& conf) {
+    // Hull motion and two legs, followed by ten lidar readings.
+    constexpr auto pi = static_cast<float>(M_PI);
+    std::vector<float> high{pi, 5, 5, 5, pi, 5, pi, 5, 5, pi, 5, pi, 5, 5};
+    high.resize(24, 1);
+    auto low = high;
+    for (auto& bound : low) {
+      bound = -bound;
+    }
+    low[8] = low[13] = 0;  // leg contacts
+    auto obs = "obs"_.Bind(Spec<float>({24}, {low, high}));
 #ifdef ENVPOOL_TEST
-    return MakeDict("obs"_.Bind(Spec<float>({24})),
+    return MakeDict(TerminationSpec(conf), obs,
                     "info:scroll"_.Bind(Spec<float>({-1})),
                     "info:path2"_.Bind(Spec<float>({199, 2, 2})),
                     "info:path4"_.Bind(
@@ -50,7 +61,7 @@ class BipedalWalkerEnvFns {
                     "info:game_over"_.Bind(Spec<float>({-1})),
                     "info:initial_force"_.Bind(Spec<float>({-1})));
 #else
-    return MakeDict("obs"_.Bind(Spec<float>({24})));
+    return MakeDict(TerminationSpec(conf), obs);
 #endif
   }
   template <typename Config>
@@ -61,31 +72,26 @@ class BipedalWalkerEnvFns {
 
 using BipedalWalkerEnvSpec = EnvSpec<BipedalWalkerEnvFns>;
 
-class BipedalWalkerEnv : public Env<BipedalWalkerEnvSpec>,
+class BipedalWalkerEnv : public TimeLimitEnv<BipedalWalkerEnvSpec>,
                          public BipedalWalkerBox2dEnv {
  public:
   BipedalWalkerEnv(const Spec& spec, int env_id)
-      : Env<BipedalWalkerEnvSpec>(spec, env_id),
-        BipedalWalkerBox2dEnv(spec.config["hardcore"_],
-                              spec.config["max_episode_steps"_]) {}
-
-  bool IsDone() override { return done_; }
+      : TimeLimitEnv<BipedalWalkerEnvSpec>(spec, env_id),
+        BipedalWalkerBox2dEnv(spec.config["hardcore"_]) {}
 
   void Reset() override {
     BipedalWalkerReset(&gen_);
-    WriteState();
+    WriteState(false);
   }
 
   void Step(const Action& action) override {
-    BipedalWalkerStep(&gen_, action["action"_][0], action["action"_][1],
-                      action["action"_][2], action["action"_][3]);
-    WriteState();
+    const auto* motors = static_cast<const float*>(action["action"_].Data());
+    WriteState(BipedalWalkerStep(motors));
   }
 
  private:
-  void WriteState() {
-    auto state = Allocate();
-    state["reward"_] = reward_;
+  void WriteState(bool terminated) {
+    auto state = Transition(reward_, terminated);
     state["obs"_].Assign(obs_.data(), obs_.size());
 #ifdef ENVPOOL_TEST
     state["info:scroll"_] = scroll_;
@@ -115,7 +121,7 @@ class BipedalWalkerEnv : public Env<BipedalWalkerEnvSpec>,
     state["info:ground_contact"_].Assign(walker_.ground_contact.data(),
                                          walker_.ground_contact.size());
     state["info:prev_shaping"_] = prev_shaping_;
-    state["info:game_over"_] = done_ ? 1.0f : 0.0f;
+    state["info:game_over"_] = game_over_ ? 1.0f : 0.0f;
     state["info:initial_force"_] = initial_force_;
 
     Container<float>& path4 = state["info:path4"_];

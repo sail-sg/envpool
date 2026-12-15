@@ -79,6 +79,8 @@ py_test(
         ":classic_control",
         ":classic_control_registration",
         ":heuristic",
+        "//envpool:heuristic_test_utils",
+        "//envpool/python:protocol",
         "//envpool/python:seed_test_utils",
         requirement("absl-py"),
         requirement("dm_env"),

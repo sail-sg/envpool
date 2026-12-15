@@ -16,7 +16,7 @@
 
 from abc import ABC, abstractmethod
 from collections import defaultdict
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from contextlib import closing
 from dataclasses import dataclass
 from functools import partial
@@ -24,7 +24,11 @@ from itertools import batched
 
 import numpy as np
 
-from envpool.python.protocol import InfoDict
+from envpool.python.protocol import (
+    GymnasiumResetReturn,
+    GymnasiumStepReturn,
+    InfoDict,
+)
 from envpool.registration import make_gymnasium
 
 Policy = Callable[[np.ndarray, int], np.ndarray]
@@ -62,8 +66,6 @@ class Heuristic(ABC):
         self, seeds: Iterable[int], policy: Policy | None = None
     ) -> list[Episode]:
         """Score one episode per seed in order, optionally using another policy."""
-        if policy is None:
-            policy = self
         episodes: list[Episode] = []
         for batch in batched(seeds, 32):
             n = len(batch)
@@ -75,39 +77,50 @@ class Heuristic(ABC):
                     seed=list(batch),
                 )
             ) as env:
-                obs, info = env.reset()
-                ids = info["env_id"]
-                score = np.zeros(n)
-                totals: defaultdict[str, np.ndarray] = defaultdict(
-                    partial(np.zeros, n)
+                episodes.extend(
+                    self._rollout(batch, env.reset(), env.step, policy)
                 )
-                finished = {}
-                step = 0
-                while ids.size:
-                    action = policy(obs, step)
-                    obs, reward, terminated, truncated, info = env.step(
-                        action, ids
-                    )
-                    step += 1
-                    ids = info["env_id"]
-                    score[ids] += reward
-                    for name, values in self._measurements(info).items():
-                        totals[name][ids] += values
-                    done = terminated | truncated
-                    for row in np.flatnonzero(done):
-                        slot = ids[row]
-                        finished[slot] = Episode(
-                            seed=batch[slot],
-                            score=float(score[slot]),
-                            steps=step,
-                            outcome=self._outcome(
-                                obs[row], reward[row], terminated[row]
-                            ),
-                            metrics={
-                                name: float(total[slot] / step)
-                                for name, total in totals.items()
-                            },
-                        )
-                    ids, obs = ids[~done], obs[~done]
-                episodes.extend(finished[i] for i in range(n))
         return episodes
+
+    def _rollout(
+        self,
+        seeds: Sequence[int],
+        initial: GymnasiumResetReturn,
+        advance: Callable[[np.ndarray, np.ndarray], GymnasiumStepReturn],
+        policy: Policy | None = None,
+    ) -> list[Episode]:
+        """Run one synchronous batch, retiring slots after their final reward."""
+        if policy is None:
+            policy = self
+        n = len(seeds)
+        obs, info = initial
+        ids = info["env_id"]
+        score = np.zeros(n)
+        totals: defaultdict[str, np.ndarray] = defaultdict(partial(np.zeros, n))
+        finished = {}
+        step = 0
+        while ids.size:
+            action = policy(obs, step)
+            obs, reward, terminated, truncated, info = advance(action, ids)
+            step += 1
+            ids = info["env_id"]
+            score[ids] += reward
+            for name, values in self._measurements(info).items():
+                totals[name][ids] += values
+            done = terminated | truncated
+            for row in np.flatnonzero(done):
+                slot = ids[row]
+                finished[slot] = Episode(
+                    seed=seeds[slot],
+                    score=float(score[slot]),
+                    steps=step,
+                    outcome=self._outcome(
+                        obs[row], reward[row], terminated[row]
+                    ),
+                    metrics={
+                        name: float(total[slot] / step)
+                        for name, total in totals.items()
+                    },
+                )
+            ids, obs = ids[~done], obs[~done]
+        return [finished[i] for i in range(n)]

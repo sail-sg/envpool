@@ -38,6 +38,19 @@ py_library(
 )
 
 py_library(
+    name = "heuristic_test_utils",
+    testonly = True,
+    srcs = ["heuristic_test_utils.py"],
+    deps = [
+        ":heuristic",
+        ":registration",
+        "//envpool/python:protocol",
+        requirement("gymnasium"),
+        requirement("numpy"),
+    ],
+)
+
+py_library(
     name = "entry",
     srcs = ["entry.py"],
     imports = [".."],

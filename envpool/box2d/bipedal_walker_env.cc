@@ -45,7 +45,7 @@ void BipedalWalkerContactDetector::BeginContact(b2Contact* contact) {
   b2Body* body_a = contact->GetFixtureA()->GetBody();
   b2Body* body_b = contact->GetFixtureB()->GetBody();
   if (env_->walker_.hull == body_a || env_->walker_.hull == body_b) {
-    env_->done_ = true;
+    env_->game_over_ = true;
   }
   env_->walker_.Contact(body_a, body_b, true);
 }
@@ -63,11 +63,8 @@ void WalkerWorld::Walker::Contact(b2Body* a, b2Body* b, bool touching) {
   }
 }
 
-BipedalWalkerBox2dEnv::BipedalWalkerBox2dEnv(bool hardcore,
-                                             int max_episode_steps)
-    : max_episode_steps_(max_episode_steps),
-      elapsed_step_(max_episode_steps),
-      hardcore_(hardcore) {
+BipedalWalkerBox2dEnv::BipedalWalkerBox2dEnv(bool hardcore)
+    : hardcore_(hardcore) {
   world_ = std::make_unique<b2World>(b2Vec2(0, -10));
 }
 
@@ -400,32 +397,22 @@ void WalkerWorld::Walker::Observe(b2World* world, float* out) {
   }
 }
 
-void BipedalWalkerBox2dEnv::StepBox2d(std::mt19937* gen, float action0,
-                                      float action1, float action2,
-                                      float action3) {
-  const std::array<float, 4> action{action0, action1, action2, action3};
-  float effort = walker_.Control(action.data());
+bool BipedalWalkerBox2dEnv::BipedalWalkerStep(const float* action) {
+  // Reset takes one idle physics step to establish the initial shaping.
+  constexpr std::array<float, 4> idle{};
+  float effort = walker_.Control(action == nullptr ? idle.data() : action);
   world_->Step(1.0F / kFPS, 6 * 30, 2 * 30);
   walker_.Observe(world_.get(), obs_.data());
   auto pos = walker_.hull->GetPosition();
 
   auto shaping = 130 * pos.x / kScaleFloat - 5 * std::abs(obs_[0]);
-  reward_ = 0;
-  if (elapsed_step_ > 0) {
-    reward_ = shaping - prev_shaping_;
-  }
+  reward_ = action == nullptr ? 0 : shaping - prev_shaping_;
   prev_shaping_ = shaping;
   reward_ -= 0.00035f * kMotorsTorque * effort;
 
-  if (done_ || pos.x < 0) {
-    done_ = true;
+  const bool failed = game_over_ || pos.x < 0;
+  if (failed) {
     reward_ = -100;
-  }
-  if (pos.x > (kTerrainLength - kTerrainGrass) * kTerrainStep) {
-    done_ = true;
-  }
-  if (elapsed_step_ >= max_episode_steps_) {
-    done_ = true;
   }
 
   scroll_ = pos.x - static_cast<float>(kViewportW / kScaleDouble / 5);
@@ -477,20 +464,13 @@ void BipedalWalkerBox2dEnv::StepBox2d(std::mt19937* gen, float action0,
     hull_path5_.emplace_back(v.y);
   }
 #endif
+  return failed || pos.x > (kTerrainLength - kTerrainGrass) * kTerrainStep;
 }
 
 void BipedalWalkerBox2dEnv::BipedalWalkerReset(std::mt19937* gen) {
-  elapsed_step_ = 0;
-  done_ = false;
+  game_over_ = false;
   ResetBox2d(gen);
-  StepBox2d(gen, 0, 0, 0, 0);
-}
-
-void BipedalWalkerBox2dEnv::BipedalWalkerStep(std::mt19937* gen, float action0,
-                                              float action1, float action2,
-                                              float action3) {
-  ++elapsed_step_;
-  StepBox2d(gen, action0, action1, action2, action3);
+  BipedalWalkerStep(nullptr);
 }
 
 cv::Mat WalkerWorld::DrawWorld(double scroll, const Walker* walkers, int count,

@@ -337,6 +337,16 @@ Aliases with identical behavior can share a policy and score check.
 Keep per-ID reset coverage. Choose legal actions using only the agent's
 public inputs and history. Never rely on hidden state or seed-specific scripts.
 
+Where feasible, use the same episode for determinism, alignment and scoring.
+Run seeds `[a, a, b, c, ...]`, check the two copies of `a` step by step,
+and replay its actions in the oracle from a synchronized start. Count each
+independent seed once. Include the final reward in the return and check the
+episode length, end flags and task outcome before automatic reset. Assert
+exact returns when the task rules imply them. Keep pool recreation, seed
+variation and render checks. Use additional seeds or short, deliberate
+action sequences for branches the policy or a single oracle trajectory misses.
+Remove redundant rollouts only after identifying what each covered.
+
 1. **Set the target.** Aim for the best attainable score under the default
    settings and reset distribution while meeting the task's objectives and
    constraints. Use a proven optimum when available. Otherwise seek the

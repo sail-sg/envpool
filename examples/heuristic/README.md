@@ -47,11 +47,32 @@ same scoring rules, pass it to `agent.evaluate(seeds, policy)`.
 ## Regression tests
 
 The regular [classic control](../../envpool/classic_control/classic_control_test.py),
-[Box2D](../../envpool/box2d/box2d_correctness_test.py) and
-[MuJoCo](../../envpool/mujoco/gym/mujoco_gym_deterministic_test.py) tests
-use the same controllers and evaluator. They check mean returns and task
-outcomes on small batches starting at seed 0. Box2D and MuJoCo allow a few
-failed episodes because small contact differences can change the trajectory.
+[Box2D](../../envpool/box2d/box2d_align_test.py) and
+[MuJoCo](../../envpool/mujoco/gym/mujoco_gym_align_test.py) tests score
+one episode per seed and include the final reward. They check the following
+outcomes and returns under default settings.
+
+| Task | Scored seeds | Required outcome | Return |
+|---|---|---|---|
+| CartPole | 0–3 | Balanced for 500 steps in every episode | Exactly 500 |
+| MountainCar | 0–63 | Summit in every episode | Exactly −steps, mean ≥ −100 |
+| LunarLander, each mode | 0–63 | At least 62 on the pad | Mean ≥ 280 |
+| Humanoid | 0–31 | At least 30 healthy finishes, mean speed ≥ 3.8 m/s | Mean ≥ 9,200 |
+
+The [shared test](../../envpool/heuristic_test_utils.py) adds a second copy of
+seed 0. Both copies must agree through the first step of the next episode,
+even when one resets explicitly and the other automatically. Only one counts
+toward the score. Gymnasium replays its actions to episode end. Each step
+checks observations, reward, termination and truncation. A separate
+`dm_env` pool replays the start of seed 1 with an eight-step time limit.
+
+The reference starts from EnvPool's state or random inputs. LunarLander
+replays the thrust dispersion at each step. Humanoid runs the two task
+implementations with the same MuJoCo library. CartPole amplifies rounding
+in its float32 observations, so every 50 steps the test compares the
+transition before resynchronizing Gymnasium. EnvPool runs uninterrupted.
+Separate tests cover seed variation, rendering, failure paths and controls
+the policies rarely use.
 
 ## Evaluation
 
