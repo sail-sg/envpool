@@ -13,18 +13,34 @@ permissions:
 jobs:
   # Step timeouts fail without cancelling cleanup. Reserve extra time
   # for setup, Bazel shutdown, and saving the completed build actions.
-  # Finish each platform's cold build and save its cache independently; new
-  # pushes replace only that platform's pending successor.
-  test-linux-x64:
-    name: Test (linux-x64)
+  # Let a cold build finish and save its cache before starting the next push.
+  coverage-linux-x64:
+    name: Coverage (linux-x64, ${{ matrix.suite }})
     concurrency:
-      group: ${{ github.workflow }}-${{ github.ref }}-linux-x64
+      group: ${{ github.workflow }}-${{ github.ref }}-linux-x64-${{ matrix.suite }}
       cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      matrix:
+        # MJLab alone takes about a third of the instrumented test time.
+        include:
+          - suite: mjlab
+            targets: //envpool/mujoco/mjlab/...
+          - suite: mujoco
+            targets: //envpool/mujoco/... -//envpool/mujoco/mjlab/...
+          - suite: other
+            targets: //... -//envpool/mujoco/...
+    outputs:
+      parts: ${{ strategy.job-total }}
     env:
+      BAZEL_TEST_TARGETS: ${{ matrix.targets }}
       CACHE_BRANCH: ${{ github.head_ref || github.ref_name }}
       DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      BAZEL_DOWNLOADS: |
+        ~/.cache/bazelisk
+        ~/.cache/envpool-bazel-repo
       # Keep hosted Linux runners responsive during the full MuJoCo/MyoSuite coverage
       # build. The default HOST_CPUS-1 parallelism can starve the runner hard
       # enough for GitHub Actions to lose communication.
@@ -51,17 +67,20 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y cmake lcov ninja-build swig qt6-base-dev libegl1-mesa-dev libopengl-dev libx11-dev libxext-dev
           python -m pip install --upgrade cmake
-      - name: Restore Bazel caches
+      - name: Restore shared Bazel downloads
+        id: downloads
         uses: actions/cache/restore@v6
         with:
-          path: |
-            ~/.cache/bazelisk
-            ~/.cache/envpool-bazel-repo
-            ~/.cache/envpool-bazel-disk
-          key: bazel-test-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.bazelversion') }}-${{ env.CACHE_BRANCH }}
+          path: ${{ env.BAZEL_DOWNLOADS }}
+          key: bazel-downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.bazelversion', 'MODULE.bazel*', 'envpool/workspace0.bzl', 'third_party/**/*.bzl', 'third_party/**/*lock.txt') }}
+      - name: Restore suite build and test results
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.cache/envpool-bazel-disk
+          key: bazel-test-v3-${{ runner.os }}-${{ runner.arch }}-${{ matrix.suite }}-${{ hashFiles('.bazelversion') }}-${{ env.CACHE_BRANCH }}
           restore-keys: |
-            bazel-test-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.bazelversion') }}-${{ env.DEFAULT_BRANCH }}-
-            bazel-test-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.bazelversion') }}-
+            bazel-test-v3-${{ runner.os }}-${{ runner.arch }}-${{ matrix.suite }}-${{ hashFiles('.bazelversion') }}-${{ env.DEFAULT_BRANCH }}-
+            bazel-test-v3-${{ runner.os }}-${{ runner.arch }}-${{ matrix.suite }}-${{ hashFiles('.bazelversion') }}-
       - name: Install bazelisk
         run: |
           go install github.com/bazelbuild/bazelisk@latest
@@ -69,42 +88,42 @@ jobs:
       - name: Coverage
         timeout-minutes: 300
         run: |
-          make BAZELOPT="--repository_cache=$HOME/.cache/envpool-bazel-repo --disk_cache=$HOME/.cache/envpool-bazel-disk $BAZEL_CI_RESOURCE_OPTS" \
-            BAZEL_TEST_TARGETS="//..." bazel-coverage
-          mkdir -p coverage
-          cp bazel-out/_coverage/_coverage_report.dat coverage/lcov.info
-          python3 scripts/coverage_summary.py \
-            --lcov coverage/lcov.info \
-            --output-dir coverage \
-            --summary-file coverage/summary.md \
-            --badge-file coverage/coverage-badge.svg \
-            --genhtml-lcov-file coverage/lcov.genhtml.info \
-            --repo-root "$GITHUB_WORKSPACE"
+          # Use the same instrumentation as //... for shared dependencies.
+          make BAZELOPT="--repository_cache=$HOME/.cache/envpool-bazel-repo --disk_cache=$HOME/.cache/envpool-bazel-disk $BAZEL_CI_RESOURCE_OPTS --instrumentation_filter=^//envpool[/:],^//scripts[/:]" bazel-coverage
+          test -s bazel-out/_coverage/_coverage_report.dat
+      - name: Upload suite coverage
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-part-${{ matrix.suite }}
+          path: bazel-out/_coverage/_coverage_report.dat
+          if-no-files-found: error
+          overwrite: true
       - name: Shut down Bazel
         timeout-minutes: 2
         if: ${{ always() && !cancelled() }}
         continue-on-error: true
         run: bazelisk shutdown
-      - name: Trim Bazel cache archive
-        if: ${{ always() && !cancelled() }}
+      # //envpool:make_test builds all families. Save its downloads once.
+      - name: Trim expanded repositories
+        if: ${{ matrix.suite == 'other' && steps.downloads.outputs.cache-hit != 'true' }}
         timeout-minutes: 2
-        shell: bash
         run: |
-          # Keep downloads and compiled actions; expanded repos can be recreated.
-          # Move within ~/.cache so large Windows trees do not need copying.
           if [ -d "$HOME/.cache/envpool-bazel-repo/contents" ]; then
             mv "$HOME/.cache/envpool-bazel-repo/contents" "$HOME/.cache/envpool-bazel-repo-contents"
           fi
-      - name: Save Bazel caches
+      - name: Save shared Bazel downloads
+        if: ${{ matrix.suite == 'other' && steps.downloads.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.BAZEL_DOWNLOADS }}
+          key: ${{ steps.downloads.outputs.cache-primary-key }}
+      - name: Save suite build and test results
         id: save-bazel-caches
         if: ${{ always() && !cancelled() }}
         uses: actions/cache/save@v6
         with:
-          path: |
-            ~/.cache/bazelisk
-            ~/.cache/envpool-bazel-repo
-            ~/.cache/envpool-bazel-disk
-          key: bazel-test-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.bazelversion') }}-${{ env.CACHE_BRANCH }}-${{ github.run_id }}-attempt${{ github.run_attempt }}
+          path: ~/.cache/envpool-bazel-disk
+          key: bazel-test-v3-${{ runner.os }}-${{ runner.arch }}-${{ matrix.suite }}-${{ hashFiles('.bazelversion') }}-${{ env.CACHE_BRANCH }}-${{ github.run_id }}-attempt${{ github.run_attempt }}
       - name: Prune older Bazel caches
         if: ${{ !cancelled() && steps.save-bazel-caches.outcome == 'success' }}
         continue-on-error: true
@@ -113,12 +132,41 @@ jobs:
         run: >-
           python scripts/prune_actions_caches.py
           --repo "${{ github.repository }}"
-          --prefix "bazel-test-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.bazelversion') }}-"
+          --prefix "bazel-test-v3-${{ runner.os }}-${{ runner.arch }}-${{ matrix.suite }}-${{ hashFiles('.bazelversion') }}-"
           --group-by-branch
           --delete-missing-branches
           --keep 1
-      - name: Publish coverage summary
-        run: cat coverage/summary.md >> "$GITHUB_STEP_SUMMARY"
+  test-linux-x64:
+    name: Test (linux-x64)
+    needs: coverage-linux-x64
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require all suites to pass
+        if: ${{ needs.coverage-linux-x64.result != 'success' }}
+        run: exit 1
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: coverage-part-*
+          path: reports
+      - name: Merge coverage and publish summary
+        run: |
+          parts=(reports/*/_coverage_report.dat)
+          test "${#parts[@]}" -eq "${{ needs.coverage-linux-x64.outputs.parts }}"
+          sudo apt-get update
+          sudo apt-get install -y lcov
+          mkdir -p coverage
+          lcov --branch-coverage --ignore-errors negative \
+            --add-tracefile 'reports/*/_coverage_report.dat' --output-file coverage/lcov.info
+          python3 scripts/coverage_summary.py \
+            --lcov coverage/lcov.info \
+            --output-dir coverage \
+            --summary-file coverage/summary.md \
+            --badge-file coverage/coverage-badge.svg \
+            --genhtml-lcov-file coverage/lcov.genhtml.info \
+            --repo-root "$GITHUB_WORKSPACE"
+          cat coverage/summary.md >> "$GITHUB_STEP_SUMMARY"
       - name: Build coverage site
         run: |
           genhtml coverage/lcov.genhtml.info \
@@ -130,12 +178,12 @@ jobs:
             --title "EnvPool coverage report"
           cp coverage/coverage-badge.svg coverage/site/coverage-badge.svg
       - name: Upload coverage artifacts
-        if: ${{ always() && !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
           name: coverage-report-linux-x64-${{ github.sha }}
           path: coverage
-          if-no-files-found: warn
+          if-no-files-found: error
+          overwrite: true
       - name: Upload coverage Pages artifact
         if: ${{ github.event_name == 'push' }}
         uses: actions/upload-pages-artifact@v5
@@ -357,13 +405,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Split the serial suites to fit the cold-run budget. The other job
-        # already builds MJLab through //envpool:make_test.
+        # The other job builds MJLab through //envpool:make_test.
+        # Run Lab2D with MuJoCo to balance the two serial test loads.
         include:
           - suite: mujoco
-            targets: //envpool/mujoco/... //scripts:render_compare_test -//envpool/mujoco/mjlab/...
+            targets: //envpool/mujoco/... -//envpool/mujoco/mjlab/... //scripts:render_compare_test //envpool/lab2d/...
           - suite: other
-            targets: //... -//envpool/mujoco/... -//scripts:render_compare_test //envpool/mujoco/mjlab/...
+            targets: //... -//envpool/mujoco/... //envpool/mujoco/mjlab/... -//scripts:render_compare_test -//envpool/lab2d/...
     env:
       BAZEL_SH: C:/Program Files/Git/usr/bin/bash.exe
       BAZEL_TEST_TARGETS: ${{ matrix.targets }}
