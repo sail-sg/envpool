@@ -604,7 +604,6 @@ py_library(
     srcs = ["gym/heuristic.py"],
     deps = [
         "//envpool:heuristic",
-        "//envpool/python:protocol",
         requirement("numpy"),
     ],
 )

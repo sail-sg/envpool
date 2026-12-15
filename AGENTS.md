@@ -334,8 +334,13 @@ where applicable. The regular family tests and the
 [example](examples/heuristic/) should import the same classes directly.
 Tests must not depend on examples. Share control logic across related tasks.
 Aliases with identical behavior can share a policy and score check.
-Keep per-ID reset coverage. Choose legal actions using only the agent's
-public inputs and history. Never rely on hidden state or seed-specific scripts.
+Keep per-ID reset coverage. Choose legal actions from observations, public
+`info` fields and episode history. Declare each required `info` key in the
+family policy's `inputs` and verify it exists in a regular wheel. Pass only
+those fields to the controller. Keep the environment handle, seed, slot ID,
+oracle and `ENVPOOL_TEST` exports out of action selection. Never rely on
+hidden state or seed-specific scripts. The evaluator may aggregate public
+metrics independently of the policy.
 
 Where feasible, use the same episode for determinism, alignment and scoring.
 Run seeds `[a, a, b, c, ...]`, check the two copies of `a` step by step,

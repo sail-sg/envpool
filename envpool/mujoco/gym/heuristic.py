@@ -17,13 +17,13 @@
 import numpy as np
 
 from envpool.heuristic import Heuristic
-from envpool.python.protocol import InfoDict
 
 
 class Humanoid(Heuristic):
     """Accelerate from walking to running while staying upright."""
 
     task = "Humanoid-v5"
+    mean_info = {"speed_m_s": "x_velocity"}
 
     def __call__(self, obs: np.ndarray, step: int) -> np.ndarray:
         """Run with alternating strides and feedback from the root and 17 joints."""
@@ -115,7 +115,3 @@ class Humanoid(Heuristic):
 
     def _outcome(self, obs: np.ndarray, reward: float, terminated: bool) -> str:
         return "unhealthy" if terminated else "finished"
-
-    def _measurements(self, info: InfoDict) -> dict[str, np.ndarray]:
-        # Forward velocity of the center of mass, including the final step.
-        return {"speed_m_s": info["x_velocity"]}

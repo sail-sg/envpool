@@ -15,23 +15,18 @@
 """Evaluate rule-based policies for single-player tasks with scalar rewards."""
 
 from abc import ABC, abstractmethod
-from collections import defaultdict
 from collections.abc import Callable, Iterable, Sequence
 from contextlib import closing
 from dataclasses import dataclass
-from functools import partial
 from itertools import batched
+from typing import Any, ClassVar
 
 import numpy as np
 
-from envpool.python.protocol import (
-    GymnasiumResetReturn,
-    GymnasiumStepReturn,
-    InfoDict,
-)
+from envpool.python.protocol import GymnasiumResetReturn, GymnasiumStepReturn
 from envpool.registration import make_gymnasium
 
-Policy = Callable[[np.ndarray, int], np.ndarray]
+Policy = Callable[..., np.ndarray]
 
 
 @dataclass
@@ -49,18 +44,18 @@ class Heuristic(ABC):
     """A rule-based policy and its evaluation on the default task."""
 
     task: str
+    inputs: ClassVar[tuple[str, ...]] = ()
+    mean_info: ClassVar[dict[str, str]] = {}
 
     @abstractmethod
-    def __call__(self, obs: np.ndarray, step: int) -> np.ndarray:
-        """Choose one action per observation at the zero-based episode step."""
+    def __call__(
+        self, obs: np.ndarray, step: int, *args: Any, **kwargs: Any
+    ) -> np.ndarray:
+        """Act on observations, the zero-based step and named public inputs."""
 
     @abstractmethod
     def _outcome(self, obs: np.ndarray, reward: float, terminated: bool) -> str:
         """Classify the final transition of one episode."""
-
-    def _measurements(self, info: InfoDict) -> dict[str, np.ndarray]:
-        """Return optional per-step measurements to average over each episode."""
-        return {}
 
     def evaluate(
         self, seeds: Iterable[int], policy: Policy | None = None
@@ -78,49 +73,50 @@ class Heuristic(ABC):
                 )
             ) as env:
                 episodes.extend(
-                    self._rollout(batch, env.reset(), env.step, policy)
+                    rollout(self, batch, env.reset(), env.step, policy)
                 )
         return episodes
 
-    def _rollout(
-        self,
-        seeds: Sequence[int],
-        initial: GymnasiumResetReturn,
-        advance: Callable[[np.ndarray, np.ndarray], GymnasiumStepReturn],
-        policy: Policy | None = None,
-    ) -> list[Episode]:
-        """Run one synchronous batch, retiring slots after their final reward."""
-        if policy is None:
-            policy = self
-        n = len(seeds)
-        obs, info = initial
+
+def rollout(
+    task: Heuristic,
+    seeds: Sequence[int],
+    initial: GymnasiumResetReturn,
+    advance: Callable[[np.ndarray, np.ndarray], GymnasiumStepReturn],
+    policy: Policy | None = None,
+) -> list[Episode]:
+    """Score a synchronous batch and retire slots after their final reward."""
+    act = task if policy is None else policy
+    n = len(seeds)
+    obs, info = initial
+    active = np.ones(n, dtype=bool)
+    score = np.zeros(n)
+    totals = {name: np.zeros(n) for name in task.mean_info}
+    finished = {}
+    step = 0
+    while active.any():
+        # The same rows must survive in observations and every public input.
+        inputs = {key: info[key][active] for key in task.inputs}
+        action = act(obs[active], step, **inputs)
+        obs, reward, terminated, truncated, info = advance(
+            action, info["env_id"][active]
+        )
+        step += 1
         ids = info["env_id"]
-        score = np.zeros(n)
-        totals: defaultdict[str, np.ndarray] = defaultdict(partial(np.zeros, n))
-        finished = {}
-        step = 0
-        while ids.size:
-            action = policy(obs, step)
-            obs, reward, terminated, truncated, info = advance(action, ids)
-            step += 1
-            ids = info["env_id"]
-            score[ids] += reward
-            for name, values in self._measurements(info).items():
-                totals[name][ids] += values
-            done = terminated | truncated
-            for row in np.flatnonzero(done):
-                slot = ids[row]
-                finished[slot] = Episode(
-                    seed=seeds[slot],
-                    score=float(score[slot]),
-                    steps=step,
-                    outcome=self._outcome(
-                        obs[row], reward[row], terminated[row]
-                    ),
-                    metrics={
-                        name: float(total[slot] / step)
-                        for name, total in totals.items()
-                    },
-                )
-            ids, obs = ids[~done], obs[~done]
-        return [finished[i] for i in range(n)]
+        score[ids] += reward
+        for name, key in task.mean_info.items():
+            totals[name][ids] += info[key]
+        active = ~(terminated | truncated)
+        for row in np.flatnonzero(~active):
+            slot = ids[row]
+            finished[slot] = Episode(
+                seed=seeds[slot],
+                score=float(score[slot]),
+                steps=step,
+                outcome=task._outcome(obs[row], reward[row], terminated[row]),
+                metrics={
+                    name: float(total[slot] / step)
+                    for name, total in totals.items()
+                },
+            )
+    return [finished[i] for i in range(n)]
