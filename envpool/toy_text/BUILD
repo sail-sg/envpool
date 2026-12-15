@@ -63,19 +63,29 @@ py_library(
     ],
 )
 
+py_library(
+    name = "heuristic",
+    srcs = ["heuristic.py"],
+    deps = [
+        "//envpool:heuristic",
+        requirement("numpy"),
+    ],
+)
+
 py_test(
     name = "toy_text_test",
     srcs = ["toy_text_test.py"],
     imports = ["../.."],
     deps = [
+        ":heuristic",
         ":toy_text",
         ":toy_text_registration",
+        "//envpool:heuristic_test_utils",
+        "//envpool/python:protocol",
         "//envpool/python:seed_test_utils",
         requirement("absl-py"),
         requirement("dm_env"),
         requirement("gymnasium"),
         requirement("numpy"),
-        requirement("scipy"),
-        requirement("pygame-ce"),
     ],
 )

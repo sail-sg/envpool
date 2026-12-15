@@ -41,7 +41,8 @@ class TaxiEnvFns {
   }
   template <typename Config>
   static decltype(auto) StateSpec(const Config& conf) {
-    return MakeDict("obs"_.Bind(Spec<int>({-1}, {0, 499})),
+    return MakeDict(TerminationSpec(conf),
+                    "obs"_.Bind(Spec<int>({-1}, {0, 499})),
                     "info:prob"_.Bind(Spec<float>({-1})),
                     "info:action_mask"_.Bind(Spec<std::int8_t>({6}, {0, 1})));
   }
@@ -53,21 +54,19 @@ class TaxiEnvFns {
 
 using TaxiEnvSpec = EnvSpec<TaxiEnvFns>;
 
-class TaxiEnv : public Env<TaxiEnvSpec> {
+class TaxiEnv : public TimeLimitEnv<TaxiEnvSpec> {
  protected:
-  int x_, y_, s_, t_, max_episode_steps_, elapsed_step_;
+  int x_, y_, s_, t_;
   std::uniform_int_distribution<> dist_car_, dist_loc_;
   std::uniform_real_distribution<double> uniform_;
   bool is_rainy_, fickle_passenger_, fickle_step_{false};
   double rainy_probability_, fickle_probability_;
-  bool done_{true};
   std::vector<std::vector<int>> loc_;
   std::vector<std::string> map_, loc_map_;
 
  public:
   TaxiEnv(const Spec& spec, int env_id)
-      : Env<TaxiEnvSpec>(spec, env_id),
-        max_episode_steps_(spec.config["max_episode_steps"_]),
+      : TimeLimitEnv<TaxiEnvSpec>(spec, env_id),
         dist_car_(0, 3),
         dist_loc_(0, 4),
         uniform_(0.0, 1.0),
@@ -79,8 +78,6 @@ class TaxiEnv : public Env<TaxiEnvSpec> {
         map_({"|:|::|", "|:|::|", "|::::|", "||:|:|", "||:|:|"}),
         loc_map_({"0   1", "     ", "     ", "     ", "2  3 "}) {}
 
-  bool IsDone() override { return done_; }
-
   void Reset() override {
     x_ = dist_loc_(gen_);
     y_ = dist_loc_(gen_);
@@ -89,13 +86,10 @@ class TaxiEnv : public Env<TaxiEnvSpec> {
       t_ = dist_car_(gen_);
     } while (s_ == t_);
     fickle_step_ = fickle_passenger_ && uniform_(gen_) < fickle_probability_;
-    done_ = false;
-    elapsed_step_ = 0;
     WriteState(0.0, 1.0f);
   }
 
   void Step(const Action& action) override {
-    done_ = (++elapsed_step_ >= max_episode_steps_);
     const int requested_action = action["action"_];
     const int previous_x = x_;
     const int previous_y = y_;
@@ -145,7 +139,6 @@ class TaxiEnv : public Env<TaxiEnvSpec> {
       // drop off
       if (s_ == 4 && x_ == loc_[t_][0] && y_ == loc_[t_][1]) {
         s_ = t_;
-        done_ = true;
         reward = 20.0;
       } else if (s_ == 4 && loc_map_[x_][y_] != ' ') {
         s_ = loc_map_[x_][y_] - '0';
@@ -180,9 +173,8 @@ class TaxiEnv : public Env<TaxiEnvSpec> {
   }
 
   void WriteState(float reward, float probability) {
-    auto state = Allocate();
+    auto state = Transition(reward, s_ == t_);
     state["obs"_] = ((x_ * 5 + y_) * 5 + s_) * 4 + t_;
-    state["reward"_] = reward;
     state["info:prob"_] = probability;
     for (int action = 0; action < 4; ++action) {
       state["info:action_mask"_][action] = CanMove(action);
