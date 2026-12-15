@@ -19,15 +19,54 @@ from collections import Counter
 
 import numpy as np
 
-from envpool.box2d.heuristic import LunarLander, LunarLanderContinuous
-from envpool.classic_control.heuristic import CartPole, MountainCar
+from envpool.box2d.heuristic import (
+    BipedalWalker,
+    BipedalWalkerHardcore,
+    CarRacing,
+    LunarLander,
+    LunarLanderContinuous,
+)
+from envpool.classic_control.heuristic import (
+    Acrobot,
+    CartPole,
+    MountainCar,
+    MountainCarContinuous,
+    Pendulum,
+)
 from envpool.mujoco.gym.heuristic import Humanoid
+from envpool.toy_text.heuristic import (
+    Blackjack,
+    Catch,
+    CliffWalking,
+    CliffWalkingSlippery,
+    FrozenLake,
+    FrozenLake8x8,
+    NChain,
+    Taxi,
+)
 
 TASKS = {
     policy.task: policy
     for policy in (
+        Acrobot(),
+        CartPole("CartPole-v0"),
         CartPole(),
         MountainCar(),
+        MountainCarContinuous(),
+        Pendulum("Pendulum-v0"),
+        Pendulum(),
+        Blackjack(),
+        Catch(),
+        CliffWalking("CliffWalking-v0"),
+        CliffWalking(),
+        CliffWalkingSlippery(),
+        FrozenLake(),
+        FrozenLake8x8(),
+        NChain(),
+        Taxi(),
+        BipedalWalker(),
+        BipedalWalkerHardcore(),
+        CarRacing(),
         LunarLander(),
         LunarLanderContinuous(),
         Humanoid(),
