@@ -105,7 +105,7 @@ See [Build From Source](https://envpool.readthedocs.io/en/latest/content/build.h
 The tutorials and API documentation are hosted on [envpool.readthedocs.io](https://envpool.readthedocs.io).
 
 The [examples](https://github.com/sail-sg/envpool/tree/main/examples) include
-[rule-based controllers](https://github.com/sail-sg/envpool/tree/main/examples/heuristic) for CartPole, MountainCar, LunarLander and Humanoid.
+[tested rule-based controllers](https://github.com/sail-sg/envpool/tree/main/examples/heuristic) for Classic Control, Toy Text, Box2D and MuJoCo Humanoid.
 The benchmark scripts are in [benchmark/](https://github.com/sail-sg/envpool/tree/main/benchmark).
 
 ## Benchmark Results

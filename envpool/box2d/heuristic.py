@@ -23,8 +23,8 @@ class BipedalWalker(Heuristic):
     """Drive the hips and knees with pose, velocity and ground feedback."""
 
     task = "BipedalWalker-v3"
-    # Columns drive the leading hip, leading knee, trailing hip and trailing
-    # knee. The first fourteen sensors are in public observation order.
+    # Columns drive the hip and knee of leg 1, then the hip and knee of leg 2.
+    # The first fourteen sensors are in public observation order.
     _gains = np.array([
         # Operating point
         [1.5206, -1.73645, -0.33935, -2.58735],
@@ -33,13 +33,13 @@ class BipedalWalker(Heuristic):
         [18.35, -5.135, 1.865, -2.38],
         [-0.551, 1.995, 1.168, 1.921],
         [-1.422, -6.441, 2.511, -4.722],
-        # Leading leg hip, hip speed, knee, knee speed, contact
+        # Leg 1 hip, hip speed, knee, knee speed, contact
         [-1.817, 0.386, 0.379, 0.707],
         [-0.2, -0.209, -0.1445, 0.183],
         [0.169, -1.65, 0.434, -0.71],
         [0.1715, -0.41, -0.2535, 0.244],
         [-0.68208, -0.31922, -0.104, -0.002],
-        # Trailing leg in the same order
+        # Leg 2 in the same order
         [1.807, -0.92, -2.973, 1.658],
         [-0.573, 0.3275, 0.1785, -0.836],
         [0.535, -0.471, -0.89, -2.165],
@@ -68,21 +68,11 @@ class BipedalWalker(Heuristic):
         ))
         return np.clip(5 * (clearance - 0.42), -1, 1)
 
-    def __call__(self, obs: np.ndarray, step: int) -> np.ndarray:
-        """Drive each motor with feedback and limit the maximum torque."""
-        # Project each lidar beam onto the vertical. Distances are fractions
-        # of the maximum range. In each sector, low values mean high ground.
-        depth = obs[:, 14:23] * (
-            1,
-            0.989,
-            0.955,
-            0.900,
-            0.825,
-            0.730,
-            0.622,
-            0.498,
-            0.362,
-        )
+    def _drive(self, obs: np.ndarray) -> np.ndarray:
+        # Vertical projections approximate cos(0.15 * beam index). Distances
+        # are fractions of the maximum range. Low depths mean high ground.
+        down = (1, 0.989, 0.955, 0.9, 0.825, 0.73, 0.622, 0.498, 0.362)
+        depth = obs[:, 14:23] * down
         # While a foot bears weight, push according to the thigh's world
         # angle and the bend of that knee.
         planted = obs[:, [8, 13]]
@@ -95,8 +85,11 @@ class BipedalWalker(Heuristic):
             thighs,
             knees,
         ))
-        command = signals @ self._gains
-        return (command.clip(-1, 1) * self._torque).astype(np.float32)
+        return (signals @ self._gains).clip(-1, 1)
+
+    def __call__(self, obs: np.ndarray, step: int) -> np.ndarray:
+        """Drive each joint up to its maximum useful torque on mild terrain."""
+        return (self._drive(obs) * self._torque).astype(np.float32)
 
     def _outcome(self, obs: np.ndarray, reward: float, terminated: bool) -> str:
         if not terminated:
@@ -108,134 +101,172 @@ class BipedalWalkerHardcore(BipedalWalker):
     """Adjust the joint feedback to lift, brace and land at changes in slope."""
 
     task = "BipedalWalkerHardcore-v3"
-    _torque = np.ones(4)
-    # Same motor order as BipedalWalker. Each block of eight pose gains
-    # changes the feedback from the four joint angles, vertical speed,
-    # tilt of the whole walker and the two foot contacts.
+    # The columns control the same motors as in BipedalWalker. From
+    # "Bracing" onward, each gait adjustment has ten rows in pose order.
+    # The corresponding weight in _adjustments scales the entire block.
     _gains = np.array([
-        # Operating point and 14 public motion sensors
-        [1.74209, -2.81696, -1.45778, -4.15915],
-        [1.928, -0.724, 3.108, 6.315],
-        [10.71, -6.135, 24.04, 15.365],
-        [-1.788, 4.678, -0.745, -0.374],
-        [0.828, -4.215, 1.131, -10.368],
-        [-1.07827, -0.83644, -0.42047, 2.10071],
-        [0.674, -0.722, 0.066, 1.044],
-        [-0.41322, -1.31284, -0.26542, -0.41094],
-        [0.104, -0.358, 0.145, 0.404],
-        [-0.47, -0.288, 0.302, -0.132],
-        [2.02473, -0.70344, 0.12353, 1.63771],
-        [1.041, -0.294, 0.018, 0.324],
-        [-0.58122, 1.41916, -0.34342, -2.26394],
-        [0.081, 0.002, 0.048, -0.139],
-        [0.115, 0.138, -0.153, 0.048],
+        # Operating point and 14 public sensors
+        [2.55437, -2.96967, -0.64859, -2.79554],
+        [0.529, -0.053, 1.52, 4.695],
+        [5.3, -2.37, 12.59, 13.66],
+        [-1.9, 3.854, -0.541, -0.862],
+        [-0.396, -5.217, 1.23, -8.838],
+        [-1.60805, -0.03293, -0.5539, 2.17932],
+        [0.325, -0.694, -0.07, 0.935],
+        [-1.1163, -0.98098, -0.0954, -0.10948],
+        [-0.046, -0.443, 0.018, 0.404],
+        [-0.111, -0.425, 0.474, -0.538],
+        [2.45695, -1.53393, 0.0841, 1.05532],
+        [0.736, -0.152, -0.222, 0.238],
+        [0.0567, 0.73402, -0.3734, -1.73148],
+        [0.07, 0.047, -0.102, -0.104],
+        [-0.244, -0.038, 0.005, -0.165],
         # Flight, bracing, stride, reach and knee flexion
-        [0.05, 0.176, 0.093, 0.013],
-        [0.421, 0.206, 0.438, 0.077],
-        [0.346, 0.557, 0.489, 0.081],
-        [-0.987, -0.147, -0.218, 0.215],
-        [1.083, -0.313, -0.073, -0.488],
-        [0.298, 0.207, -0.097, 0.434],
-        [0.382, -0.012, -0.331, 0.299],
+        [-0.104, 0.065, 0.016, -0.022],
+        [0.118, 0.064, 0.323, 0.146],
+        [0.284, 0.013, 0.209, 0.166],
+        [-0.911, 0.002, -0.301, 0.056],
+        [0.748, -0.554, -0.311, -0.207],
+        [0.211, 0.068, -0.096, 0.434],
+        [0.38, 0.151, -0.238, 0.195],
         # Clearance, steps, distant rises, drop, pit and low clearance
-        [0.113, 0.132, 0.176, -0.782],
-        [-0.66, 0.158, -0.429, -0.272],
-        [0.431, -0.843, -0.042, 0.735],
-        [-0.078, -0.138, 0.079, 0.532],
-        [-1.207, 0.737, -0.492, 0.148],
-        [-0.075, 0.153, 0.255, 0.246],
-        [0.101, -0.669, 0.069, -0.202],
-        [0.404, -0.554, -0.186, 0.043],
-        [-0.095, -0.237, -1.266, -0.016],
-        # Depth differences between adjacent beams
-        [0.062, -0.213, -0.112, -1.101],
-        [-0.642, 0.057, -0.161, -0.829],
-        [-0.855, 0.317, -0.149, -0.811],
-        [-0.21, -0.288, -0.277, -0.684],
-        [0.22, -0.206, -0.097, -0.666],
-        [0.017, -0.063, -0.103, -0.404],
-        [0.072, -0.09, -0.068, -0.075],
-        # Pose gains when bracing
-        [-0.584, 0.183, -0.272, -1.303],
-        [-1.809, -0.634, 0.527, -0.834],
-        [1.813, 0.529, -0.971, -0.762],
-        [-0.133, -0.924, 0.297, -0.731],
-        [-1.256, -0.123, 1.324, -0.286],
-        [-1.407, 0.732, -0.434, -0.729],
-        [-2.607, 0.48, 0.264, 0.329],
-        [0.343, -0.277, -0.057, 0.062],
-        # Reaching forward
-        [0.411, -0.409, -0.397, -0.146],
-        [-0.809, 0.153, -0.393, 0.594],
-        [0.175, 2.055, -0.72, 0.678],
-        [-1.078, -1.096, 0.975, 0.121],
-        [0.491, 0.458, -0.981, 0.526],
-        [0.012, -0.747, 0.485, -0.068],
-        [0.901, -0.589, 0.212, 0.011],
-        [0.18, -0.018, 0.4, -0.32],
-        # With both feet off the ground
-        [0.925, -0.005, 0.088, -0.041],
-        [0.524, -0.092, -0.328, 0.869],
-        [-0.172, -0.095, -0.601, -0.154],
-        [0.088, -0.048, -0.538, 0.434],
-        [-0.313, 0.252, -0.141, 0.854],
-        [1.279, -0.506, -0.737, 0.125],
+        [-0.048, 0.58, 0.125, -0.659],
+        [-0.625, -0.046, -0.253, -0.174],
+        [0.435, -0.903, 0.123, 0.567],
+        [-0.473, -0.058, 0.129, 0.45],
+        [-0.746, 0.392, -0.155, 0.048],
+        [0.013, 0.081, 0.132, 0.117],
+        [0.011, -0.599, -0.024, -0.51],
+        [0.648, -0.634, -0.226, 0.147],
+        [0.256, 0.017, -1.208, 0.096],
+        # Depth change between successive rays
+        [0.153, -0.139, -0.194, -0.76],
+        [-0.427, 0.065, -0.14, -0.574],
+        [-0.941, 0.175, -0.138, -0.606],
+        [-0.208, -0.243, -0.264, -0.492],
+        [0.067, -0.361, -0.12, -0.537],
+        [-0.008, -0.188, -0.107, -0.405],
+        [-0.072, -0.166, -0.068, -0.168],
+        # Anticipated foot placement
+        [0.153, 0.052, 0.129, -0.176],
+        [-0.024, -0.08, 0.213, -0.065],
+        # Bracing
+        [-0.458, 0.298, 0.129, -1.081],
+        [-2.057, -0.401, 0.074, -1.116],
+        [1.703, 0.505, -0.734, -0.115],
+        [0.626, -0.285, 0.02, 0.523],
+        [-1.104, 0.453, 0.939, -1.063],
+        [-0.717, -0.012, -0.716, -0.34],
+        [-2.713, 0.859, 0.242, 0.204],
+        [0.137, 0.064, -0.412, -0.117],
+        [-0.818, -0.332, 0.431, 0.588],
+        [-1.042, 0.932, -0.611, -1.067],
+        # Reaching
+        [0.452, -0.727, -0.25, -0.142],
+        [-0.226, -0.178, -0.458, 0.64],
+        [-0.345, 2.573, -0.819, 0.753],
+        [-0.979, -0.352, 0.762, -0.067],
+        [-0.064, 0.681, -0.699, 0.61],
+        [-0.091, -0.499, 0.238, -0.112],
+        [0.718, -0.558, -0.022, 0.128],
+        [0.647, -0.01, 0.274, -0.246],
+        [-0.057, 0.349, -0.363, -0.417],
+        [0.342, -1.104, 0.242, -0.077],
+        # Airborne
+        [0.553, -0.234, 0.065, -0.052],
+        [0.067, -0.013, -0.033, 0.431],
+        [-0.486, 0.338, -0.796, -0.008],
+        [0.191, -0.136, -0.472, 0.549],
+        [-0.15, 0.454, -0.519, 0.455],
+        [1.238, -0.44, -0.373, 0.213],
         [0, 0, 0, 0],
         [0, 0, 0, 0],
-        # High or low above ground
-        [-1.004, 0.815, 0.629, -0.64],
-        [1.727, -1.266, 0.339, -0.704],
-        [-1.111, -0.632, -0.553, 0.847],
-        [-0.446, -0.417, -0.129, 0.208],
-        [0.869, -0.267, 0.103, -0.227],
-        [-0.824, -0.526, -0.179, 0.227],
-        [-0.648, -0.341, 0.068, 0.383],
-        [0.355, -0.247, -0.007, 0.007],
-        # Close to a raised surface
-        [-1.514, -0.651, 0.614, 0.589],
-        [1.793, 0.473, -0.483, -1.043],
-        [1.274, 0.254, -0.769, 0.177],
-        [-0.33, -0.82, 0.804, -1.059],
-        [-1.764, 0.661, 1.01, 0.26],
-        [0.284, -0.386, -0.709, -0.925],
-        [-0.92, 0.858, -0.17, 0.222],
-        [-0.227, -0.072, 0.423, 0.12],
-        # Approaching a step
-        [-1.492, 0.355, -0.621, -0.248],
-        [-0.651, -0.047, 0.474, 0.076],
-        [0.914, 0.069, 0.93, 0.774],
-        [0.019, 0.113, 0.041, 0.907],
-        [0.298, 0.275, 0.126, 1.071],
-        [-0.574, -0.545, 0.285, -0.132],
-        [-0.667, 0.195, -0.095, -0.014],
-        [-0.074, 0.12, 0.015, -0.402],
-        # Crossing a drop
-        [-0.829, -0.246, -0.06, 0.275],
-        [1.812, -1.087, 0.603, -0.045],
-        [-1.797, 0.095, -0.465, 0.528],
-        [0.547, -0.56, -0.72, -0.712],
-        [0.68, -1.277, -0.467, 0.011],
-        [-0.298, 0.333, 0.404, -0.08],
-        [0.005, 0.219, 0.097, -0.067],
-        [-0.431, -0.038, 0.257, 0.097],
-        # Loaded thighs, then loaded knees
-        [-0.192, 0.581, -0.333, 0.431],
-        [0.905, -0.326, 0.717, 0.92],
-        [0.066, 0.29, -0.225, 1.049],
-        [0.769, -0.025, 0.377, 1.766],
+        [1.123, -0.053, 0.07, 1.241],
+        [0.422, 0.006, -0.71, 0.226],
+        # Ground clearance
+        [-1.239, 1.061, 0.638, -0.267],
+        [1.989, -0.346, -0.061, -0.005],
+        [-1.607, 0.139, -0.679, 0.698],
+        [-0.333, -0.485, -0.102, -0.835],
+        [1.245, 0.245, -0.214, 0.698],
+        [-1.027, -0.287, -0.422, -0.014],
+        [-0.41, 0.002, 0.034, 0.023],
+        [0.458, -0.187, -0.058, 0.098],
+        [0.581, 0.112, 0.562, 0.367],
+        [0.562, -0.951, 0.483, 0.67],
+        # Climbing
+        [-1.487, -1.194, 0.362, -0.254],
+        [2.713, -0.247, -0.955, -0.605],
+        [0.965, 1.369, -0.456, 1.12],
+        [-0.826, -1.165, 0.59, -0.278],
+        [-1.822, 1.359, 0.972, -0.15],
+        [-0.938, -0.027, -0.372, -0.402],
+        [-0.38, 0.239, -0.118, -0.058],
+        [0.576, -0.09, 0.09, 0.034],
+        [0.605, 0.474, 0.016, -0.85],
+        [0.27, 0.467, -0.489, 0.059],
+        # Approaching a ledge
+        [-1.842, 0.391, -0.137, -0.16],
+        [-0.673, -0.12, 0.366, -0.059],
+        [0.932, -0.147, 0.352, 0.884],
+        [-0.362, 0.303, 0.152, 0.367],
+        [-0.172, 0.212, 0.164, 0.434],
+        [0.043, -0.325, 0.046, -0.157],
+        [-0.579, 0.422, -0.023, -0.178],
+        [0.093, 0.01, -0.225, -0.071],
+        [0.061, 0.117, -0.904, -0.952],
+        [0.398, -0.339, 0.667, 0.255],
+        # Landing
+        [-1.077, -0.288, 0.173, -0.348],
+        [1.849, -1.18, 0.138, -0.121],
+        [-1.683, 0.841, -0.552, 0.494],
+        [0.18, -0.188, -0.446, -0.627],
+        [1.126, -0.769, -0.634, -0.642],
+        [-0.755, -0.055, 0.436, -0.337],
+        [-0.044, 0.067, 0.047, 0.091],
+        [-0.29, 0.034, 0.138, 0.106],
+        [0.883, 0.086, 0.236, -0.529],
+        [0.664, -0.079, 0.315, 0.497],
+        # Swing of leg 1
+        [-0.387, 0.002, -0.174, 0.234],
+        [-0.01, -0.172, -0.054, -0.231],
+        [-0.097, -0.44, 0.271, 0.036],
+        [-0.113, -0.171, 0.004, -0.108],
+        [0.34, 0.209, -0.005, -0.502],
+        [-0.435, -0.071, 0.004, 0.094],
+        [-0.047, 0.043, 0.1, -0.21],
+        [0.035, -0.012, -0.132, 0.142],
+        [0.051, 0.123, -0.053, -0.322],
+        [-0.222, 0.051, -0.183, -0.226],
+        # Swing of leg 2
+        [-0.278, -0.08, 0.077, 0.047],
+        [-0.068, 0.034, -0.188, -0.07],
+        [0.327, -0.115, -0.042, -0.039],
+        [0.008, -0.116, 0.148, -0.055],
+        [-0.004, -0.043, -0.128, -0.371],
+        [-0.234, -0.223, -0.059, 0.011],
+        [-0.021, -0.039, -0.026, 0.037],
+        [0.056, -0.018, -0.063, -0.035],
+        [-0.175, 0.302, 0.074, 0.047],
+        [0.434, 0.088, -0.701, 0.087],
+        # Loaded thighs and knees
+        [-0.613, 0.74, -0.325, 0.621],
+        [1.183, 0.04, -0.034, 1.196],
+        [-0.174, 0.297, 0.038, 0.862],
+        [0.179, 0.026, 0.352, 1.208],
     ])
 
     @staticmethod
     def _adjustments(obs: np.ndarray, depth: np.ndarray) -> np.ndarray:
-        tilt, spin, _, vy = obs[:, :4].astype(np.float64).T
+        tilt, spin, vx, vy = obs[:, :4].T
         hip, hip_rate, knee, knee_rate, contact = (
-            obs[:, 4:14].reshape(-1, 2, 5).astype(np.float64).transpose(2, 0, 1)
+            obs[:, 4:14].reshape(-1, 2, 5).transpose(2, 0, 1)
         )
         # Estimate whole-body balance from the torso and both swinging legs.
-        # Undo the public velocity scales to predict tilt 130 ms ahead.
+        # Undo the public velocity scales to predict tilt 142 ms ahead.
         pitch = tilt + 0.21 * hip.sum(1) + 0.06 * knee.sum(1)
         rate = 25 * spin + 0.84 * hip_rate.sum(1) + 0.36 * knee_rate.sum(1)
-        brace = np.clip(4 * (0.5 - pitch - 0.13 * rate), 0, 1)
+        brace = np.clip(4 * (0.507 - pitch - 0.142 * rate), 0, 1)
         # Equal-length leg segments put the foot halfway between their
         # angles. Knees are observed with a +1 offset. Hip offsets are ±.05.
         foot = tilt[:, None] + hip + 0.5 * knee - [0.55, 0.45]
@@ -243,6 +274,11 @@ class BipedalWalkerHardcore(BipedalWalker):
         reach = np.clip(2 * foot, -1, 1)
         tuck = np.clip(3 * (-0.32 - knee), 0, 1)
         air = (1 - contact[:, 0]) * (1 - contact[:, 1])
+
+        # Where will each foot be pointing in another 82 ms?
+        foot_speed = 25 * spin[:, None] + 4 * hip_rate + 3 * knee_rate
+        placement = foot + 0.082 * foot_speed - [0.168, -0.296]
+        landing = np.clip(2 * placement, -1, 1)
 
         here = depth[:, 0]
         near = depth[:, 1:3].min(1)
@@ -276,6 +312,8 @@ class BipedalWalkerHardcore(BipedalWalker):
             3 * vy,
             3 * (pitch - 0.49),
             contact,
+            vx - 0.57,
+            5 * spin,
         ))
         weights = np.column_stack((
             brace,
@@ -285,6 +323,7 @@ class BipedalWalkerHardcore(BipedalWalker):
             low,
             steps[:, 1:].sum(1),
             drop,
+            landing,
         ))
         response = weights[:, :, None] * pose[:, None, :]
         return np.column_stack((
@@ -301,8 +340,21 @@ class BipedalWalkerHardcore(BipedalWalker):
             pit,
             low,
             edges,
+            landing,
             response.reshape(len(obs), -1),
         ))
+
+    def __call__(self, obs: np.ndarray, step: int) -> np.ndarray:
+        """Ease the torque as a joint approaches its commanded speed."""
+        obs = obs.astype(np.float64)
+        command = self._drive(obs)
+        # The joint rates in the observation are already in units of the
+        # nominal motor speed. Keep full torque for a change of direction.
+        speed = obs[:, [5, 7, 10, 12]] * np.sign(command)
+        coast = np.clip(7 * (speed - 0.753), 0, 1)
+        return (command * (1 - coast * [0.689, 0.461, 0.797, 0.561])).astype(
+            np.float32
+        )
 
 
 class CarRacing(Heuristic):

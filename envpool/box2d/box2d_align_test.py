@@ -282,17 +282,20 @@ class Box2DOfficialAlignTest(absltest.TestCase):
                 self.assertEqual(reward[0], -100)
 
     def test_bipedal_walker(self) -> None:
-        """Compare through the last step and count finishes, including falls."""
-        for policy, n, finishes, minimum in (
+        """Check course completion at Gym's target and include falls in the mean."""
+        for policy, n, solved, minimum in (
             (BipedalWalker(), 24, 22, 305),
-            (BipedalWalkerHardcore(), 32, 21, 210),
+            (BipedalWalkerHardcore(), 32, 26, 270),
         ):
             with self.subTest(task=policy.task):
                 runs = check_heuristic(
                     policy, n, _reset_walker, self._check_step
                 )
                 self.assertGreaterEqual(
-                    sum(e.outcome == "finished" for e in runs), finishes
+                    sum(
+                        e.outcome == "finished" and e.score >= 300 for e in runs
+                    ),
+                    solved,
                 )
                 self.assertGreaterEqual(
                     np.mean([e.score for e in runs]), minimum

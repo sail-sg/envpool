@@ -77,11 +77,13 @@ controls that a successful policy rarely uses.
   scores, and replays Blackjack with the same cards. Catch and NChain
   are checked against their game rules.
 - [Box2D](../../envpool/box2d/box2d_align_test.py) checks full episodes,
-  course completion, tile coverage and landings on the pad. Gymnasium
-  builds the walkers on the native terrain and replays LunarLander's random
-  draws. For CarRacing, it checks the bodies, wheel controls and tile count
-  before resynchronizing the bodies and wheels every 20 steps. Tile visits,
-  rewards and lap state remain independent.
+  course completion, tile coverage and landings on the pad. Each Walker
+  test counts finishes worth at least 300 points and also checks the mean
+  across all episodes. Gymnasium builds the walkers on the native terrain
+  and replays LunarLander's random draws. For CarRacing, it checks the
+  bodies, wheel controls and tile count before resynchronizing the bodies
+  and wheels every 20 steps. Tile visits, rewards and lap state remain
+  independent.
 - [MuJoCo](../../envpool/mujoco/gym/mujoco_gym_align_test.py) checks
   Humanoid's forward speed and healthy finishes. Both implementations
   use the same MuJoCo library.
@@ -117,6 +119,7 @@ python examples/heuristic Acrobot-v1 --seed 50000000 --episodes 1024
 | `CliffWalkingSlippery-v1` | 1,024 | −63.46 ± 23.72 | All reached goal without falling | Optimal expectation −64.71 |
 | `Blackjack-v1` | 4,096 | −0.029 ± 0.955 | 1,810 won, 357 draws, 1,929 lost | Optimal expectation −0.0431 |
 | `BipedalWalker-v3` | 400 | 336.46 ± 18.78 | 398 finishes, 2 falls | [TQC][walker] 330.10 |
+| `BipedalWalkerHardcore-v3` | 400 | 304.05 ± 65.13 | 374 finishes, 26 falls | [SAC][hardcore] 300.22 |
 | `CarRacing-v3` | 400 | 933.08 ± 8.37 | 392 full laps, 8 timeouts | [Gymnasium][car] threshold 900 |
 
 Expected values average over the default initial distribution and random
@@ -131,6 +134,20 @@ For Pendulum we also estimated the best return by backward induction over
 is an approximation. [TQC][pend] trained on v1 scored −147.86 on both.
 In CarRacing a full lap pays `1000 − 0.1 × steps`. Missing even one tile
 can cause a timeout.
+
+The Walker controllers use fixed feedback gains. We initialized them
+offline from the actions of the linked TQC and SAC policies and refined
+them with numerical optimization. Hardcore uses the leg angles and speeds
+to anticipate where each foot will land. It eases torque at high motor
+speeds. The last 155 generations of tuning yielded no improvement on a
+separate set of development terrains.
+
+On the 400 evaluation terrains, the Hardcore rule finished 374 times and
+SAC finished 382 times. The rule scored 320.03 on its finishes, compared
+with 311.78 for SAC. Including falls, the difference was +3.83 with a
+95% paired bootstrap interval of −4.47 to +12.40. The mean is 23.05 below
+the [327.1 reported for D2C-HRHR](https://arxiv.org/pdf/2510.17212#page=11)
+on different starts.
 
 [acro]: https://huggingface.co/sb3/qrdqn-Acrobot-v1/tree/4d7607f7c700c87c4a60ad802b7d74443e004ca2
 [pend]: https://huggingface.co/sb3/tqc-Pendulum-v1/tree/1ec4845c3cf251b9d2ff1521d91446d7ccafb4cf

@@ -326,7 +326,7 @@ class _ToyTextEnvTest(parameterized.TestCase):
     def test_blackjack(self) -> None:
         def deal(ref: Any, obs: np.ndarray, info: InfoDict) -> None:
             with patch.object(
-                blackjack, "draw_card", side_effect=info["cards"][0]
+                blackjack, "draw_card", side_effect=info["cards"][0].tolist()
             ):
                 state, _ = ref.reset()
             np.testing.assert_array_equal(obs[0], state)
@@ -334,7 +334,7 @@ class _ToyTextEnvTest(parameterized.TestCase):
         def check(ref: Any, action: int, native: GymnasiumStepReturn) -> float:
             obs, reward, term, trunc, info = native
             seen = len(ref.unwrapped.dealer) + len(ref.unwrapped.player)
-            draws = info["cards"][0][seen:]
+            draws = info["cards"][0][seen:].tolist()
             with patch.object(
                 blackjack, "draw_card", side_effect=draws
             ) as draw:
@@ -346,6 +346,7 @@ class _ToyTextEnvTest(parameterized.TestCase):
 
         runs = check_heuristic(Blackjack(), 128, deal, check)
         pay = {"won": 1, "draw": 0, "lost": -1, "bust": -1}
+        self.assertEqual({run.outcome for run in runs}, set(pay))
         for run in runs:
             self.assertEqual(run.score, pay[run.outcome])
         self.assertAlmostEqual(
