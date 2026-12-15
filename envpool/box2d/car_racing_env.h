@@ -77,11 +77,9 @@ class CarRacingBox2dEnv : public RenderableEnv {
 
  protected:
   float lap_complete_percent_;
-  int max_episode_steps_, elapsed_step_{0};
   float reward_{0};
   float prev_reward_{0};
   float step_reward_{0};
-  bool done_{true};
 
   cv::Mat surf_;
   cv::Mat img_array_;
@@ -106,7 +104,7 @@ class CarRacingBox2dEnv : public RenderableEnv {
   [[nodiscard]] std::array<float, 20> CarWheelStates() const;
 
  public:
-  CarRacingBox2dEnv(int max_episode_steps, float lap_complete_percent);
+  explicit CarRacingBox2dEnv(float lap_complete_percent);
   std::pair<int, int> RenderSize(int width, int height) const override;
   void Render();
   void Render(int width, int height, int camera_id,
@@ -120,8 +118,7 @@ class CarRacingBox2dEnv : public RenderableEnv {
                           const std::array<float, 2>& translation, float angle,
                           bool clip = true);
   void CarRacingReset(std::mt19937* gen);
-  void CarRacingStep(std::mt19937* gen, float action0, float action1,
-                     float action2);
+  bool CarRacingStep(const float* action);
   void CreateImageArray();
 
  private:
@@ -133,8 +130,6 @@ class CarRacingBox2dEnv : public RenderableEnv {
                    const cv::Scalar& color);
   bool CreateTrack(std::mt19937* gen);
   void ResetBox2d(std::mt19937* gen);
-  void StepBox2d(std::mt19937* gen, float action0, float action1, float action2,
-                 bool isAction);
 };
 
 }  // namespace box2d

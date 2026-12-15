@@ -20,6 +20,7 @@ import numpy as np
 from absl.testing import absltest
 
 import envpool.mujoco.gym.registration as reg
+from envpool.python.seed_test_utils import check_seeded_resets
 from envpool.registration import make, make_dm, make_gym, make_spec
 
 _TASK_IDS = tuple(
@@ -206,7 +207,20 @@ class _MujocoGymDeterministicTest(absltest.TestCase):
     def test_registered_tasks(self) -> None:
         for task_id in _TASK_IDS:
             with self.subTest(task_id=task_id):
-                self.check(task_id)
+                if task_id == "Humanoid-v5":
+                    # The alignment test checks the paired running trajectory.
+                    fields = ("qpos0", "qvel0")
+                    check_seeded_resets(
+                        self,
+                        task_id,
+                        info_keys=fields,
+                        field_expectations=dict.fromkeys(
+                            fields, (True, True, True)
+                        ),
+                        min_resets=2,
+                    )
+                else:
+                    self.check(task_id)
 
 
 if __name__ == "__main__":

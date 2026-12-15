@@ -14,6 +14,7 @@
 """Official Gymnasium alignment tests for Box2D environments."""
 
 import math
+from contextlib import closing
 from typing import Any
 
 import gymnasium as gym
@@ -21,11 +22,18 @@ import numpy as np
 from absl.testing import absltest
 
 import envpool.box2d.registration  # noqa: F401
+from envpool.box2d.heuristic import LunarLander, LunarLanderContinuous
 from envpool.box2d.oracle import (
     lunar_draws,
     prepare_box2d_import,
     set_walker_terrain,
 )
+from envpool.heuristic_test_utils import (
+    check_heuristic,
+    check_pair,
+    check_spaces,
+)
+from envpool.python.protocol import GymnasiumStepReturn, InfoDict
 from envpool.python.render_test_utils import render_array
 from envpool.registration import make_gym
 
@@ -351,56 +359,75 @@ class Box2DOfficialAlignTest(absltest.TestCase):
             np.cov(draws.T), np.eye(draws.shape[1]) / 3, atol=0.09
         )
 
-    def test_lunar_lander_matches_official_from_launch_to_contact(self) -> None:
-        """Both simulations build their own terrain and resolve contacts."""
-        actions: dict[str, list[Any]] = {
-            "LunarLander-v3": [0, 2, 1, 3, 0, 2, 3, 1],
-            "LunarLanderContinuous-v3": [
-                np.array([0.0, 0.0], dtype=np.float32),
-                np.array([0.8, 0.0], dtype=np.float32),
-                np.array([-0.2, 0.9], dtype=np.float32),
-                np.array([0.5, -0.7], dtype=np.float32),
-            ],
-        }
-        for task_id, action_cycle in actions.items():
-            with self.subTest(task_id=task_id):
-                env = make_gym(task_id, num_envs=1, seed=3)
-                oracle = gym.make(task_id)
-                try:
-                    env_obs, info = env.reset()
-                    with lunar_draws(oracle, info, reset=True):
-                        expected, _ = oracle.reset()
-                    np.testing.assert_allclose(env_obs[0], expected, atol=2e-4)
-                    for step in range(env.config["max_episode_steps"]):
-                        action = action_cycle[step % len(action_cycle)]
-                        env_action = np.asarray([action])
-                        env_obs, env_rew, env_term, env_trunc, info = env.step(
-                            env_action
-                        )
-                        with lunar_draws(oracle, info):
-                            (
-                                oracle_obs,
-                                oracle_rew,
-                                oracle_term,
-                                oracle_trunc,
-                                _,
-                            ) = oracle.step(action)
-                        self.assert_rollout_close(
-                            task_id,
-                            env_obs,
-                            oracle_obs,
-                            env_rew,
-                            float(oracle_rew),
-                            env_term,
-                            oracle_term,
-                            env_trunc,
-                            oracle_trunc,
-                        )
-                        if bool(env_term[0] or env_trunc[0]):
-                            break
-                finally:
-                    env.close()
-                    oracle.close()
+    @staticmethod
+    def _reset_lander(oracle: Any, obs: np.ndarray, info: InfoDict) -> None:
+        with lunar_draws(oracle, info, reset=True):
+            expected, _ = oracle.reset()
+        np.testing.assert_allclose(obs[0], expected, atol=2e-4)
+
+    def _check_lander(
+        self, oracle: Any, action: Any, native: GymnasiumStepReturn
+    ) -> float:
+        obs, rew, term, trunc, info = native
+        with lunar_draws(oracle, info):
+            o, r, t, u, _ = oracle.step(action)
+        self.assert_rollout_close(
+            oracle.spec.id, obs, o, rew, float(r), term, t, trunc, u
+        )
+        return float(r)
+
+    def test_lunar_lander(self) -> None:
+        """Check both pilots through landing and score independent starts."""
+        for policy in (LunarLander(), LunarLanderContinuous()):
+            with self.subTest(task=policy.task):
+                episodes = check_heuristic(
+                    policy, 64, self._reset_lander, self._check_lander
+                )
+                self.assertGreaterEqual(
+                    np.mean([e.score for e in episodes]), 280
+                )
+                self.assertGreaterEqual(
+                    sum(e.outcome == "on_pad" for e in episodes), 62
+                )
+
+    def test_lander_modes_and_crash(self) -> None:
+        """Check both aliases and engine thresholds on a crash trajectory."""
+        # Pulse the engines and cut power. At exactly 0.5 the side engine
+        # stays off, and a negative command should never fire the main one.
+        for name, other, continuous, controls in (
+            ("LunarLander", "LunarLanderContinuous", False, [2, 1, 3, 0]),
+            (
+                "LunarLanderContinuous",
+                "LunarLander",
+                True,
+                [[0.8, 0], [-0.2, 0.9], [0.5, -0.7], [-1, 0.5]],
+            ),
+        ):
+            with (
+                self.subTest(task=name),
+                closing(gym.make(name + "-v3")) as oracle,
+                closing(make_gym(name + "-v2", seed=0)) as alias,
+                closing(
+                    make_gym(other + "-v3", seed=0, continuous=continuous)
+                ) as replay,
+            ):
+                initial = alias.reset()
+                np.testing.assert_equal(initial, replay.reset())
+                self._reset_lander(oracle, *initial)
+                for step in range(alias.config["max_episode_steps"]):
+                    action = np.array(
+                        [controls[min(step, len(controls) - 1)]],
+                        dtype=np.float32 if continuous else np.int32,
+                    )
+                    state = alias.step(action)
+                    np.testing.assert_equal(state, replay.step(action))
+                    self._check_lander(oracle, action[0], state)
+                    _, reward, term, trunc, _ = state
+                    if term[0] or trunc[0]:
+                        break
+                self.assertTrue(term[0])
+                self.assertFalse(trunc[0])
+                self.assertEqual(reward[0], -100)
 
     def test_bipedal_walker_rollout_matches_official_after_reset_state_sync(
         self,
@@ -413,18 +440,20 @@ class Box2DOfficialAlignTest(absltest.TestCase):
         ]
         for task_id in ("BipedalWalker-v3", "BipedalWalkerHardcore-v3"):
             with self.subTest(task_id=task_id):
-                env = make_gym(task_id, num_envs=1, seed=5)
+                env = make_gym(task_id, num_envs=2, seed=[5, 5])
                 oracle = gym.make(task_id)
                 try:
+                    check_spaces(oracle, env)
                     env_obs, info = env.reset()
+                    check_pair((env_obs, info))
                     oracle.reset(seed=0)
                     base = _unwrap(oracle)
                     _patch_bipedal_walker(base, info)
                     for step in range(120):
                         action = action_cycle[step % len(action_cycle)]
-                        env_obs, env_rew, env_term, env_trunc, info = env.step(
-                            np.asarray([action])
-                        )
+                        state = env.step(np.stack([action, action]))
+                        check_pair(state)
+                        env_obs, env_rew, env_term, env_trunc, info = state
                         (
                             oracle_obs,
                             oracle_rew,
@@ -459,18 +488,20 @@ class Box2DOfficialAlignTest(absltest.TestCase):
             np.array([-0.2, 0.5, 0.0], dtype=np.float32),
             np.array([0.0, 0.2, 0.2], dtype=np.float32),
         ]
-        env = make_gym("CarRacing-v3", num_envs=1, seed=7)
+        env = make_gym("CarRacing-v3", num_envs=2, seed=[7, 7])
         oracle = gym.make("CarRacing-v3", render_mode="state_pixels")
         try:
+            check_spaces(oracle, env)
             env_obs, info = env.reset()
+            check_pair((env_obs, info))
             oracle.reset(seed=0)
             base = _unwrap(oracle)
             _patch_car_racing(base, info)
             for step in range(80):
                 action = action_cycle[step % len(action_cycle)]
-                env_obs, env_rew, env_term, env_trunc, info = env.step(
-                    np.asarray([action])
-                )
+                state = env.step(np.stack([action, action]))
+                check_pair(state)
+                env_obs, env_rew, env_term, env_trunc, info = state
                 (
                     oracle_obs,
                     oracle_rew,

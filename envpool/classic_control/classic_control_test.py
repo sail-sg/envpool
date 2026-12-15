@@ -14,31 +14,30 @@
 """Unit tests for classic control environments."""
 
 from contextlib import closing
-from typing import Any, cast, no_type_check
+from typing import Any, cast
 
 import gymnasium as gym
 import numpy as np
 from absl.testing import absltest
 
 import envpool.classic_control.registration  # noqa: F401
+from envpool.classic_control.heuristic import CartPole, MountainCar
+from envpool.heuristic_test_utils import check_heuristic, check_spaces
+from envpool.python.protocol import GymnasiumStepReturn, InfoDict
 from envpool.python.seed_test_utils import check_seeded_resets
 from envpool.registration import make_gym
 
 
 class _ClassicControlEnvPoolTest(absltest.TestCase):
-    @no_type_check
-    def run_space_check(self, env0: gym.Env, env1: Any) -> None:
-        """Check if envpool.observation_space == gym.make().observation_space."""
-        obs0, obs1 = env0.observation_space, env1.observation_space
-        np.testing.assert_allclose(obs0.low, obs1.low)
-        np.testing.assert_allclose(obs0.high, obs1.high)
-
     def run_deterministic_check(self, task_id: str) -> None:
         check_seeded_resets(self, task_id)
         with (
             closing(make_gym(task_id, num_envs=4, seed=0)) as left,
             closing(make_gym(task_id, num_envs=4, seed=0)) as right,
         ):
+            if task_id != "Pendulum-v0":  # no longer registered in Gymnasium
+                with closing(gym.make(task_id)) as oracle:
+                    check_spaces(oracle, left)
             np.testing.assert_array_equal(left.reset()[0], right.reset()[0])
             space = left.action_space
             space.seed(0)
@@ -61,29 +60,75 @@ class _ClassicControlEnvPoolTest(absltest.TestCase):
                     break
             self.assertTrue((resets >= 2).all(), task_id)
 
-    def run_align_check(self, env0: gym.Env, env1: Any, reset_fn: Any) -> None:
-        for i in range(10):
-            env0.action_space.seed(i)
-            reset_fn(env0, env1)
-            d0 = False
-            while not d0:
-                a = env0.action_space.sample()
-                o0, r0, term0, trunc0, _ = env0.step(a)
-                d0 = np.logical_or(term0, trunc0)
-                o1, r1, term1, trunc1, _ = env1.step(
-                    np.array([a]), np.array([0])
-                )
-                np.testing.assert_allclose(o0, o1[0], atol=1e-4)
-                np.testing.assert_allclose(np.asarray(r0), r1[0])
-                self.assertEqual(term0, term1[0])
-                self.assertEqual(trunc0, trunc1[0])
+    @staticmethod
+    def _reset_oracle(oracle: Any, obs: np.ndarray, info: InfoDict) -> None:
+        oracle.reset()
+        if oracle.spec.id.startswith("MountainCar"):
+            oracle.unwrapped.state[0] = info["position"][0]
+        else:
+            oracle.unwrapped.state = obs[0].astype(np.float64)
+
+    def _check_step(
+        self, oracle: Any, action: Any, native: GymnasiumStepReturn
+    ) -> float:
+        obs, reward, term, trunc, info = native
+        o, r, terminated, truncated, _ = oracle.step(action)
+        # Continuous MountainCar rounds its state to float32 at each Gym
+        # step. Over 999 steps the position can drift by a few millionths.
+        np.testing.assert_allclose(obs[0], o, atol=1e-5)
+        np.testing.assert_allclose(reward[0], r)
+        self.assertEqual(term[0], terminated)
+        self.assertEqual(trunc[0], truncated)
+        # The unstable pole amplifies rounding of its float32 observation.
+        # Compare before reinitializing the next second of open-loop motion.
+        if (
+            oracle.spec.id == "CartPole-v1"
+            and info["elapsed_step"][0] % 50 == 0
+        ):
+            oracle.unwrapped.state = obs[0].astype(np.float64)
+        return float(r)
 
     def test_cartpole(self) -> None:
-        env0 = gym.make("CartPole-v1")
-        env1 = make_gym("CartPole-v1")
-        self.run_space_check(env0, env1)
-        for task_id in ("CartPole-v0", "CartPole-v1"):
-            self.run_deterministic_check(task_id)
+        check_seeded_resets(self, "CartPole-v1")
+        for episode in check_heuristic(
+            CartPole(), 4, self._reset_oracle, self._check_step
+        ):
+            self.assertEqual(episode.outcome, "balanced")
+            self.assertEqual(episode.steps, 500)
+            self.assertEqual(episode.score, 500)
+
+    def test_cartpole_episode_ends(self) -> None:
+        check_seeded_resets(self, "CartPole-v0")
+        policy = CartPole()
+        with closing(make_gym("CartPole-v0", num_envs=3, seed=[0] * 3)) as pool:
+            obs, _ = pool.reset()
+            ended = np.zeros(3, dtype=bool)
+            reset = np.zeros(3, dtype=bool)
+            for step in range(1, 201):
+                # Drop one pole, balance one beyond the end of the track
+                # and keep the third upright through v0's shorter time limit.
+                target = obs.copy()
+                if not ended[1]:
+                    target[1, 0] -= 3
+                action = policy(target, step - 1)
+                if not ended[0]:
+                    action[0] = 0
+                obs, reward, term, trunc, info = pool.step(action)
+                np.testing.assert_array_equal(info["elapsed_step"] == 0, reset)
+                np.testing.assert_array_equal(reward, ~reset)
+                np.testing.assert_array_equal(
+                    trunc, [False, False, step == 200]
+                )
+                if term[0]:
+                    self.assertGreater(abs(obs[0, 2]), np.pi / 15)
+                    self.assertLess(abs(obs[0, 0]), 2.4)
+                if term[1]:
+                    self.assertGreater(abs(obs[1, 0]), 2.4)
+                    self.assertLess(abs(obs[1, 2]), np.pi / 15)
+                self.assertFalse((term & ended).any())
+                ended |= term
+                reset = term
+            np.testing.assert_array_equal(ended, [True, True, False])
 
     def test_cartpole_gymnasium_vector_wrapper(self) -> None:
         num_envs = 4
@@ -124,9 +169,6 @@ class _ClassicControlEnvPoolTest(absltest.TestCase):
             wrapped.close()
 
     def test_pendulum(self) -> None:
-        env0 = gym.make("Pendulum-v1")
-        env1 = make_gym("Pendulum-v1")
-        self.run_space_check(env0, env1)
         for task_id in ("Pendulum-v0", "Pendulum-v1"):
             self.run_deterministic_check(task_id)
 
@@ -155,24 +197,43 @@ class _ClassicControlEnvPoolTest(absltest.TestCase):
                     self.fail("Pendulum did not reach the speed limit")
 
     def test_mountain_car(self) -> None:
-        self.run_deterministic_check("MountainCar-v0")
-        self.run_deterministic_check("MountainCarContinuous-v0")
+        check_seeded_resets(self, "MountainCar-v0")
+        episodes = check_heuristic(
+            MountainCar(), 64, self._reset_oracle, self._check_step
+        )
+        for episode in episodes:
+            self.assertEqual(episode.outcome, "summit")
+            self.assertEqual(episode.score, -episode.steps)
+        self.assertGreaterEqual(np.mean([e.score for e in episodes]), -100)
 
-        @no_type_check
-        def reset_fn(env0: gym.Env, env1: Any) -> None:
-            env0.reset()
-            _, info = env1.reset()
-            env0.unwrapped.state[0] = info["position"][0]
+    def test_mountain_car_neutral_and_timeout(self) -> None:
+        task = "MountainCar-v0"
+        with (
+            closing(gym.make(task)) as oracle,
+            closing(make_gym(task, seed=0)) as pool,
+        ):
+            self._reset_oracle(oracle, *pool.reset())
+            # The policy never uses neutral. Release the throttle before
+            # building enough momentum to reach the goal.
+            for action in [2, 0] + [1] * 198:
+                native = pool.step(np.array([action]))
+                self._check_step(oracle, action, native)
+            self.assertFalse(native[2][0])
+            self.assertTrue(native[3][0])
 
-        env0 = gym.make("MountainCar-v0")
-        env1 = make_gym("MountainCar-v0")
-        self.run_space_check(env0, env1)
-        self.run_align_check(env0, env1, reset_fn)
-
-        env0 = gym.make("MountainCarContinuous-v0")
-        env1 = make_gym("MountainCarContinuous-v0")
-        self.run_space_check(env0, env1)
-        self.run_align_check(env0, env1, reset_fn)
+    def test_continuous_mountain_car(self) -> None:
+        task = "MountainCarContinuous-v0"
+        self.run_deterministic_check(task)
+        with closing(gym.make(task)) as oracle, closing(make_gym(task)) as pool:
+            for i in range(10):
+                oracle.action_space.seed(i)
+                self._reset_oracle(oracle, *pool.reset())
+                while True:
+                    action = oracle.action_space.sample()
+                    native = pool.step(np.array([action]))
+                    self._check_step(oracle, action, native)
+                    if native[2][0] or native[3][0]:
+                        break
 
     def test_continuous_mountain_car_wall(self) -> None:
         name = "MountainCarContinuous-v0"
@@ -196,10 +257,6 @@ class _ClassicControlEnvPoolTest(absltest.TestCase):
 
     def test_acrobot(self) -> None:
         self.run_deterministic_check("Acrobot-v1")
-
-        env0 = gym.make("Acrobot-v1")
-        env1 = make_gym("Acrobot-v1")
-        self.run_space_check(env0, env1)
 
 
 if __name__ == "__main__":

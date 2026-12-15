@@ -115,9 +115,8 @@ class BipedalWalkerBox2dEnv : public RenderableEnv, protected WalkerWorld {
   friend class BipedalWalkerContactDetector;
 
  protected:
-  int max_episode_steps_, elapsed_step_;
   float reward_, prev_shaping_;
-  bool hardcore_, done_{true};
+  bool hardcore_, game_over_{false};
   std::array<float, 24> obs_;
   // info
   float scroll_;
@@ -130,18 +129,15 @@ class BipedalWalkerBox2dEnv : public RenderableEnv, protected WalkerWorld {
   [[nodiscard]] std::vector<float> CloudPolyState() const;
 
  public:
-  BipedalWalkerBox2dEnv(bool hardcore, int max_episode_steps);
+  explicit BipedalWalkerBox2dEnv(bool hardcore);
   void BipedalWalkerReset(std::mt19937* gen);
-  void BipedalWalkerStep(std::mt19937* gen, float action0, float action1,
-                         float action2, float action3);
+  bool BipedalWalkerStep(const float* action);
   std::pair<int, int> RenderSize(int width, int height) const override;
   void Render(int width, int height, int camera_id,
               unsigned char* rgb) override;
 
  private:
   void ResetBox2d(std::mt19937* gen);
-  void StepBox2d(std::mt19937* gen, float action0, float action1, float action2,
-                 float action3);
 };
 
 class BipedalWalkerContactDetector : public b2ContactListener {

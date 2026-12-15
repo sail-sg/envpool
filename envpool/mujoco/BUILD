@@ -70,7 +70,7 @@ py_library(
     name = "mujoco_oracle",
     srcs = ["oracle.py"],
     data = select({
-        # Linux oracle bindings must keep the pinned pip MuJoCo library.
+        # Linux suites can opt in via a direct data dependency.
         "//:linux": [],
         "//conditions:default": ["@mujoco//:mujoco_shared_lib"],
     }),
@@ -600,6 +600,16 @@ py_library(
 )
 
 py_library(
+    name = "mujoco_gym_heuristic",
+    srcs = ["gym/heuristic.py"],
+    deps = [
+        "//envpool:heuristic",
+        "//envpool/python:protocol",
+        requirement("numpy"),
+    ],
+)
+
+py_library(
     name = "mujoco_gym_registration",
     srcs = ["gym/registration.py"],
     imports = ["../.."],
@@ -1047,6 +1057,7 @@ py_test(
     deps = [
         ":mujoco_gym",
         ":mujoco_gym_registration",
+        "//envpool/python:seed_test_utils",
         requirement("numpy"),
         requirement("absl-py"),
         requirement("gymnasium"),
@@ -1057,11 +1068,15 @@ py_test(
     name = "mujoco_gym_align_test",
     size = "enormous",
     srcs = ["gym/mujoco_gym_align_test.py"],
+    data = ["@mujoco//:mujoco_shared_lib"],
     imports = ["../.."],
     deps = [
         ":mujoco_gym",
+        ":mujoco_gym_heuristic",
         ":mujoco_gym_registration",
         ":mujoco_oracle",
+        "//envpool:heuristic_test_utils",
+        "//envpool/python:protocol",
         requirement("numpy"),
         requirement("absl-py"),
         requirement("gymnasium"),

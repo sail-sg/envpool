@@ -37,6 +37,7 @@ class CarRacingEnvFns {
   static decltype(auto) StateSpec(const Config& conf) {
 #ifdef ENVPOOL_TEST
     return MakeDict(
+        TerminationSpec(conf),
         "obs"_.Bind(Spec<uint8_t>({96, 96, 3}, {0, 255})),
         "info:tile_visited_count"_.Bind(Spec<int>({-1})),
         "info:car_fuel_spent"_.Bind(Spec<float>({-1})),
@@ -55,7 +56,8 @@ class CarRacingEnvFns {
         "info:car_time"_.Bind(Spec<float>({-1})),
         "info:new_lap"_.Bind(Spec<float>({-1})));
 #else
-    return MakeDict("obs"_.Bind(Spec<uint8_t>({96, 96, 3}, {0, 255})));
+    return MakeDict(TerminationSpec(conf),
+                    "obs"_.Bind(Spec<uint8_t>({96, 96, 3}, {0, 255})));
 #endif
   }
   template <typename Config>
@@ -66,30 +68,26 @@ class CarRacingEnvFns {
 
 using CarRacingEnvSpec = EnvSpec<CarRacingEnvFns>;
 
-class CarRacingEnv : public Env<CarRacingEnvSpec>, public CarRacingBox2dEnv {
+class CarRacingEnv : public TimeLimitEnv<CarRacingEnvSpec>,
+                     public CarRacingBox2dEnv {
  public:
   CarRacingEnv(const Spec& spec, int env_id)
-      : Env<CarRacingEnvSpec>(spec, env_id),
-        CarRacingBox2dEnv(spec.config["max_episode_steps"_],
-                          spec.config["lap_complete_percent"_]) {}
-
-  bool IsDone() override { return done_; }
+      : TimeLimitEnv<CarRacingEnvSpec>(spec, env_id),
+        CarRacingBox2dEnv(spec.config["lap_complete_percent"_]) {}
 
   void Reset() override {
     CarRacingReset(&gen_);
-    WriteState();
+    WriteState(false);
   }
 
   void Step(const Action& action) override {
-    CarRacingStep(&gen_, action["action"_][0], action["action"_][1],
-                  action["action"_][2]);
-    WriteState();
+    const auto* controls = static_cast<const float*>(action["action"_].Data());
+    WriteState(CarRacingStep(controls));
   }
 
  private:
-  void WriteState() {
-    auto state = Allocate();
-    state["reward"_] = step_reward_;
+  void WriteState(bool terminated) {
+    auto state = Transition(step_reward_, terminated);
     CreateImageArray();
     state["obs"_].Assign(img_array_.data, 96 * 96 * 3);
 #ifdef ENVPOOL_TEST

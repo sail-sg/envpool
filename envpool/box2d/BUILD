@@ -72,6 +72,15 @@ py_library(
 )
 
 py_library(
+    name = "heuristic",
+    srcs = ["heuristic.py"],
+    deps = [
+        "//envpool:heuristic",
+        requirement("numpy"),
+    ],
+)
+
+py_library(
     name = "oracle",
     testonly = True,
     srcs = ["oracle.py"],
@@ -86,7 +95,10 @@ py_test(
     deps = [
         ":box2d",
         ":box2d_registration",
+        ":heuristic",
         ":oracle",
+        "//envpool:heuristic_test_utils",
+        "//envpool/python:protocol",
         "//envpool/python:render_test_utils",
         requirement("absl-py"),
         requirement("box2d"),
@@ -104,6 +116,7 @@ py_test(
     deps = [
         ":box2d",
         ":box2d_registration",
+        "//envpool/python:seed_test_utils",
         requirement("absl-py"),
         requirement("numpy"),
     ],
@@ -135,11 +148,7 @@ py_test(
     deps = [
         ":box2d",
         ":box2d_registration",
-        ":oracle",
         requirement("absl-py"),
-        requirement("box2d"),
-        requirement("gymnasium"),
-        requirement("pygame-ce"),
         requirement("numpy"),
     ],
 )
