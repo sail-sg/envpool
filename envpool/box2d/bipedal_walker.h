@@ -18,6 +18,7 @@
 #define ENVPOOL_BOX2D_BIPEDAL_WALKER_H_
 
 #include <cmath>
+#include <memory>
 #include <vector>
 
 #include "envpool/box2d/bipedal_walker_env.h"
@@ -91,13 +92,12 @@ class BipedalWalkerEnv : public TimeLimitEnv<BipedalWalkerEnvSpec>,
     state["info:game_over"_] = game_over_ ? 1.0f : 0.0f;
     state["info:initial_force"_] = initial_force_;
 
-    auto* polygons = new TArray<float>(::Spec<float>(
+    Container<float>& polygons = state["info:obstacles"_];
+    polygons = std::make_unique<TArray<float>>(::Spec<float>(
         std::vector<int>{static_cast<int>(obstacles_.size() / 8), 4, 2}));
     if (!obstacles_.empty()) {
       polygons->Assign(obstacles_.data(), obstacles_.size());
     }
-    Container<float>& slot = state["info:obstacles"_];
-    slot.reset(polygons);
 #endif
   }
 };

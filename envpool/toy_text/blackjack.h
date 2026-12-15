@@ -19,6 +19,7 @@
 #define ENVPOOL_TOY_TEXT_BLACKJACK_H_
 
 #include <algorithm>
+#include <memory>
 #include <random>
 #include <utility>
 #include <vector>
@@ -89,9 +90,12 @@ class BlackjackEnv : public TimeLimitEnv<BlackjackEnvSpec> {
       dealer = HandValue(dealer_).first;
     }
     const int player = HandValue(player_).first;
-    float reward = dealer > 21 || player > dealer
-                       ? 1.0f
-                       : (player == dealer ? 0.0f : -1.0f);
+    float reward = 0.0f;
+    if (dealer > 21 || player > dealer) {
+      reward = 1.0f;
+    } else if (player < dealer) {
+      reward = -1.0f;
+    }
     if (sab_ && IsNatural(player_) && !IsNatural(dealer_)) {
       reward = 1.0;
     } else if (!sab_ && natural_ && IsNatural(player_) && reward == 1.0) {
@@ -111,8 +115,8 @@ class BlackjackEnv : public TimeLimitEnv<BlackjackEnvSpec> {
     // Gymnasium deals the dealer's two cards first, then draws for the
     // player until they stick. Replay only those random inputs.
     Container<int>& cards = state["info:cards"_];
-    cards.reset(new TArray<int>(
-        ::Spec<int>({static_cast<int>(dealer_.size() + player_.size())})));
+    cards = std::make_unique<TArray<int>>(
+        ::Spec<int>({static_cast<int>(dealer_.size() + player_.size())}));
     auto* out = static_cast<int*>(cards->Data());
     out = std::copy_n(dealer_.begin(), 2, out);
     out = std::copy(player_.begin(), player_.end(), out);

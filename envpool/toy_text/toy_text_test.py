@@ -363,17 +363,17 @@ class _ToyTextEnvTest(parameterized.TestCase):
             self.assertTrue(((1 <= cards) & (cards <= 10)).all())
             self.assertAlmostEqual(np.mean(cards == 10), 4 / 13, delta=0.12)
             total, dealer, soft = obs.T
-            obs, reward, term, trunc, _ = pool.step(
+            obs, reward, term, trunc, info = pool.step(
                 np.ones(len(obs), dtype=int)
             )
             new_total, upcard, usable = obs.T
-            # Removing the ten-point ace bonus recovers the actual draw.
-            raw = new_total - 10 * usable
-            draw = raw - (total - 10 * soft)
+            draw = np.stack(info["cards"])[:, -1]
             self.assertTrue(((draw >= 1) & (draw <= 10)).all())
+            raw = total - 10 * soft + draw
             np.testing.assert_array_equal(
                 usable, ((soft != 0) | (draw == 1)) & (raw <= 11)
             )
+            np.testing.assert_array_equal(new_total, raw + 10 * usable)
             np.testing.assert_array_equal(upcard, dealer)
             np.testing.assert_array_equal(term, new_total > 21)
             self.assertTrue(trunc.all())
