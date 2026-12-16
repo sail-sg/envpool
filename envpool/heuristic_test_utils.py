@@ -15,13 +15,13 @@
 """Check a scored rollout against a duplicate seed and a Gymnasium oracle."""
 
 from collections.abc import Callable
-from contextlib import closing
+from contextlib import closing, nullcontext
 from typing import Any
 
 import gymnasium as gym
 import numpy as np
 
-from envpool.heuristic import Episode, Heuristic
+from envpool.heuristic import Episode, Heuristic, rollout
 from envpool.python.protocol import (
     GymnasiumResetReturn,
     GymnasiumStepReturn,
@@ -31,8 +31,20 @@ from envpool.registration import make_dm, make_gymnasium
 
 
 def check_spaces(oracle: Any, pool: Any) -> None:
-    """Compare the public spaces, allowing for MuJoCo's double controls."""
-    assert pool.observation_space == oracle.observation_space
+    """Compare spaces, allowing packed discrete observations and double controls."""
+    actual, expected = pool.observation_space, oracle.observation_space
+    if isinstance(expected, gym.spaces.Tuple) and isinstance(
+        actual, gym.spaces.Box
+    ):
+        # Discrete components can arrive as a single integer vector.
+        assert actual.shape == (len(expected.spaces),)
+        assert np.issubdtype(actual.dtype, np.integer)
+        for i, part in enumerate(expected.spaces):
+            assert isinstance(part, gym.spaces.Discrete)
+            assert actual.low[i] == part.start
+            assert actual.high[i] == part.start + part.n - 1
+    else:
+        assert actual == expected
     actual, expected = pool.action_space, oracle.action_space
     if isinstance(expected, gym.spaces.Box):
         assert actual.shape == expected.shape
@@ -56,10 +68,14 @@ def check_pair(state: GymnasiumResetReturn | GymnasiumStepReturn) -> None:
 def check_heuristic(
     policy: Heuristic,
     count: int,
-    reset_oracle: Callable[[Any, np.ndarray, InfoDict], None],
-    check_step: Callable[[Any, Any, GymnasiumStepReturn], float],
+    reset_oracle: Callable[[Any, np.ndarray, InfoDict], None] | None = None,
+    check_step: Callable[[Any, Any, GymnasiumStepReturn], float] | None = None,
+    *,
+    reference: str | None = None,
+    score_atol: float = 1e-4,
+    record_info: Callable[[InfoDict], None] | None = None,
 ) -> list[Episode]:
-    """Score randomized starts once each and replay seed 0 in Gymnasium."""
+    """Score unique seeds, replay seed 0 and use the oracle when available."""
     seeds = [0, *range(count)]
     short_limit = 8
     with (
@@ -68,18 +84,22 @@ def check_heuristic(
                 policy.task, num_envs=len(seeds), num_threads=4, seed=seeds
             )
         ) as pool,
-        closing(gym.make(policy.task)) as oracle,
+        (
+            closing(gym.make(reference or policy.task))
+            if reset_oracle
+            else nullcontext()
+        ) as oracle,
         closing(
             make_dm(policy.task, seed=1, max_episode_steps=short_limit)
         ) as dm,
     ):
-        check_spaces(oracle, pool)
         space = pool.action_space
         initial = pool.reset()
         obs, info = initial
         check_pair(initial)
-        assert np.any(obs[2:] != obs[0])
-        reset_oracle(oracle, obs, info)
+        if reset_oracle is not None:
+            check_spaces(oracle, pool)
+            reset_oracle(oracle, obs, info)
         np.testing.assert_array_equal(dm.reset().observation.obs[0], obs[2])
         limit = pool.config["max_episode_steps"]
         step = 0
@@ -103,39 +123,43 @@ def check_heuristic(
             np.testing.assert_array_equal(info["env_id"], ids)
             np.testing.assert_array_equal(info["elapsed_step"], step)
             np.testing.assert_array_equal(truncated, step == limit)
+            # Other slots can outlast the oracle episode.
+            if record_info is not None:
+                record_info(info)
             if ids[0] == 0:
                 check_pair(native)
                 np.testing.assert_array_equal(action[0], action[1])
-                oracle_return += check_step(oracle, action[0], native)
+                if check_step is not None:
+                    oracle_return += check_step(oracle, action[0], native)
             # Replay seed 1 in a different pool and slot. A shorter time
             # limit must preserve the final transition and allow bootstrapping.
-            if step <= short_limit:
-                assert ids[2] == 2 and not terminated[2]
-                ts = dm.step(action[2:3])
-                np.testing.assert_array_equal(ts.observation.obs[0], state[2])
-                assert ts.reward[0] == reward[2]
-                assert ts.last()[0] == (step == short_limit)
-                assert ts.discount[0] == 1
+            if step <= short_limit and 2 in ids:
+                row = np.flatnonzero(ids == 2)[0]
+                ts = dm.step(action[row : row + 1])
+                np.testing.assert_array_equal(ts.observation.obs[0], state[row])
+                assert ts.reward[0] == reward[row]
+                assert ts.last()[0] == (terminated[row] or step == short_limit)
+                assert ts.discount[0] == 1 - int(terminated[row])
             return native
 
-        episodes = policy._rollout(seeds, initial, advance)
+        episodes = rollout(policy, seeds, initial, advance)
         assert episodes[0] == episodes[1]
         # Native per-step rewards are float32, even for float64 physics.
-        np.testing.assert_allclose(
-            episodes[1].score, oracle_return, rtol=1e-6, atol=1e-4
-        )
+        if check_step is not None:
+            np.testing.assert_allclose(
+                episodes[1].score, oracle_return, rtol=1e-6, atol=score_atol
+            )
         # Explicitly reset one copy. Stepping the other finished slots must
         # reset them without losing the first observation or applying an action.
         explicit, _ = pool.reset(np.array([0]))
+        action = policy(explicit, 0)
         ids = np.arange(1, len(seeds))
         again, reward, terminated, truncated, info = pool.step(
-            policy(obs[1:], 0), ids
+            np.repeat(action, len(ids), axis=0), ids
         )
         np.testing.assert_array_equal(info["env_id"], ids)
         np.testing.assert_array_equal(again[:1], explicit)
         assert not (terminated | truncated).any()
         assert not info["elapsed_step"].any() and not reward.any()
-        assert np.any(again[0] != obs[0])
-        action = policy(np.repeat(explicit, 2, axis=0), 0)
-        check_pair(pool.step(action, np.array([0, 1])))
+        check_pair(pool.step(np.repeat(action, 2, axis=0), np.array([0, 1])))
         return episodes[1:]

@@ -74,31 +74,6 @@ std::pair<int, int> BipedalWalkerBox2dEnv::RenderSize(int width,
           height > 0 ? height : static_cast<int>(kViewportH)};
 }
 
-std::array<float, 7> BipedalWalkerBox2dEnv::BodyState(
-    const b2Body* body) const {
-  const auto pos = body->GetPosition();
-  const auto vel = body->GetLinearVelocity();
-  return {pos.x,
-          pos.y,
-          body->GetAngle(),
-          vel.x,
-          vel.y,
-          body->GetAngularVelocity(),
-          body->IsAwake() ? 1.0f : 0.0f};
-}
-
-std::vector<float> BipedalWalkerBox2dEnv::CloudPolyState() const {
-  std::vector<float> data;
-  data.reserve(cloud_poly_.size() * 5 * 2);
-  for (const auto& cloud : cloud_poly_) {
-    for (const auto& point : cloud.points) {
-      data.emplace_back(point.x);
-      data.emplace_back(point.y);
-    }
-  }
-  return data;
-}
-
 void WalkerWorld::CreateTerrain(std::vector<b2Vec2> poly) {
   b2BodyDef bd;
   bd.type = b2_staticBody;
@@ -128,6 +103,33 @@ void BipedalWalkerBox2dEnv::ResetBox2d(std::mt19937* gen) {
   listener_ = std::make_unique<BipedalWalkerContactDetector>(this);
   world_->SetContactListener(listener_.get());
   GenerateTerrain(gen, kTerrainLength, hardcore_);
+#ifdef ENVPOOL_TEST
+  // Export fixtures in creation order and world coordinates. Scaling the
+  // vertices to display pixels changes contacts when replaying a long walk.
+  terrain_edges_.clear();
+  obstacles_.clear();
+  for (auto it = terrain_.rbegin(); it != terrain_.rend(); ++it) {
+    const auto* shape = (*it)->GetFixtureList()->GetShape();
+    if (shape->GetType() == b2Shape::e_edge) {
+      const auto* edge = static_cast<const b2EdgeShape*>(shape);
+      terrain_edges_.insert(terrain_edges_.end(),
+                            {edge->m_vertex1.x, edge->m_vertex1.y,
+                             edge->m_vertex2.x, edge->m_vertex2.y});
+    } else {
+      const auto* poly = static_cast<const b2PolygonShape*>(shape);
+      for (int i = 0; i < poly->m_count; ++i) {
+        obstacles_.push_back(poly->m_vertices[i].x);
+        obstacles_.push_back(poly->m_vertices[i].y);
+      }
+    }
+  }
+  clouds_.clear();
+  for (const auto& cloud : cloud_poly_) {
+    for (const auto& point : cloud.points) {
+      clouds_.insert(clouds_.end(), {point.x, point.y});
+    }
+  }
+#endif
   b2Filter filter;
   filter.categoryBits = 0x0020;
   filter.maskBits = 0x0001;
@@ -416,54 +418,6 @@ bool BipedalWalkerBox2dEnv::BipedalWalkerStep(const float* action) {
   }
 
   scroll_ = pos.x - static_cast<float>(kViewportW / kScaleDouble / 5);
-#ifdef ENVPOOL_TEST
-  // info
-  terrain_edge_path2_.clear();
-  terrain_poly_path4_.clear();
-  leg_path4_.clear();
-  hull_path5_.clear();
-  // terrain
-  for (auto* b : terrain_) {
-    b2Fixture& f = b->GetFixtureList()[0];
-    auto trans = f.GetBody()->GetTransform();
-    if (f.GetShape()->GetType() == 1) {
-      auto* shape = static_cast<b2EdgeShape*>(f.GetShape());
-      b2Vec2 v1 = kScaleFloat * b2Mul(trans, shape->m_vertex1);
-      b2Vec2 v2 = kScaleFloat * b2Mul(trans, shape->m_vertex2);
-      terrain_edge_path2_.emplace_back(v1.x);
-      terrain_edge_path2_.emplace_back(v1.y);
-      terrain_edge_path2_.emplace_back(v2.x);
-      terrain_edge_path2_.emplace_back(v2.y);
-    } else {
-      auto* shape = static_cast<b2PolygonShape*>(f.GetShape());
-      for (int i = 0; i < shape->m_count; ++i) {
-        b2Vec2 v = kScaleFloat * b2Mul(trans, shape->m_vertices[i]);
-        terrain_poly_path4_.emplace_back(v.x);
-        terrain_poly_path4_.emplace_back(v.y);
-      }
-    }
-  }
-  // legs
-  for (auto* b : walker_.legs) {
-    b2Fixture& f = b->GetFixtureList()[0];
-    auto trans = f.GetBody()->GetTransform();
-    auto* shape = static_cast<b2PolygonShape*>(f.GetShape());
-    for (int i = 0; i < shape->m_count; ++i) {
-      b2Vec2 v = kScaleFloat * b2Mul(trans, shape->m_vertices[i]);
-      leg_path4_.emplace_back(v.x);
-      leg_path4_.emplace_back(v.y);
-    }
-  }
-  // hull
-  b2Fixture& f = walker_.hull->GetFixtureList()[0];
-  auto trans = f.GetBody()->GetTransform();
-  auto* shape = static_cast<b2PolygonShape*>(f.GetShape());
-  for (int i = 0; i < shape->m_count; ++i) {
-    b2Vec2 v = kScaleFloat * b2Mul(trans, shape->m_vertices[i]);
-    hull_path5_.emplace_back(v.x);
-    hull_path5_.emplace_back(v.y);
-  }
-#endif
   return failed || pos.x > (kTerrainLength - kTerrainGrass) * kTerrainStep;
 }
 

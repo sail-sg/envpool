@@ -37,7 +37,8 @@ class CliffWalkingEnvFns {
   }
   template <typename Config>
   static decltype(auto) StateSpec(const Config& conf) {
-    return MakeDict("obs"_.Bind(Spec<int>({-1}, {0, 47})),
+    return MakeDict(TerminationSpec(conf),
+                    "obs"_.Bind(Spec<int>({-1}, {0, 47})),
                     "info:prob"_.Bind(Spec<float>({-1})));
   }
   template <typename Config>
@@ -48,23 +49,19 @@ class CliffWalkingEnvFns {
 
 using CliffWalkingEnvSpec = EnvSpec<CliffWalkingEnvFns>;
 
-class CliffWalkingEnv : public Env<CliffWalkingEnvSpec> {
+class CliffWalkingEnv : public TimeLimitEnv<CliffWalkingEnvSpec> {
  protected:
   int x_, y_;
   bool is_slippery_;
-  bool done_{true};
 
  public:
   CliffWalkingEnv(const Spec& spec, int env_id)
-      : Env<CliffWalkingEnvSpec>(spec, env_id),
+      : TimeLimitEnv<CliffWalkingEnvSpec>(spec, env_id),
         is_slippery_(spec.config["is_slippery"_]) {}
-
-  bool IsDone() override { return done_; }
 
   void Reset() override {
     x_ = 3;
     y_ = 0;
-    done_ = false;
     WriteState(0.0, 1.0f);
   }
 
@@ -87,9 +84,6 @@ class CliffWalkingEnv : public Env<CliffWalkingEnvSpec> {
       x_ = 3;
       y_ = 0;
     }
-    if (x_ == 3 && y_ == 11) {
-      done_ = true;
-    }
     WriteState(reward, is_slippery_ ? 1.0f / 3.0f : 1.0f);
   }
 
@@ -104,9 +98,8 @@ class CliffWalkingEnv : public Env<CliffWalkingEnvSpec> {
   }
 
   void WriteState(float reward, float prob) {
-    auto state = Allocate();
+    auto state = Transition(reward, x_ == 3 && y_ == 11);
     state["obs"_] = x_ * 12 + y_;
-    state["reward"_] = reward;
     state["info:prob"_] = prob;
   }
 };

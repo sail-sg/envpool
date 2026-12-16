@@ -19,9 +19,9 @@
 #define ENVPOOL_TOY_TEXT_BLACKJACK_H_
 
 #include <algorithm>
-#include <cmath>
+#include <memory>
 #include <random>
-#include <string>
+#include <utility>
 #include <vector>
 
 #include "envpool/core/async_envpool.h"
@@ -36,7 +36,14 @@ class BlackjackEnvFns {
   }
   template <typename Config>
   static decltype(auto) StateSpec(const Config& conf) {
-    return MakeDict("obs"_.Bind(Spec<int>({3}, {0, 31})));
+    auto obs = "obs"_.Bind(Spec<int>({3}, {{0, 0, 0}, {31, 10, 1}}));
+#ifdef ENVPOOL_TEST
+    return MakeDict(
+        TerminationSpec(conf), obs,
+        "info:cards"_.Bind(Spec<Container<int>>({-1}, Spec<int>({-1}))));
+#else
+    return MakeDict(TerminationSpec(conf), obs);
+#endif
   }
   template <typename Config>
   static decltype(auto) ActionSpec(const Config& conf) {
@@ -46,21 +53,18 @@ class BlackjackEnvFns {
 
 using BlackjackEnvSpec = EnvSpec<BlackjackEnvFns>;
 
-class BlackjackEnv : public Env<BlackjackEnvSpec> {
+class BlackjackEnv : public TimeLimitEnv<BlackjackEnvSpec> {
  protected:
   bool natural_, sab_;
   std::vector<int> player_, dealer_;
   std::uniform_int_distribution<> dist_;
-  bool done_{true};
 
  public:
   BlackjackEnv(const Spec& spec, int env_id)
-      : Env<BlackjackEnvSpec>(spec, env_id),
+      : TimeLimitEnv<BlackjackEnvSpec>(spec, env_id),
         natural_(spec.config["natural"_]),
         sab_(spec.config["sab"_]),
         dist_(1, 13) {}
-
-  bool IsDone() override { return done_; }
 
   void Reset() override {
     player_.clear();
@@ -69,75 +73,68 @@ class BlackjackEnv : public Env<BlackjackEnvSpec> {
     dealer_.clear();
     dealer_.push_back(DrawCard());
     dealer_.push_back(DrawCard());
-    done_ = false;
-    WriteState(0.0);
+    WriteState(0.0, false);
   }
 
   void Step(const Action& action) override {
     int act = action["action"_];
-    float reward = 0.0;
-    if (act != 0) {  // hit: add a card to players hand and return
+    if (act != 0) {
       player_.push_back(DrawCard());
-      if (IsBust(player_)) {
-        done_ = true;
-        reward = -1.0;
-      }
-    } else {  // stick: play out the dealers hand, and score
-      done_ = true;
-      while (SumHand(dealer_) < 17) {
-        dealer_.push_back(DrawCard());
-      }
-      int player_score = Score(player_);
-      int dealer_score = Score(dealer_);
-      reward = (player_score > dealer_score ? 1.0f : 0.0f) -
-               (player_score < dealer_score ? 1.0f : 0.0f);
-      if (sab_ && IsNatural(player_) && !IsNatural(dealer_)) {
-        reward = 1.0;
-      } else if (!sab_ && natural_ && IsNatural(player_) && reward == 1.0) {
-        reward = 1.5;
-      }
+      const bool bust = HandValue(player_).first > 21;
+      WriteState(bust ? -1.0f : 0.0f, bust);
+      return;
     }
-    WriteState(reward);
+    int dealer = HandValue(dealer_).first;
+    while (dealer < 17) {
+      dealer_.push_back(DrawCard());
+      dealer = HandValue(dealer_).first;
+    }
+    const int player = HandValue(player_).first;
+    float reward = 0.0f;
+    if (dealer > 21 || player > dealer) {
+      reward = 1.0f;
+    } else if (player < dealer) {
+      reward = -1.0f;
+    }
+    if (sab_ && IsNatural(player_) && !IsNatural(dealer_)) {
+      reward = 1.0;
+    } else if (!sab_ && natural_ && IsNatural(player_) && reward == 1.0) {
+      reward = 1.5;
+    }
+    WriteState(reward, true);
   }
 
  private:
-  void WriteState(float reward) {
-    auto state = Allocate();
-    state["obs"_][0] = SumHand(player_);
+  void WriteState(float reward, bool terminated) {
+    auto state = Transition(reward, terminated);
+    auto [total, soft] = HandValue(player_);
+    state["obs"_][0] = total;
     state["obs"_][1] = dealer_[0];
-    state["obs"_][2] = UsableAce(player_);
-    state["reward"_] = reward;
+    state["obs"_][2] = static_cast<int>(soft);
+#ifdef ENVPOOL_TEST
+    // Gymnasium deals the dealer's two cards first, then draws for the
+    // player until they stick. Replay only those random inputs.
+    Container<int>& cards = state["info:cards"_];
+    cards = std::make_unique<TArray<int>>(
+        ::Spec<int>({static_cast<int>(dealer_.size() + player_.size())}));
+    auto* out = static_cast<int*>(cards->Data());
+    out = std::copy_n(dealer_.begin(), 2, out);
+    out = std::copy(player_.begin(), player_.end(), out);
+    std::copy(dealer_.begin() + 2, dealer_.end(), out);
+#endif
   }
 
   int DrawCard() { return std::min(10, dist_(gen_)); }
 
-  static int UsableAce(const std::vector<int>& hand) {
-    for (auto i : hand) {
-      if (i == 1) {
-        return 1;
-      }
+  static std::pair<int, bool> HandValue(const std::vector<int>& hand) {
+    int total = 0;
+    bool ace = false;
+    for (int card : hand) {
+      total += card;
+      ace |= card == 1;
     }
-    return 0;
-  }
-
-  static int SumHand(const std::vector<int>& hand) {
-    int sum = 0;
-    for (auto i : hand) {
-      sum += i;
-    }
-    if (UsableAce(hand) != 0 && sum + 10 <= 21) {
-      return sum + 10;
-    }
-    return sum;
-  }
-
-  static bool IsBust(const std::vector<int>& hand) {
-    return SumHand(hand) > 21;
-  }
-
-  static int Score(const std::vector<int>& hand) {
-    int result = SumHand(hand);
-    return result > 21 ? 0 : result;
+    const bool soft = ace && total <= 11;
+    return {soft ? total + 10 : total, soft};
   }
 
   static bool IsNatural(const std::vector<int>& hand) {

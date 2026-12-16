@@ -17,7 +17,6 @@
 import numpy as np
 
 from envpool.heuristic import Heuristic
-from envpool.python.protocol import InfoDict
 
 
 class Humanoid(Heuristic):
@@ -115,7 +114,3 @@ class Humanoid(Heuristic):
 
     def _outcome(self, obs: np.ndarray, reward: float, terminated: bool) -> str:
         return "unhealthy" if terminated else "finished"
-
-    def _measurements(self, info: InfoDict) -> dict[str, np.ndarray]:
-        # Forward velocity of the center of mass, including the final step.
-        return {"speed_m_s": info["x_velocity"]}

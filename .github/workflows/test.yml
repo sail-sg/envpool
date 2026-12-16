@@ -58,10 +58,10 @@ jobs:
             ~/.cache/bazelisk
             ~/.cache/envpool-bazel-repo
             ~/.cache/envpool-bazel-disk
-          key: bazel-test-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.bazelversion') }}-${{ env.CACHE_BRANCH }}
+          key: bazel-test-v4-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.bazelversion') }}-${{ env.CACHE_BRANCH }}
           restore-keys: |
-            bazel-test-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.bazelversion') }}-${{ env.DEFAULT_BRANCH }}-
-            bazel-test-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.bazelversion') }}-
+            bazel-test-v4-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.bazelversion') }}-${{ env.DEFAULT_BRANCH }}-
+            bazel-test-v4-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.bazelversion') }}-
       - name: Install bazelisk
         run: |
           go install github.com/bazelbuild/bazelisk@latest
@@ -69,8 +69,14 @@ jobs:
       - name: Coverage
         timeout-minutes: 300
         run: |
-          make BAZELOPT="--repository_cache=$HOME/.cache/envpool-bazel-repo --disk_cache=$HOME/.cache/envpool-bazel-disk $BAZEL_CI_RESOURCE_OPTS" \
-            BAZEL_TEST_TARGETS="//..." bazel-coverage
+          # release.yml runs the full x64 MJLab oracle in manylinux on every PR
+          # and main push. Keep mjlab_test here for every task and alias.
+          # TODO(mjlab) Restore oracle coverage when adding heuristic rollouts.
+          # Isolate gcov collectors so they cannot move each other's files.
+          make BAZELOPT="--repository_cache=$HOME/.cache/envpool-bazel-repo --disk_cache=$HOME/.cache/envpool-bazel-disk $BAZEL_CI_RESOURCE_OPTS \
+            --instrumentation_filter=^//envpool[/:],^//scripts[/:] \
+            --strategy=TestRunner=processwrapper-sandbox" \
+            BAZEL_TEST_TARGETS="//... -//envpool/mujoco/mjlab:mjlab_align_test" bazel-coverage
           mkdir -p coverage
           cp bazel-out/_coverage/_coverage_report.dat coverage/lcov.info
           python3 scripts/coverage_summary.py \
@@ -104,7 +110,7 @@ jobs:
             ~/.cache/bazelisk
             ~/.cache/envpool-bazel-repo
             ~/.cache/envpool-bazel-disk
-          key: bazel-test-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.bazelversion') }}-${{ env.CACHE_BRANCH }}-${{ github.run_id }}-attempt${{ github.run_attempt }}
+          key: bazel-test-v4-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.bazelversion') }}-${{ env.CACHE_BRANCH }}-${{ github.run_id }}-attempt${{ github.run_attempt }}
       - name: Prune older Bazel caches
         if: ${{ !cancelled() && steps.save-bazel-caches.outcome == 'success' }}
         continue-on-error: true
@@ -113,7 +119,7 @@ jobs:
         run: >-
           python scripts/prune_actions_caches.py
           --repo "${{ github.repository }}"
-          --prefix "bazel-test-v3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.bazelversion') }}-"
+          --prefix "bazel-test-v4-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.bazelversion') }}-"
           --group-by-branch
           --delete-missing-branches
           --keep 1
@@ -130,12 +136,12 @@ jobs:
             --title "EnvPool coverage report"
           cp coverage/coverage-badge.svg coverage/site/coverage-badge.svg
       - name: Upload coverage artifacts
-        if: ${{ always() && !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
           name: coverage-report-linux-x64-${{ github.sha }}
           path: coverage
-          if-no-files-found: warn
+          if-no-files-found: error
+          overwrite: true
       - name: Upload coverage Pages artifact
         if: ${{ github.event_name == 'push' }}
         uses: actions/upload-pages-artifact@v5
@@ -357,13 +363,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Split the serial suites to fit the cold-run budget. The other job
-        # already builds MJLab through //envpool:make_test.
+        # The other job builds MJLab through //envpool:make_test.
+        # Run Lab2D with MuJoCo to balance the two serial test loads.
         include:
           - suite: mujoco
-            targets: //envpool/mujoco/... //scripts:render_compare_test -//envpool/mujoco/mjlab/...
+            targets: //envpool/mujoco/... -//envpool/mujoco/mjlab/... //scripts:render_compare_test //envpool/lab2d/...
           - suite: other
-            targets: //... -//envpool/mujoco/... -//scripts:render_compare_test //envpool/mujoco/mjlab/...
+            targets: //... -//envpool/mujoco/... //envpool/mujoco/mjlab/... -//scripts:render_compare_test -//envpool/lab2d/...
     env:
       BAZEL_SH: C:/Program Files/Git/usr/bin/bash.exe
       BAZEL_TEST_TARGETS: ${{ matrix.targets }}

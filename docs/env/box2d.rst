@@ -31,16 +31,15 @@ To solve the hardcore version, you need 300 points in 2000 time steps.
 Action Space
 ~~~~~~~~~~~~
 
-Actions are motor speed values in the ``[-1, 1]`` range for each of the
-4 joints at both hips and knees.
+Each action has four values in ``[-1, 1]`` for the hip and knee of each leg.
+The sign selects the direction of the motor and the magnitude limits its torque.
 
 Observation Space
 ~~~~~~~~~~~~~~~~~
 
-State consists of hull angle speed, angular velocity, horizontal speed,
-vertical speed, position of joints and joints angular speed, legs contact
-with ground, and 10 lidar rangefinder measurements. There are no coordinates
-in the state vector.
+The 24 values describe the hull angle, angular velocity, horizontal and vertical
+speed, joint angles and speeds, foot contacts and ten lidar readings. The
+observation does not include the walker's absolute position.
 
 Rewards
 ~~~~~~~
@@ -167,7 +166,7 @@ The episode finishes if:
 Notes on Box2D versions
 -----------------------
 
-``box2d_correctness_test.py`` checks EnvPool against the current Gymnasium
+``box2d_align_test.py`` checks EnvPool against the current Gymnasium
 ``v3`` Box2D baselines.
 
 Older EnvPool releases used Gym's historical baseline with dependency

@@ -34,7 +34,8 @@ class NChainEnvFns {
   static decltype(auto) DefaultConfig() { return MakeDict(); }
   template <typename Config>
   static decltype(auto) StateSpec(const Config& conf) {
-    return MakeDict("obs"_.Bind(Spec<int>({-1}, {0, 4})));
+    return MakeDict(TerminationSpec(conf),
+                    "obs"_.Bind(Spec<int>({-1}, {0, 4})));
   }
   template <typename Config>
   static decltype(auto) ActionSpec(const Config& conf) {
@@ -44,29 +45,20 @@ class NChainEnvFns {
 
 using NChainEnvSpec = EnvSpec<NChainEnvFns>;
 
-class NChainEnv : public Env<NChainEnvSpec> {
+class NChainEnv : public TimeLimitEnv<NChainEnvSpec> {
  protected:
-  int s_, max_episode_steps_, elapsed_step_;
+  int s_;
   std::uniform_real_distribution<> dist_;
-  bool done_{true};
 
  public:
-  NChainEnv(const Spec& spec, int env_id)
-      : Env<NChainEnvSpec>(spec, env_id),
-        max_episode_steps_(spec.config["max_episode_steps"_]),
-        dist_(0, 1) {}
-
-  bool IsDone() override { return done_; }
+  using TimeLimitEnv<NChainEnvSpec>::TimeLimitEnv;
 
   void Reset() override {
     s_ = 0;
-    done_ = false;
-    elapsed_step_ = 0;
     WriteState(0.0);
   }
 
   void Step(const Action& action) override {
-    done_ = (++elapsed_step_ >= max_episode_steps_);
     int act = action["action"_];
     if (dist_(gen_) < 0.2) {
       act = 1 - act;
@@ -85,9 +77,8 @@ class NChainEnv : public Env<NChainEnvSpec> {
 
  private:
   void WriteState(float reward) {
-    auto state = Allocate();
+    auto state = Transition(reward, false);
     state["obs"_] = s_;
-    state["reward"_] = reward;
   }
 };
 

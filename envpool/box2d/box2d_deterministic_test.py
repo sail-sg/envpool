@@ -32,8 +32,8 @@ class _Box2dEnvPoolDeterministicTest(absltest.TestCase):
         # and check each independent source of variation across resets.
         for task, fields in (
             ("CarRacing-v3", ("track",)),
-            (_WALKERS[0], ("path2", "initial_force")),
-            (_WALKERS[1], ("path2", "path4", "initial_force")),
+            (_WALKERS[0], ("terrain_edges", "initial_force")),
+            (_WALKERS[1], ("terrain_edges", "obstacles", "initial_force")),
             (
                 "LunarLander-v3",
                 ("terrain_heights", "initial_force", "last_dispersion"),
@@ -53,6 +53,34 @@ class _Box2dEnvPoolDeterministicTest(absltest.TestCase):
                     ),
                     min_resets=2,
                 )
+
+    def test_car_racing_controls(self) -> None:
+        # Same track and starting pose. Keep one car stationary throughout.
+        env = make_gym("CarRacing-v3", num_envs=5, seed=[0] * 5)
+        self.addCleanup(env.close)
+        env.reset()
+        returns = np.zeros(5)
+        controls = np.zeros((5, 3), np.float32)
+        controls[:4, 1] = 0.5
+        for step in range(33):
+            if step == 21:
+                # Turn left, turn right, coast, brake, idle.
+                controls.fill(0)
+                controls[:2, 0] = [-0.5, 0.5]
+                controls[3, 2] = 1
+            _, reward, term, trunc, info = env.step(controls)
+            self.assertFalse((term | trunc).any())
+            returns += reward
+        hull = info["car_body_states"][:, 0]
+        speed = np.linalg.norm(hull[:, 3:5], axis=1)
+        self.assertGreater(hull[0, 2] - hull[2, 2], 0.1)
+        self.assertGreater(hull[2, 2] - hull[1, 2], 0.1)
+        self.assertGreater(speed[2], speed[4] + 1)
+        self.assertLess(speed[3], 0.5 * speed[2])
+        self.assertGreater(
+            info["tile_visited_count"][2], info["tile_visited_count"][4]
+        )
+        self.assertGreater(returns[2], returns[4])
 
     def _check_end(
         self, task: str, terminated: bool, limit: int | None, **kw: Any

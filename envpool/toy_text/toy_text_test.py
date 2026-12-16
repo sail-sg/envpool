@@ -11,25 +11,36 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Unit tests for classic control environments."""
+"""Score Toy Text solutions and check their transitions against Gymnasium."""
 
-from collections import deque
 from contextlib import closing
-from typing import Any, cast, no_type_check
+from typing import Any, cast
+from unittest.mock import patch
 
 import gymnasium as gym
 import numpy as np
 from absl.testing import absltest, parameterized
-from dm_env import TimeStep
+from gymnasium.envs.toy_text import blackjack
 
 import envpool.toy_text.registration  # noqa: F401
-from envpool.python.protocol import DMEnvPool, GymnasiumEnvPool
+from envpool.heuristic_test_utils import check_heuristic
+from envpool.python.protocol import GymnasiumStepReturn, InfoDict
 from envpool.python.seed_test_utils import (
     check_seeded_resets,
     check_seeded_rollouts,
     registered_task_ids,
 )
-from envpool.registration import make, make_gymnasium
+from envpool.registration import make_dm, make_gymnasium
+from envpool.toy_text.heuristic import (
+    Blackjack,
+    Catch,
+    CliffWalking,
+    CliffWalkingSlippery,
+    FrozenLake,
+    FrozenLake8x8,
+    NChain,
+    Taxi,
+)
 
 
 class _ToyTextEnvTest(parameterized.TestCase):
@@ -41,7 +52,6 @@ class _ToyTextEnvTest(parameterized.TestCase):
         """Distinguish random resets, stochastic steps, and fixed dynamics."""
         if task_id in {"CliffWalking-v0", "CliffWalking-v1"}:
             check_seeded_resets(self, task_id, expected=(False, False, False))
-            check_seeded_rollouts(self, task_id, expect_different=False)
         elif task_id.startswith((
             "FrozenLake",
             "NChain",
@@ -53,67 +63,21 @@ class _ToyTextEnvTest(parameterized.TestCase):
             check_seeded_resets(self, task_id)
 
     def test_catch(self) -> None:
-        num_envs = 3
-        row, col = 10, 5
-        for env_type in ["dm", "gym"]:
-            e: Any
-            # get a successful trajectory
-            if env_type == "dm":
-                e = cast(
-                    DMEnvPool,
-                    make("Catch-v0", env_type=env_type, num_envs=num_envs),
-                )
-                obs = e.reset().observation.obs
-            else:
-                e = cast(
-                    GymnasiumEnvPool,
-                    make("Catch-v0", env_type=env_type, num_envs=num_envs),
-                )
-                obs, _ = e.reset()
-            assert obs.shape == (num_envs, row, col)
-            ball_pos = np.where(obs[:, 0] == 1)[1]
-            paddle_pos = np.where(obs[:, -1] == 1)[1]
-            for t in range(row - 1):
-                action = np.sign(ball_pos - paddle_pos) + 1
-                if env_type == "dm":
-                    ts: TimeStep = e.step(action, np.arange(num_envs))
-                    obs, rew, done = ts.observation.obs, ts.reward, ts.last()
-                else:
-                    obs, rew, terminated, truncated, _ = e.step(
-                        action, np.arange(num_envs)
-                    )
-                    done = np.logical_or(terminated, truncated)
-                assert obs.shape == (num_envs, row, col)
-                paddle_pos = np.where(obs[:, -1] == 1)[1]
-                if t != row - 2:
-                    assert np.all(rew == 0) and np.all(~done)
-                else:
-                    assert np.all(rew == 1) and np.all(done)
-            # get a failure trajectory
-            if env_type == "dm":
-                obs = e.reset().observation.obs
-            else:
-                obs, _ = e.reset()
-            assert obs.shape == (num_envs, row, col)
-            ball_pos = np.where(obs[:, 0] == 1)[1]
-            paddle_pos = np.where(obs[:, -1] == 1)[1]
-            for t in range(row - 1):
-                action = np.sign(paddle_pos - ball_pos) + 1
-                action[action == 1] = 0
-                if env_type == "dm":
-                    ts = e.step(action, np.arange(num_envs))
-                    obs, rew, done = ts.observation.obs, ts.reward, ts.last()
-                else:
-                    obs, rew, terminated, truncated, _ = e.step(
-                        action, np.arange(num_envs)
-                    )
-                    done = np.logical_or(terminated, truncated)
-                assert obs.shape == (num_envs, row, col)
-                paddle_pos = np.where(obs[:, -1] == 1)[1]
-                if t != row - 2:
-                    assert np.all(rew == 0) and np.all(~done)
-                else:
-                    assert np.all(rew == -1) and np.all(done)
+        for run in check_heuristic(Catch(), 8):
+            self.assertEqual(
+                (run.outcome, run.score, run.steps), ("caught", 1, 9)
+            )
+
+        with closing(make_dm("Catch-v0", num_envs=4)) as pool:
+            obs = pool.reset().observation.obs
+            # Move away from the ball to check misses, wall clamping and LAST.
+            action = np.where(obs[:, 0].argmax(1) < 2, 2, 0)
+            for t in range(9):
+                ts = pool.step(action)
+                np.testing.assert_array_equal(ts.last(), t == 8)
+                np.testing.assert_array_equal(ts.reward, -1 if t == 8 else 0)
+            np.testing.assert_array_equal(ts.discount, 0)
+            np.testing.assert_array_equal(ts.observation.obs[:, -1].sum(1), 2)
 
     def test_catch_render(self) -> None:
         rows, cols = 4, 3
@@ -139,289 +103,274 @@ class _ToyTextEnvTest(parameterized.TestCase):
                     (cells < 255).any(axis=(2, 4, 5)), obs[[2, 0]]
                 )
 
-    @no_type_check
-    def test_taxi(self) -> None:
-        for task_id in ("Taxi-v3", "Taxi-v4"):
-            with self.subTest(task_id=task_id):
-                self._check_taxi(task_id)
-
-    @no_type_check
-    def _check_taxi(self, task_id: str) -> None:
-        env = make_gymnasium(task_id)
-        assert isinstance(env.observation_space, gym.spaces.Discrete)
-        assert env.observation_space.n == 500
-        assert isinstance(env.action_space, gym.spaces.Discrete)
-        assert env.action_space.n == 6
-        ref = gym.make("Taxi-v4")
-        for _ in range(10):
-            # random agent
-            ref.reset()
-            initial_obs, initial_info = env.reset()
-            ref.unwrapped.s = initial_obs[0]
-            _, _, passenger, destination = ref.unwrapped.decode(initial_obs[0])
-            assert passenger != destination
-            np.testing.assert_array_equal(
-                initial_info["action_mask"][0],
-                ref.unwrapped.action_mask(initial_obs[0]),
-            )
-            assert initial_info["prob"][0] == 1.0
-            done = [False]
-            while not done[0]:
-                act = np.random.randint(6, size=(1,))
-                obs, rew, term, trunc, info = env.step(act)
-                done = np.logical_or(term, trunc)
-                ref_obs, ref_rew, ref_term, ref_trunc, ref_info = ref.step(
-                    int(act[0])
-                )
-                ref_done = np.logical_or(ref_term, ref_trunc)
-                assert (
-                    ref_obs == obs[0]
-                    and ref_rew == rew[0]
-                    and ref_done == done[0]
-                )
-                assert ref_term == term[0] and ref_trunc == trunc[0]
-                np.testing.assert_array_equal(
-                    info["action_mask"][0], ref_info["action_mask"]
-                )
-                assert info["prob"][0] == ref_info["prob"]
-        locs = ref.unwrapped.locs
-        left_point = [(4, 4), (0, 3), (4, 2), (0, 1)]
-        right_point = [(0, 0), (4, 1), (0, 2), (4, 3)]
-        left = {0: 1, 1: -1, 2: 1, 3: -1, 4: 1}
-        right = {0: -1, 1: 1, 2: -1, 3: 1, 4: -1}
-        for _ in range(10):
-            # 10IQ agent
-            ref.reset()
-            obs = ref.unwrapped.s = env.reset()[0][0]
-            x, y, s, t = ref.unwrapped.decode(obs)
-            actions = []
-            for i, g in [[0, s], [1, t]]:
-                # to (4, 0)
-                while (x, y) != (4, 0):
-                    if (x, y) in left_point:
-                        y -= 1
-                        actions.append(3)
-                    else:
-                        x += left[y]
-                        actions.append(int(left[y] == -1))
-                if (x, y) == locs[g]:
-                    actions.append(4 + i)
-                else:
-                    # to (0, 4)
-                    while (x, y) != (0, 4):
-                        if (x, y) in right_point:
-                            y += 1
-                            actions.append(2)
-                        else:
-                            x += right[y]
-                            actions.append(int(right[y] == -1))
-                        if (x, y) == locs[g]:
-                            actions.append(4 + i)
-                            break
-            while len(actions):
-                a = actions.pop(0)
-                ref_obs, ref_rew, ref_terminated, ref_truncated, ref_info = (
-                    ref.step(a)
-                )
-                obs, rew, terminated, truncated, info = env.step(
-                    np.array([a], int)
-                )
-                assert (
-                    ref_obs == obs[0]
-                    and ref_rew == rew[0]
-                    and ref_terminated == terminated[0]
-                    and ref_truncated == truncated[0]
-                )
-            assert ref_rew == 20 and ref_done
-
-    @no_type_check
-    def test_taxi_v4_rainy_transitions(self) -> None:
-        rainy_probability = 0.5
-        env = make_gymnasium(
-            "Taxi-v4", is_rainy=True, rainy_probability=rainy_probability
-        )
-        ref = gym.make(
-            "Taxi-v4", is_rainy=True, rainy_probability=rainy_probability
-        )
-        obs, _ = env.reset()
-        for step in range(128):
-            action = step % 6
-            transitions = ref.unwrapped.P[int(obs[0])][action]
-            obs, reward, terminated, truncated, info = env.step(
-                np.asarray([action], dtype=np.int32)
-            )
-            assert any(
-                np.isclose(probability, info["prob"][0])
-                and state == obs[0]
-                and expected_reward == reward[0]
-                and expected_terminated == terminated[0]
-                for probability, state, expected_reward, expected_terminated in transitions
-            )
+    def _reset_grid(self, ref: Any, obs: np.ndarray, info: InfoDict) -> None:
+        start, _ = ref.reset()
+        self.assertTrue((ref.unwrapped.initial_state_distrib[obs] > 0).all())
+        if ref.spec.id == Taxi.task:
+            ref.unwrapped.s = int(obs[0])
             np.testing.assert_array_equal(
                 info["action_mask"][0], ref.unwrapped.action_mask(obs[0])
             )
-            if terminated[0] or truncated[0]:
-                obs, _ = env.reset()
+        else:
+            self.assertEqual(obs[0], start)
+        self.assertEqual(info["prob"][0], 1)
 
-    @no_type_check
+    def _check_grid(
+        self, ref: Any, action: int, native: GymnasiumStepReturn
+    ) -> float:
+        obs, reward, term, trunc, info = native
+        base = ref.unwrapped
+        if ref.spec.id == Taxi.task:
+            np.testing.assert_array_equal(
+                info["action_mask"][0], base.action_mask(obs[0])
+            )
+        transitions = base.P[base.s][int(action)]
+        if len(transitions) == 1:
+            o, r, t, b, extra = ref.step(int(action))
+            self.assertEqual(
+                (obs[0], reward[0], term[0], trunc[0]), (o, r, t, b)
+            )
+            self.assertEqual(info["prob"][0], extra["prob"])
+            return float(r)
+        # Slip streams differ. Check the sampled outcome before moving the
+        # reference to that square for the next lookup.
+        for p, o, r, t in transitions:
+            if (obs[0], reward[0], term[0], info["prob"][0]) == (
+                o,
+                r,
+                t,
+                np.float32(p),
+            ):
+                base.s = o
+                return float(r)
+        raise AssertionError((base.s, action, obs[0], reward[0], transitions))
+
+    def test_taxi(self) -> None:
+        policy = Taxi()
+        runs = check_heuristic(policy, 16, self._reset_grid, self._check_grid)
+        for run in runs:
+            self.assertEqual(run.outcome, "delivered")
+            self.assertEqual(run.score, 21 - run.steps)
+            self.assertLessEqual(run.steps, 18)
+        self.assertGreater(np.mean([run.score for run in runs]), 5.5)
+
+    def test_taxi_v4_rainy_transitions(self) -> None:
+        options: dict[str, Any] = {"is_rainy": True, "rainy_probability": 0.5}
+        with (
+            closing(make_gymnasium("Taxi-v4", **options)) as env,
+            closing(gym.make("Taxi-v4", **options)) as ref,
+        ):
+            self._reset_grid(ref, *env.reset())
+            for step in range(128):
+                action = step % 6
+                state = env.step(np.array([action]))
+                self._check_grid(ref, action, state)
+                if state[2][0] or state[3][0]:
+                    self._reset_grid(ref, *env.reset())
+
     def test_taxi_v4_fickle_passenger_changes_destination_once(self) -> None:
         env = make_gymnasium(
             "Taxi-v4", fickle_passenger=True, fickle_probability=1.0
         )
+        self.addCleanup(env.close)
         ref = gym.make("Taxi-v4")
-        obs, info = env.reset()
-        previous_destination = ref.unwrapped.decode(obs[0])[3]
-        passenger_location = ref.unwrapped.locs[ref.unwrapped.decode(obs[0])[2]]
-        queue = deque([(int(obs[0]), ())])
-        visited = {int(obs[0])}
-        route = ()
-        while queue:
-            state, actions = queue.popleft()
-            if ref.unwrapped.decode(state)[:2] == passenger_location:
-                route = actions
-                break
-            for action in range(4):
-                next_state = ref.unwrapped.P[state][action][0][1]
-                if next_state not in visited:
-                    visited.add(next_state)
-                    queue.append((next_state, (*actions, action)))
-
-        for action in (*route, 4):
-            obs, _, terminated, truncated, info = env.step(
-                np.asarray([action], dtype=np.int32)
-            )
+        self.addCleanup(ref.close)
+        decode = cast(Any, ref.unwrapped).decode
+        obs, _ = env.reset()
+        previous_destination = decode(obs[0])[3]
+        policy = Taxi()
+        for step in range(10):
+            action = policy(obs, step)
+            obs, _, terminated, truncated, _ = env.step(action)
             assert not terminated[0] and not truncated[0]
-        assert ref.unwrapped.decode(obs[0])[2:] == (4, previous_destination)
+            if action[0] == 4:
+                break
+        assert decode(obs[0])[2:] == (4, previous_destination)
 
-        first_move = np.flatnonzero(info["action_mask"][0][:4])[0]
-        obs, _, terminated, truncated, info = env.step(
-            np.asarray([first_move], dtype=np.int32)
-        )
+        obs, _, terminated, truncated, _ = env.step(policy(obs, step + 1))
         assert not terminated[0] and not truncated[0]
-        new_destination = ref.unwrapped.decode(obs[0])[3]
+        new_destination = decode(obs[0])[3]
         assert new_destination != previous_destination
 
-        second_move = np.flatnonzero(info["action_mask"][0][:4])[0]
-        obs, *_ = env.step(np.asarray([second_move], dtype=np.int32))
-        assert ref.unwrapped.decode(obs[0])[3] == new_destination
+        obs, *_ = env.step(policy(obs, step + 2))
+        assert decode(obs[0])[3] == new_destination
 
     def test_nchain(self) -> None:
-        num_envs = 100
-        env = make_gymnasium("NChain-v0", num_envs=num_envs)
-        assert isinstance(env.observation_space, gym.spaces.Discrete)
-        assert env.observation_space.n == 5
-        assert isinstance(env.action_space, gym.spaces.Discrete)
-        assert env.action_space.n == 2
-        done = [False]
-        env.reset()
-        reward = 0
-        while not done[0]:
-            actions = np.random.randint(2, size=(num_envs,))
-            obs, rew, terminated, truncated, info = env.step(actions)
-            done = np.logical_or(terminated, truncated)
-            reward += rew
-        assert (
-            abs(np.mean(reward) - 1310) < 30 and abs(np.std(reward) - 78) < 15
+        position = slips = 0
+
+        def check(_: Any, action: int, native: GymnasiumStepReturn) -> float:
+            nonlocal position, slips
+            obs, reward, _, _, _ = native
+            returned = obs[0] == 0
+            self.assertEqual(obs[0], 0 if returned else min(position + 1, 4))
+            expected = 2 if returned else 10 if position == 4 else 0
+            self.assertEqual(reward[0], expected)
+            slips += int(action != returned)
+            position = obs[0]
+            return expected
+
+        runs = check_heuristic(NChain(), 12, check_step=check)
+        self.assertAlmostEqual(slips / runs[0].steps, 0.2, delta=0.06)
+        for run in runs:
+            self.assertEqual((run.outcome, run.steps), ("horizon", 1000))
+            self.assertGreater(run.score, 2000)
+        # The chain pays 10 repeatedly until a slip returns us to the start.
+        self.assertAlmostEqual(
+            np.mean([r.score for r in runs]), 3665.83, delta=400
         )
 
     def test_cliffwalking(self) -> None:
-        env = make_gymnasium("CliffWalking-v1")
-        assert isinstance(env.observation_space, gym.spaces.Discrete)
-        assert env.observation_space.n == 48
-        assert isinstance(env.action_space, gym.spaces.Discrete)
-        assert env.action_space.n == 4
-        ref = gym.make("CliffWalking-v1")
-        for i in range(12):
-            action = [0] * 4 + [1] * i + [2] * 4
-            obs, info = env.reset()
-            ref_obs, ref_info = ref.reset()
-            assert obs[0] == ref_obs
-            np.testing.assert_allclose(info["prob"], 1.0)
-            assert ref_info["prob"] == 1.0
-            while len(action) > 0:
-                a = action.pop(0)
-                ref_obs, ref_rew, ref_terminated, ref_truncated, ref_info = (
-                    ref.step(a)
-                )
-                ref_done = np.logical_or(ref_terminated, ref_truncated)
-                obs, rew, terminated, truncated, info = env.step(
-                    np.array([a], int)
-                )
-                assert (
-                    ref_obs == obs[0]
-                    and ref_rew == rew[0]
-                    and ref_terminated == terminated[0]
-                    and ref_truncated == truncated[0]
-                )
-                np.testing.assert_allclose(info["prob"], 1.0)
-                assert ref_info["prob"] == 1.0
-                if ref_done:
-                    break
+        runs = check_heuristic(
+            CliffWalking(), 4, self._reset_grid, self._check_grid
+        )
+        for run in runs:
+            self.assertEqual(
+                (run.outcome, run.steps, run.score), ("goal", 13, -13)
+            )
+        with closing(
+            make_gymnasium("CliffWalking-v0", max_episode_steps=14)
+        ) as pool:
+            # Falling sends the walker back to the start without ending the game.
+            pool.reset()
+            obs, r, term, trunc, _ = pool.step(np.array([1]))
+            self.assertEqual(
+                (obs[0], r[0], term[0], trunc[0]), (36, -100, False, False)
+            )
+            policy = CliffWalking("CliffWalking-v0")
+            for t in range(13):
+                obs, r, term, trunc, _ = pool.step(policy(obs, t))
+            self.assertEqual(
+                (obs[0], r[0], term[0], trunc[0]), (47, -1, True, True)
+            )
 
-    @parameterized.named_parameters(
-        ("CliffWalkingSlippery", "CliffWalkingSlippery-v1", {}),
-        ("FrozenLake", "FrozenLake-v1", {}),
-        ("FrozenLake8x8", "FrozenLake8x8-v1", {}),
-        (
-            "FrozenLake_deterministic",
-            "FrozenLake-v1",
-            {"is_slippery": False, "max_episode_steps": 6},
-        ),
+    def test_slippery_cliff(self) -> None:
+        runs = check_heuristic(
+            CliffWalkingSlippery(), 32, self._reset_grid, self._check_grid
+        )
+        for run in runs:
+            self.assertEqual(run.outcome, "goal")
+            # No falls, even with slips.
+            self.assertEqual(run.score, -run.steps)
+        self.assertLess(np.mean([run.steps for run in runs]), 82)
+
+    @parameterized.parameters((FrozenLake(), 0.50), (FrozenLake8x8(), 0.72))
+    def test_lake(self, policy: FrozenLake, minimum: float) -> None:
+        runs = check_heuristic(policy, 32, self._reset_grid, self._check_grid)
+        for run in runs:
+            self.assertEqual(run.score, float(run.outcome == "goal"))
+            if run.outcome == "timeout":
+                self.assertEqual(run.steps, policy.horizon)
+        self.assertGreaterEqual(np.mean([run.score for run in runs]), minimum)
+
+    @parameterized.parameters(
+        (FrozenLake(), 0.74419029),
+        (FrozenLake8x8(), 0.91322015),
+        (CliffWalkingSlippery(), -64.70917591),
+        (Taxi(), 7.93),
     )
-    def test_grid_transitions(self, task_id: str, options: dict) -> None:
-        with (
-            closing(make_gymnasium(task_id, seed=0, **options)) as env,
-            closing(gym.make(task_id, **options)) as ref,
-        ):
-            self.assertEqual(env.observation_space, ref.observation_space)
-            self.assertEqual(env.action_space, ref.action_space)
+    def test_expected_score(
+        self, policy: FrozenLake | CliffWalkingSlippery | Taxi, expected: float
+    ) -> None:
+        # Integrate the policy over the official transitions, including rare
+        # outcomes that might be missed in a small sampled batch.
+        with closing(gym.make(policy.task)) as ref:
+            base = cast(Any, ref.unwrapped)
+            states = np.arange(base.observation_space.n)
+            table = np.zeros((len(states), base.action_space.n, 3, 4))
+            for state, row in base.P.items():
+                for action, branches in row.items():
+                    table[state, action, : len(branches)] = branches
+            p, dest, reward, end = np.moveaxis(table, -1, 0)
+            dest = dest.astype(int)
+            value = np.zeros(len(states))
             assert ref.spec is not None
-            limit = ref.spec.max_episode_steps
-            transitions = cast(Any, ref.unwrapped).P
-            start, reset_info = ref.reset()
-            # On the deterministic lake, enter a hole, then reach the goal
-            # exactly at the six-step limit in the next episode.
-            actions = [1, 2, 1, 1, 2, 1, 2, 2]
-            actions.extend(np.random.default_rng(0).integers(4, size=1000))
-            elapsed = 0
-            for action in actions:
-                if elapsed == 0:
-                    obs, info = env.reset()
-                    self.assertEqual(obs[0], start)
-                    self.assertEqual(info["prob"][0], reset_info["prob"])
-                valid = [
-                    (np.float32(p), s, r, end)
-                    for p, s, r, end in transitions[int(obs[0])][action]
-                ]
-                obs, reward, term, trunc, info = env.step(np.array([action]))
-                self.assertIn(
-                    (info["prob"][0], obs[0], reward[0], term[0]), valid
+            # The unlimited cliff game converges to within 1e-8 by 512 steps.
+            for t in reversed(range(ref.spec.max_episode_steps or 512)):
+                acts = policy(states, t)
+                idx = (states, acts)
+                value = (
+                    p[idx] * (reward[idx] + (1 - end[idx]) * value[dest[idx]])
+                ).sum(1)
+            self.assertAlmostEqual(
+                float(base.initial_state_distrib @ value), expected, places=7
+            )
+
+    def test_dry_lake(self) -> None:
+        with (
+            closing(
+                make_gymnasium(
+                    "FrozenLake-v1", is_slippery=False, max_episode_steps=6
                 )
-                elapsed += 1
-                self.assertEqual(trunc[0], elapsed == limit)
-                if term[0] or trunc[0]:
-                    elapsed = 0
+            ) as pool,
+            closing(
+                gym.make(
+                    "FrozenLake-v1", is_slippery=False, max_episode_steps=6
+                )
+            ) as ref,
+        ):
+            # First enter a hole. Then reach the goal exactly at the step limit.
+            for path in ([1, 2], [1, 1, 2, 1, 2, 2]):
+                self._reset_grid(ref, *pool.reset())
+                for action in path:
+                    self._check_grid(ref, action, pool.step(np.array([action])))
 
     def test_blackjack(self) -> None:
-        np.random.seed(0)
-        num_envs = 100
-        env = make_gymnasium("Blackjack-v1", num_envs=num_envs)
-        assert isinstance(env.observation_space, gym.spaces.Box)
-        assert env.observation_space.shape == (3,)
-        assert isinstance(env.action_space, gym.spaces.Discrete)
-        assert env.action_space.n == 2
-        reward, rewards = np.zeros(num_envs), []
-        for _ in range(1000):
-            obs, rew, terminated, truncated, info = env.step(
-                np.random.randint(2, size=(num_envs,))
+        def deal(ref: Any, obs: np.ndarray, info: InfoDict) -> None:
+            with patch.object(
+                blackjack, "draw_card", side_effect=info["cards"][0].tolist()
+            ):
+                state, _ = ref.reset()
+            np.testing.assert_array_equal(obs[0], state)
+
+        def check(ref: Any, action: int, native: GymnasiumStepReturn) -> float:
+            obs, reward, term, trunc, info = native
+            seen = len(ref.unwrapped.dealer) + len(ref.unwrapped.player)
+            draws = info["cards"][0][seen:].tolist()
+            with patch.object(
+                blackjack, "draw_card", side_effect=draws
+            ) as draw:
+                state, r, t, b, _ = ref.step(int(action))
+            self.assertEqual(draw.call_count, len(draws))
+            np.testing.assert_array_equal(obs[0], state)
+            self.assertEqual((reward[0], term[0], trunc[0]), (r, t, b))
+            return float(r)
+
+        runs = check_heuristic(Blackjack(), 128, deal, check)
+        pay = {"won": 1, "draw": 0, "lost": -1, "bust": -1}
+        self.assertEqual({run.outcome for run in runs}, set(pay))
+        for run in runs:
+            self.assertEqual(run.score, pay[run.outcome])
+        self.assertAlmostEqual(
+            np.mean([r.score for r in runs]), -0.0431, delta=0.23
+        )
+
+    def test_blackjack_ace(self) -> None:
+        with closing(
+            make_gymnasium(
+                "Blackjack-v1", num_envs=64, num_threads=2, max_episode_steps=1
             )
-            done = np.logical_or(terminated, truncated)
-            reward += rew
-            if np.any(done):
-                rewards += reward[done].tolist()
-                reward[done] = 0
-        assert abs(np.mean(rewards) + 0.395) < 0.05
-        assert abs(np.std(rewards) - 0.89) < 0.05
+        ) as pool:
+            obs, info = pool.reset()
+            cards = np.stack(info["cards"])
+            self.assertTrue(((1 <= cards) & (cards <= 10)).all())
+            self.assertAlmostEqual(np.mean(cards == 10), 4 / 13, delta=0.12)
+            total, dealer, soft = obs.T
+            obs, reward, term, trunc, info = pool.step(
+                np.ones(len(obs), dtype=int)
+            )
+            new_total, upcard, usable = obs.T
+            draw = np.stack(info["cards"])[:, -1]
+            self.assertTrue(((draw >= 1) & (draw <= 10)).all())
+            raw = total - 10 * soft + draw
+            np.testing.assert_array_equal(
+                usable, ((soft != 0) | (draw == 1)) & (raw <= 11)
+            )
+            np.testing.assert_array_equal(new_total, raw + 10 * usable)
+            np.testing.assert_array_equal(upcard, dealer)
+            np.testing.assert_array_equal(term, new_total > 21)
+            self.assertTrue(trunc.all())
+            np.testing.assert_array_equal(reward, -term.astype(int))
+            self.assertTrue(((soft == 1) & (usable == 0)).any())
 
 
 if __name__ == "__main__":

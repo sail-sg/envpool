@@ -118,6 +118,7 @@ py_library(
         "//envpool/procgen",
         "//envpool/python",
         "//envpool/toy_text",
+        "//envpool/toy_text:heuristic",
         "//envpool/vizdoom",
         "//envpool/xminigrid",
     ],

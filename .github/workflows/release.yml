@@ -249,7 +249,7 @@ jobs:
           export __EGL_VENDOR_LIBRARY_FILENAMES=/opt/envpool-mesa/share/glvnd/egl_vendor.d/50_mesa.json
           make PROCGEN_QT_RUNTIME=bundled release-test
       - name: Compare MJLab with the official CPU oracle in manylinux
-        if: matrix.python-version == '3.12' && matrix.arch == 'x86_64'
+        if: matrix.arch == 'x86_64' && matrix.python-version == fromJSON(needs.wheel-versions.outputs.versions)[0]
         shell: bash
         run: |
           # Ubuntu's newer libm cannot expose all differences in the wheel's

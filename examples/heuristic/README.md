@@ -1,89 +1,170 @@
 # Rule-based policies
 
-Install a wheel built from this revision or a release that includes the
-controllers. The original PyPI 1.3.0 wheel predates these modules. From the
-repository root, run all five tasks or select one by ID.
+From the repository root, run all 22 primary task IDs or select one. Use a
+wheel built from this revision or a newer release. The original PyPI 1.3.0
+wheel predates these policies.
 
 ```sh
 python examples/heuristic
-python examples/heuristic Humanoid-v5 --seed 12 --episodes 8
+python examples/heuristic BipedalWalkerHardcore-v3 --seed 12 --episodes 8
 ```
 
-The [example](__main__.py) imports the same policies as the regular family
-tests. To use one from Python, import it directly.
+The [example](__main__.py) and the regular family tests import the same
+classes. To use one directly, pass a batch of observations and the zero-based
+episode step.
 
 ```python
-from envpool.classic_control.heuristic import MountainCar
+from contextlib import closing
 
-agent = MountainCar()
+import envpool
+from envpool.toy_text.heuristic import Taxi
+
+agent = Taxi()
+with closing(envpool.make_gymnasium(agent.task, num_envs=4)) as pool:
+    obs, _ = pool.reset()
+    actions = agent(obs, 0)
+    obs, reward, terminated, truncated, _ = pool.step(actions)
+
 episodes = agent.evaluate(range(4))
 ```
 
-`agent(obs, step)` returns one action per observation. All
-five policies take only the public observation batch and the zero-based
-step within the episode. They use NumPy and fixed parameters with no
-model files, simulator calls or training dependencies.
+[The evaluator](../../envpool/heuristic.py) retires finished slots and
+returns one `Episode` per seed in the input order, including failures and
+the final reward. Controllers receive no `info`, seeds, slot IDs or
+environment handles. Taxi decodes the observation and follows the fixed
+roads on the default map. To compare another controller accepting the same
+inputs, use `agent.evaluate(seeds, policy)`.
 
-- [**CartPole and MountainCar**](../../envpool/classic_control/heuristic.py)
-  both use position and velocity. CartPole balances the pole while centering
-  the cart. MountainCar reverses thrust before each turning point.
-- [**LunarLander**](../../envpool/box2d/heuristic.py) steers toward the
-  pad, slows the descent and uses side thrust to stop sliding near the center.
-  Both modes share the control law. The discrete mode chooses one engine at a time.
-- [**Humanoid**](../../envpool/mujoco/gym/heuristic.py) alternates the
+## Controllers
+
+All use NumPy and fixed rules with no model files or training dependencies.
+They target the default settings of the listed tasks.
+
+- [Classic Control](../../envpool/classic_control/heuristic.py) balances
+  CartPole, pumps the elbow to raise Acrobot and uses swing energy to
+  brake Pendulum near upright. Discrete MountainCar reverses early for a
+  short climb. Continuous MountainCar takes longer to save energy.
+- [Toy Text](../../envpool/toy_text/heuristic.py) uses shortest paths,
+  hit-or-stand thresholds and finite-horizon decisions. FrozenLake
+  works backward from the time limit on each default map.
+- [Box2D](../../envpool/box2d/heuristic.py) adjusts hip and knee torques
+  using joint angles, velocities, ground contacts and lidar. CarRacing
+  sees only road pixels and the dashboard in the 96 × 96 RGB observation.
+  Both LunarLander modes share steering and braking.
+- [Humanoid](../../envpool/mujoco/gym/heuristic.py) alternates the
   supporting leg, moves the swing foot to catch excess velocity and
-  counteracts torso tilt. A gait clock sets joint angle targets, and
-  proportional–derivative controllers convert them to torques. The default
-  15 ms step and the ordering of the 17 motors matter.
-
-[The evaluator](../../envpool/heuristic.py) starts one episode per seed,
-removes finished slots before the next step and includes the final reward in
-the total. It returns one `Episode` per seed in order, including failures.
-Each policy class defines its task's outcomes and any extra measurements.
-For example, `Humanoid` reports mean forward speed in
-`episode.metrics["speed_m_s"]`. To compare another controller under the
-same scoring rules, pass it to `agent.evaluate(seeds, policy)`.
+  counteracts torso tilt. A gait clock sets joint targets for the 17
+  motors at the default 15 ms step.
 
 ## Regression tests
 
-The regular [classic control](../../envpool/classic_control/classic_control_test.py),
-[Box2D](../../envpool/box2d/box2d_align_test.py) and
-[MuJoCo](../../envpool/mujoco/gym/mujoco_gym_align_test.py) tests score
-one episode per seed and include the final reward. They check the following
-outcomes and returns under default settings.
+The [shared test](../../envpool/heuristic_test_utils.py) scores a batch
+with seeds `[0, 0, 1, …]` and counts seed 0 once. Its two copies must
+agree on actions and transitions through the first step after reset.
+Seed 1 replays in `dm_env` with an eight-step time limit. The tests keep
+per-ID reset checks and additional action sequences for failure paths and
+controls that a successful policy rarely uses.
 
-| Task | Scored seeds | Required outcome | Return |
-|---|---|---|---|
-| CartPole | 0–3 | Balanced for 500 steps in every episode | Exactly 500 |
-| MountainCar | 0–63 | Summit in every episode | Exactly −steps, mean ≥ −100 |
-| LunarLander, each mode | 0–63 | At least 62 on the pad | Mean ≥ 280 |
-| Humanoid | 0–31 | At least 30 healthy finishes, mean speed ≥ 3.8 m/s | Mean ≥ 9,200 |
-
-The [shared test](../../envpool/heuristic_test_utils.py) adds a second copy of
-seed 0. Both copies must agree through the first step of the next episode,
-even when one resets explicitly and the other automatically. Only one counts
-toward the score. Gymnasium replays its actions to episode end. Each step
-checks observations, reward, termination and truncation. A separate
-`dm_env` pool replays the start of seed 1 with an eight-step time limit.
-
-The reference starts from EnvPool's state or random inputs. LunarLander
-replays the thrust dispersion at each step. Humanoid runs the two task
-implementations with the same MuJoCo library. CartPole amplifies rounding
-in its float32 observations, so every 50 steps the test compares the
-transition before resynchronizing Gymnasium. EnvPool runs uninterrupted.
-Separate tests cover seed variation, rendering, failure paths and controls
-the policies rarely use.
+- [Classic Control](../../envpool/classic_control/classic_control_test.py)
+  checks terminal heights, episode lengths, exact scores where applicable
+  and the last 50 steps of balance in both Pendulum versions. Gymnasium
+  replays seed 0. To bound drift from float32 observations, it resynchronizes
+  CartPole every 50 steps and Pendulum every 10, after checking the transition.
+- [Toy Text](../../envpool/toy_text/toy_text_test.py) uses Gymnasium's
+  transition tables to check individual stochastic moves and expected
+  scores, and replays Blackjack with the same cards. Catch and NChain
+  are checked against their game rules.
+- [Box2D](../../envpool/box2d/box2d_align_test.py) checks full episodes,
+  course completion, tile coverage and landings on the pad. Each Walker
+  test counts finishes worth at least 300 points and also checks the mean
+  across all episodes. Gymnasium builds the walkers on the native terrain
+  and replays LunarLander's random draws. For CarRacing, it checks the
+  bodies, wheel controls and tile count before resynchronizing the bodies
+  and wheels every 20 steps. Tile visits, rewards and lap state remain
+  independent.
+- [MuJoCo](../../envpool/mujoco/gym/mujoco_gym_align_test.py) checks
+  Humanoid's return and healthy finishes. The test averages
+  `info["x_velocity"]` within each episode, including the last step.
+  The mean across 32 distinct seeds must reach 3.8 m/s. Both
+  implementations use the same MuJoCo library.
 
 ## Evaluation
+
+Each return is the undiscounted episode sum. All rows include every start
+in a consecutive range of seeds. Scores and outcomes can vary by platform.
+
+### Classic Control, Toy Text and Box2D additions
+
+After freezing each controller, we ran the default task from seed
+50,000,000 on Linux x86-64. Use the episode count in the table to repeat a
+row, for example
+
+```sh
+python examples/heuristic Acrobot-v1 --seed 50000000 --episodes 1024
+```
+
+| Task | Episodes | Mean return ± SD | Outcome | Target or comparison |
+|---|---:|---:|---|---|
+| `CartPole-v0` | 256 | 200 ± 0 | All balanced | Maximum 200 |
+| `MountainCarContinuous-v0` | 256 | 99.640 ± 0.026 | All reached summit | Upper bound 100 |
+| `Acrobot-v1` | 1,024 | −65.10 ± 2.67 | All reached goal | [QR-DQN][acro] −69.13 |
+| `Pendulum-v0` | 1,024 | −140.55 ± 73.73 | All upright | Numerical estimate −140.34 |
+| `Pendulum-v1` | 1,024 | −140.99 ± 73.61 | All upright | Numerical estimate −140.75 |
+| `Catch-v0` | 256 | 1 ± 0 | All caught | Maximum 1 |
+| `FrozenLake-v1` | 1,024 | 0.741 ± 0.438 | 759 goals, 237 holes, 28 timeouts | Optimal expectation 0.744 |
+| `FrozenLake8x8-v1` | 1,024 | 0.926 ± 0.262 | 948 goals, 42 holes, 34 timeouts | Optimal expectation 0.913 |
+| `Taxi-v4` | 1,024 | 8.02 ± 2.60 | All delivered | Optimal expectation 7.93 |
+| `NChain-v0` | 1,024 | 3,662.05 ± 274.84 | All played 1,000 steps | Optimal expectation 3,665.83 |
+| `CliffWalking-v0` and `v1` | 256 each | −13 ± 0 | All reached goal | Maximum −13 |
+| `CliffWalkingSlippery-v1` | 1,024 | −63.46 ± 23.72 | All reached goal without falling | Optimal expectation −64.71 |
+| `Blackjack-v1` | 4,096 | −0.029 ± 0.955 | 1,810 won, 357 draws, 1,929 lost | Optimal expectation −0.0431 |
+| `BipedalWalker-v3` | 400 | 336.46 ± 18.78 | 398 finishes, 2 falls | [TQC][walker] 330.10 |
+| `BipedalWalkerHardcore-v3` | 400 | 304.05 ± 65.13 | 374 finishes, 26 falls | [SAC][hardcore] 300.22 |
+| `CarRacing-v3` | 400 | 933.08 ± 8.37 | 392 full laps, 8 timeouts | [Gymnasium][car] threshold 900 |
+
+Expected values average over the default initial distribution and random
+transitions. A finite sample can score above or below them. In Blackjack
+the dealer stands on 17 and the default SAB payout favors a player's
+two-card 21 over the dealer's non-natural 21. Even optimal play has a
+negative expected return.
+
+We replayed the public checkpoints deterministically on the same starts.
+For Pendulum we also estimated the best return by backward induction over
+200 steps on an 801 × 1,201 angle–velocity grid with nine torques. This
+is an approximation. [TQC][pend] trained on v1 scored −147.86 on both.
+In CarRacing a full lap pays `1000 − 0.1 × steps`. Missing even one tile
+can cause a timeout.
+
+The Walker controllers use fixed feedback gains. We initialized them
+offline from the actions of the linked TQC and SAC policies and refined
+them with numerical optimization. Hardcore uses the leg angles and speeds
+to anticipate where each foot will land. It eases torque at high motor
+speeds. The last 155 generations of tuning yielded no improvement on a
+separate set of development terrains.
+
+On the 400 evaluation terrains, the Hardcore rule finished 374 times and
+SAC finished 382 times. The rule scored 320.03 on its finishes, compared
+with 311.78 for SAC. Including falls, the difference was +3.83 with a
+95% paired bootstrap interval of −4.47 to +12.40. The mean is 23.05 below
+the [327.1 reported for D2C-HRHR](https://arxiv.org/pdf/2510.17212#page=11)
+on different starts.
+
+[acro]: https://huggingface.co/sb3/qrdqn-Acrobot-v1/tree/4d7607f7c700c87c4a60ad802b7d74443e004ca2
+[pend]: https://huggingface.co/sb3/tqc-Pendulum-v1/tree/1ec4845c3cf251b9d2ff1521d91446d7ccafb4cf
+[walker]: https://huggingface.co/sb3/tqc-BipedalWalker-v3/tree/6c46aa98acdb6a107d6e0d0e7f3845353d310c52
+[hardcore]: https://github.com/jaredtambua/sac-bipedal-walker/blob/72d33889124bb90de11ae9d29946d3e7450cf10b/docs/results.md
+[car]: https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/__init__.py
+
+### First five controllers
 
 We tuned the MountainCar, LunarLander and Humanoid parameters offline with
 CMA-ES and checked reliability on additional development seeds. We froze all
 five controllers before testing on 2,048 fresh seeds with EnvPool 1.3.0,
 NumPy 2.3.5 and Python 3.12 on Linux x86-64. To evaluate the installed
-controllers on those seeds, run the following command.
+controllers on those seeds, specify one task at a time.
 
 ```sh
-python examples/heuristic --seed 20000000 --episodes 2048
+python examples/heuristic MountainCar-v0 --seed 20000000 --episodes 2048
 ```
 
 | Task | Mean return ± SD | Outcome / 2,048 | Reference mean | Difference [95% interval] |
@@ -94,11 +175,10 @@ python examples/heuristic --seed 20000000 --episodes 2048
 | `LunarLanderContinuous-v3` | 294.46 ± 20.31 | On pad (2,047) | [Mapped PPO][lander-ppo] 293.21 | +1.25 [+0.53, +2.05] |
 | `Humanoid-v5` | 9,675.96 ± 649.80 | 1,000 healthy steps (2,027) | [TQC](https://huggingface.co/farama-minari/Humanoid-v5-TQC-expert/tree/e5a86ffdb70e6f4750f39c0464ac026a8437001a) 10,400.08 | -724.11 [-790.45, -653.85] |
 
-Each return is the undiscounted episode sum under the default task settings.
 The reference column uses the CartPole ceiling or a public checkpoint
 replayed with deterministic actions on the same seeds. The last column is
 the mean of per-seed differences (heuristic minus reference). Its 95% interval
-uses 10,000 bootstrap resamples of those pairs. Results can vary by platform.
+uses 10,000 bootstrap resamples of those pairs.
 
 - MountainCar's reward is −1 per step. Its best return on these starts was
   −83 and its worst was −104. On seed 20000011, the car starts at

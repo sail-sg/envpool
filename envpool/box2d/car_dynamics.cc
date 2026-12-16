@@ -152,7 +152,6 @@ void Car::Step(float dt) {
     // add small coef not to divide by zero
     w->omega += (dt * kEnginePower * w->gas / kWheelMomentOfInertia /
                  (abs(w->omega) + 5.0f));
-    fuel_spent_ += dt * kEnginePower * w->gas;
     if (w->brake >= 0.9) {
       w->omega = 0;
     } else if (w->brake > 0) {
@@ -316,19 +315,6 @@ void Car::Destroy() {
     w = nullptr;
   }
   wheels_.clear();
-}
-
-float Car::GetFuelSpent() const { return fuel_spent_; }
-
-std::vector<float> Car::GetGas() { return {wheels_[2]->gas, wheels_[3]->gas}; }
-
-std::vector<float> Car::GetSteer() {
-  return {wheels_[0]->steer, wheels_[1]->steer};
-}
-
-std::vector<float> Car::GetBrake() {
-  return {wheels_[0]->brake, wheels_[1]->brake, wheels_[2]->brake,
-          wheels_[3]->brake};
 }
 
 }  // namespace box2d
