@@ -24,12 +24,13 @@ filegroup(
     srcs = glob(
         ["ROM/*/*.bin"],
         exclude = _MULTIPLAYER_ONLY,
+        allow_empty = True,
     ),
     visibility = ["//visibility:public"],
 )
 
 filegroup(
     name = "multiplayer_only",
-    srcs = _MULTIPLAYER_ONLY,
+    srcs = glob(_MULTIPLAYER_ONLY, allow_empty = True),
     visibility = ["//visibility:public"],
 )

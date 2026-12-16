@@ -16,6 +16,7 @@
 
 load("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive", "http_file")
 load("@bazel_tools//tools/build_defs/repo:utils.bzl", "maybe")
+load("//third_party/atari_roms:repositories.bzl", "local_atari_roms")
 load("//third_party/craftax:repo.bzl", "craftax_archive")
 load("//third_party/cuda:cuda.bzl", "cuda_configure")
 load("//third_party/dmc_locomotion:repositories.bzl", "dmc_locomotion_repositories")
@@ -265,16 +266,7 @@ def workspace():
         build_file = "//third_party/ale:ale.BUILD",
     )
 
-    maybe(
-        http_archive,
-        name = "atari_roms",
-        sha256 = "e39e9fc379fe3f336911d928ce0a52e6ff6861258906efc5e849390867ff35f5",
-        urls = [
-            "https://roms8.s3.us-east-2.amazonaws.com/Roms.tar.gz",
-            "https://cdn.sail.sea.com/sail/Roms.tar.gz",
-        ],
-        build_file = "//third_party/atari_roms:atari_roms.BUILD",
-    )
+    local_atari_roms(name = "atari_roms")
 
     maybe(
         http_archive,

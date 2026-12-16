@@ -117,8 +117,8 @@ and MuJoCo environment `Ant-v3` on different hardware setups, including a
 TPUv3-8 virtual machine (VM) of 96 CPU cores and 2 NUMA nodes, and an NVIDIA
 DGX-A100 of 256 CPU cores with 8 NUMA nodes. The current scripts under
 [`benchmark/`](https://github.com/sail-sg/envpool/tree/main/benchmark) use
-Gymnasium's `ALE/Pong-v5` and `Ant-v5`. Baselines include 1) naive Python
-for-loop; 2) the most popular RL environment parallelization execution by
+Gymnasium baselines for MuJoCo and Box2D. The historical baselines include
+1) naive Python for-loop; 2) the most popular RL environment parallelization execution by
 Python subprocess, e.g.,
 [gym.vector_env](https://github.com/openai/gym/blob/master/gym/vector/vector_env.py);
 3) to our knowledge, the fastest RL environment executor [Sample

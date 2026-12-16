@@ -1,5 +1,4 @@
-gymnasium[atari,box2d,mujoco]==1.3.0
-ale-py==0.12.1
+gymnasium[box2d,mujoco]==1.3.0
 mujoco==3.11.0
 tqdm
 opencv-python-headless>=4.13.0.92

@@ -11,7 +11,12 @@ In the ``0.5.x`` series, ``envpool-assets`` includes the MNIST training split,
 Safety-Gymnasium scenes and multiplayer Atari cartridges.
 ``envpool-assets-mujoco-large`` now includes the DeepMind Control Suite models.
 The other two packages contain MuJoCo Playground humanoid assets and MJLab assets.
-Bazel builds use the same data directly from their build outputs.
+Bazel builds use runtime assets directly from their build outputs. For Atari
+and PettingZoo Atari tests that require ROMs, set
+``--repo_env=ENVPOOL_ATARI_ROM_DIR=/path/to/local/roms`` on the Bazel command.
+Supply only ROMs you are authorized to use, in the layout
+``<game>/<game>.bin`` under that directory. Omitting the option builds
+without these ROMs.
 
 We use `bazel <https://bazel.build/>`_ to build EnvPool. Comparing with
 `pip <https://pip.pypa.io/>`_, using Bazel to build python package with C++ .so

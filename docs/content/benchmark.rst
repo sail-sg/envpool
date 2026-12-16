@@ -10,8 +10,8 @@ The following results are generated from four types of machine:
 
 The historical numbers below were produced with ``PongNoFrameskip-v4`` and
 ``Ant-v3`` on ``envpool==0.6.1.post1``. The current benchmark scripts in this
-directory use Gymnasium's ``ALE/Pong-v5`` and ``Ant-v5``, and the baseline
-dependencies plus shared benchmark tooling are installed from
+include Gymnasium baselines for MuJoCo and Box2D. Install their dependencies
+and the shared benchmark tooling from
 ``requirements.txt``:
 
 .. code:: bash
@@ -64,8 +64,6 @@ Command to run:
 
 .. code:: bash
 
-   # atari
-   python3 test_gym.py --env atari --num-envs 12 --total-step 6000
    # mujoco
    python3 test_gym.py --env mujoco --num-envs 12 --total-step 12000
 
@@ -76,8 +74,6 @@ Command to run:
 
 .. code:: bash
 
-   # atari
-   python3 test_gym.py --env atari --async_ --num-envs 10 --total-step 20000
    # mujoco
    python3 test_gym.py --env mujoco --async_ --num-envs 10 --total-step 50000
 
@@ -85,9 +81,8 @@ Sample Factory
 ~~~~~~~~~~~~~~
 
 Sample Factory remains a historical reference for now. The latest upstream
-release still depends on ``gymnasium<1.0``, ``numpy<2``, and an older
-``ale-py`` build that is not available in the current development package mirror,
-so it is not included in ``requirements.txt``.
+release still depends on ``gymnasium<1.0``, ``numpy<2``, and its own
+Atari dependencies, which are outside the shared benchmark requirements.
 
 Command to run:
 

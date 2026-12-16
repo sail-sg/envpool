@@ -1,7 +1,7 @@
 Atari
 =====
 
-We use ``ale_py==0.12.1`` as the codebase.
+The native Atari environments use the ALE 0.12.1 C++ engine.
 See https://github.com/Farama-Foundation/Arcade-Learning-Environment/tree/v0.12.1
 
 

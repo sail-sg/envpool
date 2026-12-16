@@ -17,10 +17,8 @@
 import argparse
 import time
 
-import ale_py
 import gymnasium as gym
 import tqdm
-from atari_wrappers import wrap_deepmind
 
 
 def make_vector_env(num_envs, async_, make_env):
@@ -34,30 +32,7 @@ def make_vector_env(num_envs, async_, make_env):
 
 def run(env, num_envs, total_step, async_):
     """Benchmark a vectorized environment."""
-    if env == "atari":
-        gym.register_envs(ale_py)
-        task_id = "ALE/Pong-v5"
-        frame_skip = 4
-        make_kwargs = {"frameskip": 1}
-        if num_envs == 1:
-            env = wrap_deepmind(
-                gym.make(task_id, **make_kwargs),
-                episode_life=False,
-                clip_rewards=False,
-                frame_stack=4,
-            )
-        else:
-            env = make_vector_env(
-                num_envs,
-                async_,
-                lambda: wrap_deepmind(
-                    gym.make(task_id, **make_kwargs),
-                    episode_life=False,
-                    clip_rewards=False,
-                    frame_stack=4,
-                ),
-            )
-    elif env == "mujoco":
+    if env == "mujoco":
         task_id = "Ant-v5"
         frame_skip = 5
         if num_envs == 1:
@@ -93,7 +68,7 @@ def run(env, num_envs, total_step, async_):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument(
-        "--env", type=str, default="atari", choices=["atari", "mujoco", "box2d"]
+        "--env", type=str, default="mujoco", choices=["mujoco", "box2d"]
     )
     parser.add_argument("--async_", action="store_true")
     parser.add_argument("--num-envs", type=int, default=10)
