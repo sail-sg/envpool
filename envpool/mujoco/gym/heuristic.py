@@ -23,7 +23,6 @@ class Humanoid(Heuristic):
     """Accelerate from walking to running while staying upright."""
 
     task = "Humanoid-v5"
-    mean_info = {"speed_m_s": "x_velocity"}
 
     def __call__(self, obs: np.ndarray, step: int) -> np.ndarray:
         """Run with alternating strides and feedback from the root and 17 joints."""

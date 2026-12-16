@@ -73,6 +73,7 @@ def check_heuristic(
     *,
     reference: str | None = None,
     score_atol: float = 1e-4,
+    record_info: Callable[[InfoDict], None] | None = None,
 ) -> list[Episode]:
     """Score unique seeds, replay seed 0 and use the oracle when available."""
     seeds = [0, *range(count)]
@@ -122,6 +123,9 @@ def check_heuristic(
             np.testing.assert_array_equal(info["env_id"], ids)
             np.testing.assert_array_equal(info["elapsed_step"], step)
             np.testing.assert_array_equal(truncated, step == limit)
+            # Other slots can outlast the oracle episode.
+            if record_info is not None:
+                record_info(info)
             if ids[0] == 0:
                 check_pair(native)
                 np.testing.assert_array_equal(action[0], action[1])

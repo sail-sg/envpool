@@ -75,7 +75,7 @@ TASKS = {
 
 
 def main() -> None:
-    """Report returns, outcomes and task metrics across consecutive seeds."""
+    """Report returns, lengths and outcomes across consecutive seeds."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("task", nargs="?", choices=list(TASKS))
     parser.add_argument("--episodes", type=int, default=4)
@@ -89,13 +89,9 @@ def main() -> None:
         scores = [e.score for e in runs]
         outcomes = Counter(e.outcome for e in runs)
         counts = " ".join(f"{k}={v}" for k, v in outcomes.items())
-        metrics = "".join(
-            f" {name}={np.mean([e.metrics[name] for e in runs]):.2f}"
-            for name in runs[0].metrics
-        )
         print(
             f"{task} mean={np.mean(scores):.2f} sd={np.std(scores):.2f}"
-            f" steps={np.mean([e.steps for e in runs]):.1f} {counts}{metrics}"
+            f" steps={np.mean([e.steps for e in runs]):.1f} {counts}"
         )
 
 

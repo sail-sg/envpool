@@ -99,17 +99,27 @@ class _MujocoGymAlignTest(absltest.TestCase):
         )
 
     def test_humanoid(self) -> None:
+        count = 32
+        velocity_sum = np.zeros(count + 1)
+
+        def record_velocity(info: InfoDict) -> None:
+            velocity_sum[info["env_id"]] += info["x_velocity"]
+
         episodes = check_heuristic(
-            Humanoid(), 32, self._reset_oracle, self._check_step
+            Humanoid(),
+            count,
+            self._reset_oracle,
+            self._check_step,
+            record_info=record_velocity,
         )
         self.assertGreaterEqual(np.mean([e.score for e in episodes]), 9200)
         self.assertGreaterEqual(
             sum(e.outcome == "finished" and e.steps == 1000 for e in episodes),
             30,
         )
-        self.assertGreaterEqual(
-            np.mean([e.metrics["speed_m_s"] for e in episodes]), 3.8
-        )
+        # Drop the extra copy of seed 0 and give each episode equal weight.
+        speeds = velocity_sum[1:] / [e.steps for e in episodes]
+        self.assertGreaterEqual(speeds.mean(), 3.8)
 
     def test_humanoid_fall(self) -> None:
         # Release all motors. Replay the fall with root positions included

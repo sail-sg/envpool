@@ -32,10 +32,8 @@ episodes = agent.evaluate(range(4))
 returns one `Episode` per seed in the input order, including failures and
 the final reward. Controllers receive no `info`, seeds, slot IDs or
 environment handles. Taxi decodes the observation and follows the fixed
-roads on the default map. The evaluator averages Humanoid's
-`info["x_velocity"]` separately for
-`episode.metrics["speed_m_s"]`. To compare another controller accepting the
-same inputs, use `agent.evaluate(seeds, policy)`.
+roads on the default map. To compare another controller accepting the same
+inputs, use `agent.evaluate(seeds, policy)`.
 
 ## Controllers
 
@@ -85,8 +83,10 @@ controls that a successful policy rarely uses.
   and wheels every 20 steps. Tile visits, rewards and lap state remain
   independent.
 - [MuJoCo](../../envpool/mujoco/gym/mujoco_gym_align_test.py) checks
-  Humanoid's forward speed and healthy finishes. Both implementations
-  use the same MuJoCo library.
+  Humanoid's return and healthy finishes. The test averages
+  `info["x_velocity"]` within each episode, including the last step.
+  The mean across 32 distinct seeds must reach 3.8 m/s. Both
+  implementations use the same MuJoCo library.
 
 ## Evaluation
 

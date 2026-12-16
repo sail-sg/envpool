@@ -338,8 +338,8 @@ Keep per-ID reset coverage. Call policies as `policy(obs, step)`. Choose
 actions using only the public observation, the episode step, prior
 observations and actions, and fixed task rules. Never pass `info` (including
 action masks from `info`), the environment, seed, slot ID, oracle or hidden
-state to a policy. Keep routing, score metrics and oracle checks that use
-`info` in the evaluator or tests, outside action selection.
+state to a policy. Use `info` only for routing in the shared evaluator.
+Keep task-specific measurements and oracle checks in the family tests.
 
 Where feasible, use the same episode for determinism, alignment and scoring.
 Run seeds `[a, a, b, c, ...]`, check the two copies of `a` step by step,

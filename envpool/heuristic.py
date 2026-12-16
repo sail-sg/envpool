@@ -19,7 +19,6 @@ from collections.abc import Callable, Iterable, Sequence
 from contextlib import closing
 from dataclasses import dataclass
 from itertools import batched
-from typing import ClassVar
 
 import numpy as np
 
@@ -37,14 +36,12 @@ class Episode:
     score: float
     steps: int
     outcome: str
-    metrics: dict[str, float]
 
 
 class Heuristic(ABC):
     """A rule-based policy and its evaluation on the default task."""
 
     task: str
-    mean_info: ClassVar[dict[str, str]] = {}
 
     @abstractmethod
     def __call__(self, obs: np.ndarray, step: int) -> np.ndarray:
@@ -88,7 +85,6 @@ def rollout(
     obs, info = initial
     ids = info["env_id"]
     score = np.zeros(n)
-    totals = {name: np.zeros(n) for name in task.mean_info}
     finished = {}
     step = 0
     while ids.size:
@@ -97,8 +93,6 @@ def rollout(
         step += 1
         ids = info["env_id"]
         score[ids] += reward
-        for name, key in task.mean_info.items():
-            totals[name][ids] += info[key]
         done = terminated | truncated
         for row in np.flatnonzero(done):
             slot = ids[row]
@@ -107,10 +101,6 @@ def rollout(
                 score=float(score[slot]),
                 steps=step,
                 outcome=task._outcome(obs[row], reward[row], terminated[row]),
-                metrics={
-                    name: float(total[slot] / step)
-                    for name, total in totals.items()
-                },
             )
         ids, obs = ids[~done], obs[~done]
     return [finished[i] for i in range(n)]
