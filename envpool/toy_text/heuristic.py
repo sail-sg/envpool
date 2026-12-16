@@ -87,11 +87,8 @@ class Taxi(Heuristic):
     """Take the shortest route to the passenger and then the destination."""
 
     task = "Taxi-v4"
-    inputs = ("action_mask",)
 
-    def __call__(
-        self, obs: np.ndarray, step: int, *, action_mask: np.ndarray
-    ) -> np.ndarray:
+    def __call__(self, obs: np.ndarray, step: int) -> np.ndarray:
         """Cross blocked columns via the open middle row."""
         row, col = np.divmod(obs // 20, 5)
         passenger = obs // 4 % 5
@@ -100,8 +97,12 @@ class Taxi(Heuristic):
         target_row = 4 * (stop >= 2)
         target_col = np.array([0, 4, 0, 3])[stop]
         horizontal = np.where(col < target_col, 2, 3)
-        open_road = action_mask[np.arange(len(obs)), horizontal]
-        cross = np.where(open_road, horizontal, (row > 2).astype(int))
+        # On the default map, index each wall by the column to its left.
+        edge = col - (col > target_col)
+        wall = ((row < 2) & (edge == 1)) | (
+            (row > 2) & ((edge == 0) | (edge == 2))
+        )
+        cross = np.where(wall, row > 2, horizontal)
         vertical = np.where(row == target_row, 4 + carrying, row > target_row)
         return np.where(col == target_col, vertical, cross)
 

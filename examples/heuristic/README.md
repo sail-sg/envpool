@@ -10,8 +10,8 @@ python examples/heuristic BipedalWalkerHardcore-v3 --seed 12 --episodes 8
 ```
 
 The [example](__main__.py) and the regular family tests import the same
-classes. To use one directly, pass a batch of observations, the zero-based
-episode step and any requested public `info` fields.
+classes. To use one directly, pass a batch of observations and the zero-based
+episode step.
 
 ```python
 from contextlib import closing
@@ -21,19 +21,19 @@ from envpool.toy_text.heuristic import Taxi
 
 agent = Taxi()
 with closing(envpool.make_gymnasium(agent.task, num_envs=4)) as pool:
-    obs, info = pool.reset()
-    actions = agent(obs, 0, action_mask=info["action_mask"])
-    obs, reward, terminated, truncated, info = pool.step(actions)
+    obs, _ = pool.reset()
+    actions = agent(obs, 0)
+    obs, reward, terminated, truncated, _ = pool.step(actions)
 
 episodes = agent.evaluate(range(4))
 ```
 
 [The evaluator](../../envpool/heuristic.py) retires finished slots and
 returns one `Episode` per seed in the input order, including failures and
-the final reward. It passes only the public `info` keys declared by
-`agent.inputs` to the controller. Only Taxi requests one. The environment,
-seeds, slot IDs and extra oracle data stay outside action selection.
-Humanoid's `info["x_velocity"]` is averaged separately for
+the final reward. Controllers receive no `info`, seeds, slot IDs or
+environment handles. Taxi decodes the observation and follows the fixed
+roads on the default map. The evaluator averages Humanoid's
+`info["x_velocity"]` separately for
 `episode.metrics["speed_m_s"]`. To compare another controller accepting the
 same inputs, use `agent.evaluate(seeds, policy)`.
 

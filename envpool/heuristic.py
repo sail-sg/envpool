@@ -19,14 +19,14 @@ from collections.abc import Callable, Iterable, Sequence
 from contextlib import closing
 from dataclasses import dataclass
 from itertools import batched
-from typing import Any, ClassVar
+from typing import ClassVar
 
 import numpy as np
 
 from envpool.python.protocol import GymnasiumResetReturn, GymnasiumStepReturn
 from envpool.registration import make_gymnasium
 
-Policy = Callable[..., np.ndarray]
+Policy = Callable[[np.ndarray, int], np.ndarray]
 
 
 @dataclass
@@ -44,14 +44,11 @@ class Heuristic(ABC):
     """A rule-based policy and its evaluation on the default task."""
 
     task: str
-    inputs: ClassVar[tuple[str, ...]] = ()
     mean_info: ClassVar[dict[str, str]] = {}
 
     @abstractmethod
-    def __call__(
-        self, obs: np.ndarray, step: int, *args: Any, **kwargs: Any
-    ) -> np.ndarray:
-        """Act on observations, the zero-based step and named public inputs."""
+    def __call__(self, obs: np.ndarray, step: int) -> np.ndarray:
+        """Choose one action per observation at the zero-based episode step."""
 
     @abstractmethod
     def _outcome(self, obs: np.ndarray, reward: float, terminated: bool) -> str:
@@ -89,25 +86,21 @@ def rollout(
     act = task if policy is None else policy
     n = len(seeds)
     obs, info = initial
-    active = np.ones(n, dtype=bool)
+    ids = info["env_id"]
     score = np.zeros(n)
     totals = {name: np.zeros(n) for name in task.mean_info}
     finished = {}
     step = 0
-    while active.any():
-        # The same rows must survive in observations and every public input.
-        inputs = {key: info[key][active] for key in task.inputs}
-        action = act(obs[active], step, **inputs)
-        obs, reward, terminated, truncated, info = advance(
-            action, info["env_id"][active]
-        )
+    while ids.size:
+        action = act(obs, step)
+        obs, reward, terminated, truncated, info = advance(action, ids)
         step += 1
         ids = info["env_id"]
         score[ids] += reward
         for name, key in task.mean_info.items():
             totals[name][ids] += info[key]
-        active = ~(terminated | truncated)
-        for row in np.flatnonzero(~active):
+        done = terminated | truncated
+        for row in np.flatnonzero(done):
             slot = ids[row]
             finished[slot] = Episode(
                 seed=seeds[slot],
@@ -119,4 +112,5 @@ def rollout(
                     for name, total in totals.items()
                 },
             )
+        ids, obs = ids[~done], obs[~done]
     return [finished[i] for i in range(n)]

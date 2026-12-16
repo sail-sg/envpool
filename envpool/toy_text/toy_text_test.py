@@ -106,7 +106,7 @@ class _ToyTextEnvTest(parameterized.TestCase):
     def _reset_grid(self, ref: Any, obs: np.ndarray, info: InfoDict) -> None:
         start, _ = ref.reset()
         self.assertTrue((ref.unwrapped.initial_state_distrib[obs] > 0).all())
-        if "action_mask" in info:
+        if ref.spec.id == Taxi.task:
             ref.unwrapped.s = int(obs[0])
             np.testing.assert_array_equal(
                 info["action_mask"][0], ref.unwrapped.action_mask(obs[0])
@@ -120,7 +120,7 @@ class _ToyTextEnvTest(parameterized.TestCase):
     ) -> float:
         obs, reward, term, trunc, info = native
         base = ref.unwrapped
-        if "action_mask" in info:
+        if ref.spec.id == Taxi.task:
             np.testing.assert_array_equal(
                 info["action_mask"][0], base.action_mask(obs[0])
             )
@@ -176,27 +176,23 @@ class _ToyTextEnvTest(parameterized.TestCase):
         ref = gym.make("Taxi-v4")
         self.addCleanup(ref.close)
         decode = cast(Any, ref.unwrapped).decode
-        obs, info = env.reset()
+        obs, _ = env.reset()
         previous_destination = decode(obs[0])[3]
         policy = Taxi()
         for step in range(10):
-            action = policy(obs, step, action_mask=info["action_mask"])
-            obs, _, terminated, truncated, info = env.step(action)
+            action = policy(obs, step)
+            obs, _, terminated, truncated, _ = env.step(action)
             assert not terminated[0] and not truncated[0]
             if action[0] == 4:
                 break
         assert decode(obs[0])[2:] == (4, previous_destination)
 
-        first_move = np.flatnonzero(info["action_mask"][0][:4])[0]
-        obs, _, terminated, truncated, info = env.step(
-            np.asarray([first_move], dtype=np.int32)
-        )
+        obs, _, terminated, truncated, _ = env.step(policy(obs, step + 1))
         assert not terminated[0] and not truncated[0]
         new_destination = decode(obs[0])[3]
         assert new_destination != previous_destination
 
-        second_move = np.flatnonzero(info["action_mask"][0][:4])[0]
-        obs, *_ = env.step(np.asarray([second_move], dtype=np.int32))
+        obs, *_ = env.step(policy(obs, step + 2))
         assert decode(obs[0])[3] == new_destination
 
     def test_nchain(self) -> None:
@@ -280,11 +276,6 @@ class _ToyTextEnvTest(parameterized.TestCase):
         with closing(gym.make(policy.task)) as ref:
             base = cast(Any, ref.unwrapped)
             states = np.arange(base.observation_space.n)
-            inputs = {}
-            if isinstance(policy, Taxi):
-                inputs["action_mask"] = np.stack([
-                    base.action_mask(s) for s in states
-                ])
             table = np.zeros((len(states), base.action_space.n, 3, 4))
             for state, row in base.P.items():
                 for action, branches in row.items():
@@ -295,7 +286,7 @@ class _ToyTextEnvTest(parameterized.TestCase):
             assert ref.spec is not None
             # The unlimited cliff game converges to within 1e-8 by 512 steps.
             for t in reversed(range(ref.spec.max_episode_steps or 512)):
-                acts = policy(states, t, **inputs)
+                acts = policy(states, t)
                 idx = (states, acts)
                 value = (
                     p[idx] * (reward[idx] + (1 - end[idx]) * value[dest[idx]])

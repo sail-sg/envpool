@@ -147,10 +147,8 @@ def check_heuristic(
             )
         # Explicitly reset one copy. Stepping the other finished slots must
         # reset them without losing the first observation or applying an action.
-        explicit, data = pool.reset(np.array([0]))
-        action = policy(
-            explicit, 0, **{key: data[key] for key in policy.inputs}
-        )
+        explicit, _ = pool.reset(np.array([0]))
+        action = policy(explicit, 0)
         ids = np.arange(1, len(seeds))
         again, reward, terminated, truncated, info = pool.step(
             np.repeat(action, len(ids), axis=0), ids
