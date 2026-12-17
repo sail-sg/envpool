@@ -325,10 +325,18 @@ class HumanoidStandup(_Mujoco):
 
     def __call__(self, obs: np.ndarray, step: int) -> np.ndarray:
         """Blend the get-up sequence into upright balance on the two feet."""
-        # Let the initial contacts settle before curling the knees and waist.
-        t = step - 22
+        # Brace the waist, knees and arms to settle the initial bounce
+        # before curling up. Mirror the two shoulder motors.
+        t = step - 15
         if t < 0:
-            return np.zeros((len(obs), 17))
+            preload = np.zeros((len(obs), 17))
+            preload[:, 0] = 0.095
+            preload[:, [5, 9]] = 0.04
+            preload[:, [6, 10]] = 0.075
+            preload[:, 11] = -0.03
+            preload[:, 14] = 0.03
+            preload[:, [13, 16]] = -0.015
+            return preload
         w, x, y, z = obs[:, 1:5].T
         q, dq = obs[:, 5:22].T, obs[:, 28:45].T
         vx, vy, _, wx, wy, wz = obs[:, 22:28].T
@@ -391,18 +399,24 @@ class HumanoidStandup(_Mujoco):
         phase = (t - 55) * 0.37649 + 0.29767
         support = np.clip(0.5 + 1.8012 * side * np.sin(phase), 0, 1)
         swing = 1 - support
-        # Plant the swinging foot in the direction of drift. Distribute
-        # the correction for torso tilt across the hips as in Humanoid.
-        knee = 0.034847 - 0.99972 * np.maximum(
-            0, -side * np.sin(phase + 0.077725)
+        # First catch the fall with short steps, then extend the legs.
+        # Keep planting the swinging foot in the direction of drift.
+        tall = ramp(100, 96)
+        knee = (
+            0.034847
+            + 0.19 * tall
+            - 0.99972 * np.maximum(0, -side * np.sin(phase + 0.077725))
         )
-        hip = -0.14693 - 0.96159 * (pitch + q[1]) + 0.21506 * knee
-        hip = hip - 0.89631 * swing * forward - 0.10248 * side * np.cos(phase)
-        spread = -0.042446 + side * (
-            0.38998 * swing * lateral - 1.5789 * (roll + q[0])
+        hip = -0.14693 + 0.1 * tall - 0.96159 * (pitch + q[1]) + 0.21506 * knee
+        hip = hip - 0.89631 * swing * forward
+        hip -= (0.10248 - 0.088 * tall) * side * np.cos(phase)
+        spread = (
+            -0.042446
+            + 0.064 * tall
+            + side * (0.38998 * swing * lateral - 1.5789 * (roll + q[0]))
         )
         a = np.empty_like(q)
-        a[0] = 2.1009 * (-0.48086 - q[1]) - 0.086 * dq[1]
+        a[0] = 2.1009 * (-0.48086 - 0.14 * tall - q[1]) - 0.086 * dq[1]
         a[1] = -2 * q[0] - 0.082 * dq[0]
         a[2] = -2 * q[2] - 0.08 * dq[2]
         a[legs] = (
@@ -417,8 +431,10 @@ class HumanoidStandup(_Mujoco):
         a[legs + 2] = _support_torque(
             0.49454 * (hip - q[legs + 2]) - 0.023983 * dq[legs + 2],
             0.56445 * support,
-            0.92919 * (pitch - 0.062297) + 0.068155 * wy,
+            0.92919 * (pitch - 0.062297 - 0.088 * tall) + 0.068155 * wy,
         )
+        # Push through the planted leg once the torso is balanced.
+        knee += ramp(165, 90) * (0.17 * support)
         a[legs + 3] = 0.9948 * (knee - q[legs + 3]) - 0.032524 * dq[legs + 3]
         a[arms] = -0.60064 * side - q[arms] - 0.065 * dq[arms]
         a[arms + 1] = 0.0088436 - q[arms + 1] - 0.058 * dq[arms + 1]
@@ -523,7 +539,8 @@ class Ant(_Mujoco):
         back = np.clip(
             1 - 5 * (level + lean - h2 * bank + 0.566 * np.sin(k2)), 0, 1
         )
-        dip = np.clip(0.5 - 5 * (height - 0.55) - 0.10 * vz, 0, 1)
+        offset = height - 0.55
+        dip = np.clip(0.5 - 5 * offset - 0.10 * vz, 0, 1)
         rise = np.maximum(0, vz)
         slow = 7 - vx
 
@@ -534,66 +551,91 @@ class Ant(_Mujoco):
         extend = dk1 - dk3
         steer = h1 + h3
         flex = k1 - k3 - 1.05
+        reach = k1 + k3
         pivot = dh1 + dh3
         ankle_rate = dk1 + dk3
         fore = k4 - 0.52
         aft = k2 + 0.52
+        retract = np.clip(0.3 + 2 * (stride + 0.0252 * sweep), 0, 1)
         swing = np.clip(0.5 + 0.0765 * sweep - 0.408 * stride, 0, 1)
+        nose_down = np.clip(0.12 + 6.4 * lean, 0, 1)
+        # Height above 0.65 m at the apex, with 1 / (2g) ≈ 0.051.
+        jump = np.maximum(0, height + 0.051 * rise**2 - 0.65)
+
+        # Estimate the depth of the crouch and the previous leg spread
+        # from the torso velocity and the hip sweep.
+        crouch = np.clip(1 - 10 * (height - 0.43) - 0.32 * vz, 0, 1)
+        arc = np.clip(0.8 * (stride - 0.0495 * sweep), -1, 1)
+        # Project the heading two actions ahead to correct sideways drift.
+        course = yaw + 0.1 * wz
+        drift = vy - 2 * course
 
         # Mirror thrust and extension at the two driving legs. Add the
         # same hip and ankle offsets to both to correct yaw and roll.
-        push = -0.6373 - 0.03563 * slow - 0.1209 * vz + 0.7707 * lean
-        push += 0.1154 * dp + 1.238 * flex - 0.04048 * sweep + 0.01281 * extend
-        push += 0.002555 * fore - 0.6105 * aft + 0.05213 * dk4
-        push -= 1.566 * np.abs(bank) - 0.5848 * rise
-        push += load * (0.7594 - 0.7101 * stride)
-        push += dip * (
-            0.5518
-            - 0.5472 * stride
-            - 0.6008 * vz
-            - 0.006609 * slow
-            + 0.04804 * sweep
+        push = -1.01 + 0.8774 * lean + 0.09961 * dp + 0.8242 * flex
+        push -= 0.07113 * sweep + 0.9463 * aft - 0.03889 * dk4
+        push -= 1.679 * np.abs(bank) - 0.7082 * rise - 0.2524 * retract
+        push += 0.6136 * swing - stride * (0.1635 - 1.034 * lean)
+        push += load * (0.7034 - 0.121 * slow - 0.4514 * stride)
+        push += dip * (0.4189 - 0.7609 * vz + 0.06157 * sweep)
+        push += 7.468 * bank * skew - crouch * (0.6799 * stride - 2.847 * flex)
+        push -= 0.1662 * stride * arc + 0.2 * stride * front
+        lift = -0.04662 * slow + 0.01117 * sweep - 0.04093 * extend
+        lift -= 0.2185 * rise + 0.1545 * retract
+        lift -= load * (
+            0.3919
+            - 0.06571 * slow
+            + 0.406 * stride
+            + 0.09716 * extend
+            + 1.335 * np.abs(bank)
         )
-        push += 0.3763 * lean * stride + 8.548 * bank * skew
-        lift = -0.06378 * slow - 0.4527 * lean - 0.1008 * extend - 0.594 * fore
-        lift += 0.01387 * dk4 - 0.1852 * rise
-        lift -= load * (0.6393 - 0.1031 * slow + 0.4735 * stride)
-        lift += dip * (0.2567 * lean + 0.5305 * swing) - 1.05 * lean * stride
-        turn = 1.178 * bank - 0.2012 * wz - 0.3399 * steer + 0.1107 * h4
-        turn -= 0.04683 * pivot
-        turn += dip * (0.5512 * yaw + 0.2988 * wz - 1.633 * steer)
-        turn -= 0.05852 * yaw * slow - stride * (0.6202 * bank + 0.5151 * yaw)
-        balance = -0.1156 * ankle_rate - dip * (0.2602 * yaw - 0.2371 * bank)
-        balance += 1.025 * bank * load
+        lift -= 0.4891 * lean * stride - 0.5779 * swing * dip
+        lift += arc * (0.2834 + 0.05977 * stride)
+        turn = -0.3713 * steer - 0.02787 * pivot
+        turn += dip * (0.4097 * yaw - 0.958 * steer) - 0.05073 * yaw * slow
+        turn += 0.7286 * yaw * stride + 1.574 * bank * load
+        turn += 1.19 * bank * retract + arc * (0.3915 * bank - 0.5252 * course)
+        turn -= 0.05839 * drift * front
+        balance = 0.2644 * yaw - 1.22 * reach - 0.0712 * ankle_rate
+        balance -= 0.4619 * yaw * dip + back * (0.2418 * h2 + 0.04558 * drift)
+        balance += 0.06006 * stride * skew + 0.7586 * bank * retract
+        balance -= 0.03498 * drift * arc
 
         # The fore and aft feet can brace independently on landing.
-        front_hip = 1.078 * yaw + 0.004434 * vy - 0.7097 * bank + 0.3551 * wz
-        front_hip -= 0.6971 * h4 - 0.4708 * h2 - 0.03282 * pivot + 0.093 * dh4
-        front_hip += 0.00489 * dh2
+        front_hip = 1.182 * yaw - 1.294 * bank + 0.2358 * wz + 0.2746 * steer
+        front_hip -= 0.4121 * h4 - 0.2886 * h2 - 0.02065 * pivot
+        front_hip -= 0.08409 * dh4 - 0.03761 * dh2
         front_hip += skew * (
-            0.8372 - 0.1692 * stride + 0.07291 * sweep - 0.1148 * extend
+            0.4554 - 0.279 * stride + 0.05837 * sweep - 0.1711 * extend
         )
-        front_hip -= dip * (1.661 * yaw - 0.08446 * vy + 0.3342 * wz)
-        front_hip += 0.0635 * yaw * slow - 1.6 * bank * stride
-        front_hip += 1.819 * bank * load
-        front_toe = 0.5921 + 0.04025 * slow + 0.4692 * vz - 1.174 * flex
-        front_toe -= 1.522 * fore + 0.8192 * aft + 0.1893 * dk4
-        front_toe -= 0.3202 * front + 0.7969 * rise
-        front_toe -= dip * (
-            0.2891 - 0.5496 * stride - 3.623 * lean + 0.009235 * sweep
+        front_hip -= dip * (0.8692 * yaw + 0.2389 * vy + 0.2251 * wz)
+        front_hip += front * (1.771 * bank - 0.04007 * drift)
+        front_hip -= 1.724 * bank * stride + 1.915 * bank * nose_down
+        front_hip += 2.99 * bank * load + 0.4409 * drift * crouch
+        front_toe = 0.1828 + 0.04512 * slow + 1.845 * offset + 0.1953 * vz
+        front_toe -= 1.801 * fore + 0.1719 * dk4 + 0.9478 * np.abs(bank)
+        front_toe -= 0.4152 * rise + 1.224 * jump
+        front_toe += dip * (0.204 * stride + 0.8782 * lean + 0.2183 * vz)
+        front_toe += load * (0.448 * stride + 1.969 * lean)
+        front_toe -= 7.099 * bank * skew
+        front_toe += back * (0.1584 * stride + 0.8605 * lean)
+        front_toe -= 1.951 * lean * front
+        back_hip = 0.6869 * yaw + 0.1477 * wz - 0.2927 * h2 + 0.01457 * pivot
+        back_hip += 0.02082 * dh4 - 0.07578 * dh2 - 1.375 * bank * back
+        back_hip -= 0.06807 * yaw * slow + 0.02599 * sweep * skew
+        back_hip -= crouch * (0.1392 * drift + 0.5772 * reach + 1.991 * bank)
+        back_hip += 1.267 * bank * arc
+        back_toe = 0.04311 * slow - 1.689 * offset + 0.2104 * stride
+        back_toe -= 0.5568 * flex + 0.331 * fore + 1.711 * aft + 0.1763 * dk2
+        back_toe -= 0.839 * np.abs(bank) - 0.05967 * retract
+        back_toe -= dip * (
+            1.209 * lean + 0.1529 * vz + 0.05704 * slow + 0.316 * swing
         )
-        front_toe -= load * (
-            0.04531 * slow - 0.7408 * stride - 2.229 * lean - 0.0169 * sweep
-        )
-        front_toe -= 1.125 * lean * stride + 5.973 * bank * skew
-
-        back_hip = 0.4651 * yaw + 0.2008 * wz - 0.256 * h2 + 0.03497 * pivot
-        back_hip -= 0.01263 * ankle_rate + 0.1427 * dh2
-        back_hip += dip * (0.3442 * yaw - 0.2105 * vy) - 1.784 * bank * back
-        back_hip -= 0.5586 * stride * skew
-        back_toe = 0.009794 * slow - 1.03 * fore - 1.885 * aft - 0.1947 * dk2
-        back_toe += 0.39 * back + dip * (0.08119 * stride - 0.02096 * slow)
-        back_toe -= 0.08393 * lean * stride
+        back_toe += swing * (0.4023 + 1.102 * lean) + 0.04694 * extend * load
+        back_toe += 0.07905 * stride * nose_down - 1.686 * lean * crouch
+        back_toe -= 0.1155 * stride * arc
+        back_toe -= back * (0.1851 * stride + 1.522 * lean)
+        back_toe += 0.6008 * lean * front
 
         # Motor order is 4, 1, 2, 3.
         torque = np.column_stack((
@@ -607,9 +649,10 @@ class Ant(_Mujoco):
             balance - lift,
         ))
         action = np.tanh(torque)
-        # When turning or sliding sideways, a hard push can vault the
-        # body above the healthy height. Build up thrust with speed.
-        cap = np.clip(0.72 + 0.034 * vx, 0.58, 1)
+        # A hard landing can launch the body above the healthy height.
+        # Ease off as the torso approaches the ground, even at speed.
+        compression = np.maximum(0, 0.43 - height - 0.022 * vz)
+        cap = np.clip(0.72 + 0.034 * vx - 2 * compression, 0.48, 1)
         drive = [2, 3, 6, 7]
         action[:, drive] = np.clip(
             action[:, drive], -cap[:, None], cap[:, None]

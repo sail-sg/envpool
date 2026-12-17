@@ -148,7 +148,7 @@ class _MujocoGymAlignTest(absltest.TestCase):
         )
         for version in ("v3", "v4", "v5"):
             self.check_run(
-                policies.Ant(version), 5700, count=32, misses=4, speed=5.3
+                policies.Ant(version), 6000, count=32, misses=4, speed=5.6
             )
             self.check_run(
                 policies.Humanoid(version), 9200, count=32, misses=2, speed=3.8
@@ -156,7 +156,7 @@ class _MujocoGymAlignTest(absltest.TestCase):
         for version in ("v2", "v4", "v5"):
             self.check_run(
                 policies.HumanoidStandup(version),
-                364_000,
+                390_000,
                 outcome="standing",
                 count=16,
                 misses=1,

@@ -121,11 +121,11 @@ python examples/heuristic Walker2d-v5 --seed 60040000 --episodes 256
 
 | Task | Mean return ± SD | Outcome / 256 | Minari mean | Difference |
 |---|---:|---|---:|---:|
-| Ant | 6,283.89 ± 644.75 | Upright 246 | [SAC medium](https://huggingface.co/farama-minari/Ant-v5-SAC-medium/tree/de5978d34b0118341df2b0a30232c5d2bfcb148e) 5,828.89 | +455.00 |
+| Ant | 6,572.79 ± 646.53 | Upright 250 | [SAC medium](https://huggingface.co/farama-minari/Ant-v5-SAC-medium/tree/de5978d34b0118341df2b0a30232c5d2bfcb148e) 5,828.89 | +743.90 |
 | HalfCheetah | 14,720.18 ± 488.48 | Running 256 | [TQC](https://huggingface.co/farama-minari/HalfCheetah-v5-TQC-expert/tree/995505ac89e1a96bec541dfe9ec8bd86b7e46fda) 17,633.86 | −2,913.67 |
 | Hopper | 3,793.77 ± 3.76 | Healthy 256 | [SAC](https://huggingface.co/farama-minari/Hopper-v5-SAC-expert/tree/bff2655df9e6bfcafa9edb1aa88cf1541f9ee3af) 4,107.71 | −313.95 |
 | Humanoid | 9,716.81 ± 318.14 | Healthy 255 | [TQC](https://huggingface.co/farama-minari/Humanoid-v5-TQC-expert/tree/e5a86ffdb70e6f4750f39c0464ac026a8437001a) 10,370.10 | −653.29 |
-| HumanoidStandup | 389,011.64 ± 194.57 | Standing 256 | [SAC](https://huggingface.co/farama-minari/HumanoidStandup-v5-SAC-expert/tree/a8a03edfc28ef8713f73b3d25445eedd4bbb776d) 391,701.56 | −2,689.91 |
+| HumanoidStandup | 393,579.08 ± 169.66 | Standing 256 | [SAC](https://huggingface.co/farama-minari/HumanoidStandup-v5-SAC-expert/tree/a8a03edfc28ef8713f73b3d25445eedd4bbb776d) 391,701.56 | +1,877.52 |
 | InvertedDoublePendulum | 9,359.875 ± 0.141 | Balanced 256 | [SAC](https://huggingface.co/farama-minari/InvertedDoublePendulum-v5-SAC-expert/tree/8e4db31851f6572d16c79f835687b666fdccb9c8) 9,355.980 | +3.895 |
 | InvertedPendulum | 1,000 ± 0 | Balanced 256 | [SAC](https://huggingface.co/farama-minari/InvertedPendulum-v5-SAC-expert/tree/d67981f53073e6d22908e8a3c793931533ca0bcd) 1,000 | 0 |
 | Pusher | −24.747 ± 3.408 | Pushed 237 | [SAC](https://huggingface.co/farama-minari/Pusher-v5-SAC-expert/tree/3e103602f3fba3500ee6f21d762c0ff3e94892ff) −24.847 | +0.100 |
@@ -154,9 +154,13 @@ a penalty of `(2 − 1.2)²` each step. On the original Pusher model
 - Walker2d estimates support from heel and toe clearance and times each
   stride from leg motion. The same rule scored 7,190.09 on v3/v4, where
   the right foot has less friction. It finished 255 of 256 episodes.
-- Ant estimates which feet are near the floor and limits the push at
-  low speed. Two episodes ended early. Eight ran to the time limit
-  without finishing upright.
+- Ant estimates foot clearance and reduces thrust on hard landings.
+  Five episodes ended early and one reached the time limit without
+  finishing upright.
+- HumanoidStandup braces for the initial bounce and gradually straightens
+  its legs after regaining balance. SAC scored higher on all 248 starts
+  where it finished standing. Its eight failures lowered its mean below
+  the heuristic's.
 
 The controllers use fixed feedback rules and gains. We studied the
 reference gaits and tuned the rules offline using trajectory fits,
