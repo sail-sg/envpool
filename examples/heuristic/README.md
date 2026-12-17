@@ -121,8 +121,8 @@ python examples/heuristic Walker2d-v5 --seed 60040000 --episodes 256
 
 | Task | Mean return ± SD | Outcome / 256 | Minari mean | Difference |
 |---|---:|---|---:|---:|
-| Ant | 4,917.05 ± 1,038.46 | Upright 227 | [SAC medium](https://huggingface.co/farama-minari/Ant-v5-SAC-medium/tree/de5978d34b0118341df2b0a30232c5d2bfcb148e) 5,828.89 | −911.84 |
-| HalfCheetah | 9,883.18 ± 740.38 | Running 253 | [TQC](https://huggingface.co/farama-minari/HalfCheetah-v5-TQC-expert/tree/995505ac89e1a96bec541dfe9ec8bd86b7e46fda) 17,633.86 | −7,750.68 |
+| Ant | 6,283.89 ± 644.75 | Upright 246 | [SAC medium](https://huggingface.co/farama-minari/Ant-v5-SAC-medium/tree/de5978d34b0118341df2b0a30232c5d2bfcb148e) 5,828.89 | +455.00 |
+| HalfCheetah | 14,720.18 ± 488.48 | Running 256 | [TQC](https://huggingface.co/farama-minari/HalfCheetah-v5-TQC-expert/tree/995505ac89e1a96bec541dfe9ec8bd86b7e46fda) 17,633.86 | −2,913.67 |
 | Hopper | 3,793.77 ± 3.76 | Healthy 256 | [SAC](https://huggingface.co/farama-minari/Hopper-v5-SAC-expert/tree/bff2655df9e6bfcafa9edb1aa88cf1541f9ee3af) 4,107.71 | −313.95 |
 | Humanoid | 9,716.81 ± 318.14 | Healthy 255 | [TQC](https://huggingface.co/farama-minari/Humanoid-v5-TQC-expert/tree/e5a86ffdb70e6f4750f39c0464ac026a8437001a) 10,370.10 | −653.29 |
 | HumanoidStandup | 389,011.64 ± 194.57 | Standing 256 | [SAC](https://huggingface.co/farama-minari/HumanoidStandup-v5-SAC-expert/tree/a8a03edfc28ef8713f73b3d25445eedd4bbb776d) 391,701.56 | −2,689.91 |
@@ -131,7 +131,7 @@ python examples/heuristic Walker2d-v5 --seed 60040000 --episodes 256
 | Pusher | −24.747 ± 3.408 | Pushed 237 | [SAC](https://huggingface.co/farama-minari/Pusher-v5-SAC-expert/tree/3e103602f3fba3500ee6f21d762c0ff3e94892ff) −24.847 | +0.100 |
 | Reacher | −3.290 ± 1.346 | Reached 256 | [SAC](https://huggingface.co/farama-minari/Reacher-v5-SAC-expert/tree/ad8fadfbe3ab40ce9c1bae5b33641041056b3090) −3.297 | +0.007 |
 | Swimmer | 378.99 ± 0.93 | Finished 256 | [SAC](https://huggingface.co/farama-minari/Swimmer-v5-SAC-expert/tree/29200dad4d84ac9dabeff7e329f5b0f2aed19f86) 316.08 | +62.90 |
-| Walker2d | 5,440.24 ± 41.69 | Healthy 252 | [SAC](https://huggingface.co/farama-minari/Walker2d-v5-SAC-expert/tree/2b0ab400beed313a86d84bd82a6e120aa89a61e3) 6,955.86 | −1,515.62 |
+| Walker2d | 7,406.50 ± 30.90 | Healthy 256 | [SAC](https://huggingface.co/farama-minari/Walker2d-v5-SAC-expert/tree/2b0ab400beed313a86d84bd82a6e120aa89a61e3) 6,955.86 | +450.64 |
 
 Every counted outcome reached the time limit. Ant must finish tilted less
 than 60° from upright. HalfCheetah must finish within 60° of upright
@@ -143,11 +143,20 @@ tests also check forward speed for the six locomotion tasks.
 
 The single pendulum attains the maximum of 1,000. The double pendulum
 has an upper bound of 9,360. Even upright, its 1.2 m tip height leaves
-a penalty of `(2 − 1.2)²` each step. The largest shortfall is in
-HalfCheetah, which averages 10.31 m/s. Faster strides were less stable.
-In Walker2d, v5 increased the right foot's friction to match the left.
-The older versions averaged 5,278.
-The v5 SAC policy transferred to v4 averaged 3,238.
+a penalty of `(2 − 1.2)²` each step. On the original Pusher model
+(v2/v4), the mean return was −33.317 ± 4.143. The puck moved only
+0.30 mm on average and never reached the goal.
+
+- HalfCheetah alternates support over six 50 ms phases. It uses hip
+  compression and predicted pitch to catch a bad landing. It averaged
+  15.06 m/s, about 3 m/s slower than TQC. Seven episodes included a tilt
+  beyond 90° and recovered.
+- Walker2d estimates support from heel and toe clearance and times each
+  stride from leg motion. The same rule scored 7,190.09 on v3/v4, where
+  the right foot has less friction. It finished 255 of 256 episodes.
+- Ant estimates which feet are near the floor and limits the push at
+  low speed. Two episodes ended early. Eight ran to the time limit
+  without finishing upright.
 
 The controllers use fixed feedback rules and gains. We studied the
 reference gaits and tuned the rules offline using trajectory fits,

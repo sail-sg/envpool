@@ -128,7 +128,7 @@ class _MujocoGymAlignTest(absltest.TestCase):
                     # The time limit also runs when a leg jams. A last-step
                     # burst of speed cannot make up for a stationary episode.
                     self.assertGreater(min(returns), 0, episodes)
-                    successes &= speeds > 7
+                    successes &= speeds > 12
             self.assertGreaterEqual(sum(successes), count - misses, episodes)
 
     def test_solutions(self) -> None:
@@ -138,17 +138,17 @@ class _MujocoGymAlignTest(absltest.TestCase):
         self.check_run(policies.InvertedDoublePendulum(), 9359)
         self.check_run(policies.Swimmer(), 370, speed=0.37)
         self.check_run(
-            policies.HalfCheetah(), 8800, count=16, misses=2, speed=9.2
+            policies.HalfCheetah(), 13_500, count=16, misses=1, speed=13.8
         )
         self.check_run(policies.Hopper(), 3650, speed=2.65)
         # v5 has equal friction on both feet. The legacy runner can slip.
-        self.check_run(policies.Walker2d(), 5150, count=16, misses=1, speed=4.2)
+        self.check_run(policies.Walker2d(), 6800, count=16, misses=1, speed=5.9)
         self.check_run(
-            policies.Walker2d("v4"), 4700, count=32, misses=11, speed=4
+            policies.Walker2d("v4"), 6550, count=32, misses=4, speed=5.7
         )
         for version in ("v3", "v4", "v5"):
             self.check_run(
-                policies.Ant(version), 4300, count=32, misses=8, speed=4.2
+                policies.Ant(version), 5700, count=32, misses=4, speed=5.3
             )
             self.check_run(
                 policies.Humanoid(version), 9200, count=32, misses=2, speed=3.8
