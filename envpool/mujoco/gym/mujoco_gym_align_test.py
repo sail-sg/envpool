@@ -102,18 +102,24 @@ class _MujocoGymAlignTest(absltest.TestCase):
         def record_velocity(info: InfoDict) -> None:
             velocity_sum[info["env_id"]] += info["x_velocity"]
 
+        # Gymnasium 1.4 only registers migration stubs for v2/v3. Run
+        # those natively and use the same task's v4 time limit.
+        name, version = policy.task.rsplit("-", 1)
+        historical = version in ("v2", "v3")
+        spec = gym.spec(f"{name}-v4" if historical else policy.task)
         legacy_pusher = policy.task == "Pusher-v4"
+        check_step = partial(self._check_step, legacy_pusher=legacy_pusher)
         with self.subTest(task=policy.task):
             episodes = check_heuristic(
                 policy,
                 count,
-                self._reset_oracle,
-                partial(self._check_step, legacy_pusher=legacy_pusher),
+                reset_oracle=None if historical else self._reset_oracle,
+                check_step=None if historical else check_step,
                 reference="Pusher-v5" if legacy_pusher else None,
                 record_info=record_velocity if speed else None,
             )
             lengths = [e.steps for e in episodes]
-            limit = gym.spec(policy.task).max_episode_steps
+            limit = spec.max_episode_steps
             successes = np.array([
                 e.outcome == outcome and e.steps == limit for e in episodes
             ])
@@ -148,13 +154,14 @@ class _MujocoGymAlignTest(absltest.TestCase):
         self.check_run(
             policies.Walker2d("v4"), 4700, count=32, misses=11, speed=4
         )
-        for version in ("v4", "v5"):
+        for version in ("v3", "v4", "v5"):
             self.check_run(
                 policies.Ant(version), 4300, count=32, misses=8, speed=4.2
             )
             self.check_run(
                 policies.Humanoid(version), 9200, count=32, misses=2, speed=3.8
             )
+        for version in ("v2", "v4", "v5"):
             self.check_run(
                 policies.HumanoidStandup(version),
                 364_000,
@@ -162,6 +169,7 @@ class _MujocoGymAlignTest(absltest.TestCase):
                 count=16,
                 misses=1,
             )
+        for version in ("v4", "v5"):
             self.check_run(
                 policies.Reacher(version), -4, outcome="reached", count=32
             )
