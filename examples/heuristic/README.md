@@ -1,12 +1,13 @@
 # Rule-based policies
 
-From the repository root, run all 22 primary task IDs or select one. Use a
+From the repository root, run all 54 primary task IDs or select one. Use a
 wheel built from this revision or a newer release. The original PyPI 1.3.0
 wheel predates these policies.
 
 ```sh
 python examples/heuristic
 python examples/heuristic BipedalWalkerHardcore-v3 --seed 12 --episodes 8
+python examples/heuristic HumanoidStandup-v5 --seed 0 --episodes 8
 ```
 
 The [example](__main__.py) and the regular family tests import the same
@@ -51,10 +52,13 @@ They target the default settings of the listed tasks.
   using joint angles, velocities, ground contacts and lidar. CarRacing
   sees only road pixels and the dashboard in the 96 × 96 RGB observation.
   Both LunarLander modes share steering and braking.
-- [Humanoid](../../envpool/mujoco/gym/heuristic.py) alternates the
-  supporting leg, moves the swing foot to catch excess velocity and
-  counteracts torso tilt. A gait clock sets joint targets for the 17
-  motors at the default 15 ms step.
+- [Gymnasium MuJoCo](../../envpool/mujoco/gym/heuristic.py) has one class
+  for each of the eleven tasks. Each supports all three registered versions.
+  For instance, use `Walker2d()` for v5 and `Walker2d("v4")` for v4.
+  The arms use inverse kinematics, the pendulums use balance feedback and
+  the locomotion controllers time their strokes and strides from joint
+  motion or a gait clock. HumanoidStandup rocks onto its feet and uses
+  Humanoid's hip torque correction to keep its balance.
 
 ## Regression tests
 
@@ -82,16 +86,67 @@ controls that a successful policy rarely uses.
   bodies, wheel controls and tile count before resynchronizing the bodies
   and wheels every 20 steps. Tile visits, rewards and lap state remain
   independent.
-- [MuJoCo](../../envpool/mujoco/gym/mujoco_gym_align_test.py) checks
-  Humanoid's return and healthy finishes. The test averages
-  `info["x_velocity"]` within each episode, including the last step.
-  The mean across 32 distinct seeds must reach 3.8 m/s. Both
-  implementations use the same MuJoCo library.
+- [MuJoCo](../../envpool/mujoco/gym/mujoco_gym_align_test.py) copies the
+  initial positions and velocities to Gymnasium, then steps both to the end
+  with the same MuJoCo library. It checks full returns, outcomes and forward
+  speed. The speed check averages `info["x_velocity"]` within each episode,
+  then across distinct seeds, including falls. Humanoid must still average
+  3.8 m/s over 32 starts. Identical versions share a score check. Separate
+  tests exercise falls, historical contact forces and per-ID resets.
 
 ## Evaluation
 
 Each return is the undiscounted episode sum. All rows include every start
 in a consecutive range of seeds. Scores and outcomes can vary by platform.
+
+### Gymnasium MuJoCo
+
+We ran each of the 33 IDs for 256 complete episodes on Linux x86-64.
+The table shows v5 using seeds 60,040,000–60,040,255, including failures.
+SD is the population standard deviation across starts. The last column
+subtracts the mean of a deterministic Minari checkpoint run on the same
+starts. Reproduce the heuristic column with
+
+```sh
+python examples/heuristic Walker2d-v5 --seed 60040000 --episodes 256
+```
+
+| Task | Mean return ± SD | Outcome / 256 | Minari mean | Difference |
+|---|---:|---|---:|---:|
+| Ant | 4,917.05 ± 1,038.46 | Upright 227 | [SAC medium](https://huggingface.co/farama-minari/Ant-v5-SAC-medium/tree/de5978d34b0118341df2b0a30232c5d2bfcb148e) 5,828.89 | −911.84 |
+| HalfCheetah | 9,883.18 ± 740.38 | Running 253 | [TQC](https://huggingface.co/farama-minari/HalfCheetah-v5-TQC-expert/tree/995505ac89e1a96bec541dfe9ec8bd86b7e46fda) 17,633.86 | −7,750.68 |
+| Hopper | 3,793.77 ± 3.76 | Healthy 256 | [SAC](https://huggingface.co/farama-minari/Hopper-v5-SAC-expert/tree/bff2655df9e6bfcafa9edb1aa88cf1541f9ee3af) 4,107.71 | −313.95 |
+| Humanoid | 9,716.81 ± 318.14 | Healthy 255 | [TQC](https://huggingface.co/farama-minari/Humanoid-v5-TQC-expert/tree/e5a86ffdb70e6f4750f39c0464ac026a8437001a) 10,370.10 | −653.29 |
+| HumanoidStandup | 389,011.64 ± 194.57 | Standing 256 | [SAC](https://huggingface.co/farama-minari/HumanoidStandup-v5-SAC-expert/tree/a8a03edfc28ef8713f73b3d25445eedd4bbb776d) 391,701.56 | −2,689.91 |
+| InvertedDoublePendulum | 9,359.875 ± 0.141 | Balanced 256 | [SAC](https://huggingface.co/farama-minari/InvertedDoublePendulum-v5-SAC-expert/tree/8e4db31851f6572d16c79f835687b666fdccb9c8) 9,355.980 | +3.895 |
+| InvertedPendulum | 1,000 ± 0 | Balanced 256 | [SAC](https://huggingface.co/farama-minari/InvertedPendulum-v5-SAC-expert/tree/d67981f53073e6d22908e8a3c793931533ca0bcd) 1,000 | 0 |
+| Pusher | −24.747 ± 3.408 | Pushed 237 | [SAC](https://huggingface.co/farama-minari/Pusher-v5-SAC-expert/tree/3e103602f3fba3500ee6f21d762c0ff3e94892ff) −24.847 | +0.100 |
+| Reacher | −3.290 ± 1.346 | Reached 256 | [SAC](https://huggingface.co/farama-minari/Reacher-v5-SAC-expert/tree/ad8fadfbe3ab40ce9c1bae5b33641041056b3090) −3.297 | +0.007 |
+| Swimmer | 378.99 ± 0.93 | Finished 256 | [SAC](https://huggingface.co/farama-minari/Swimmer-v5-SAC-expert/tree/29200dad4d84ac9dabeff7e329f5b0f2aed19f86) 316.08 | +62.90 |
+| Walker2d | 5,440.24 ± 41.69 | Healthy 252 | [SAC](https://huggingface.co/farama-minari/Walker2d-v5-SAC-expert/tree/2b0ab400beed313a86d84bd82a6e120aa89a61e3) 6,955.86 | −1,515.62 |
+
+Every counted outcome reached the time limit. Ant must finish tilted less
+than 60° from upright. HalfCheetah must finish within 60° of upright
+and moving forward faster than 1 m/s. It can recover from a tumble.
+HumanoidStandup must finish above 1.05 m with an upward component above
+0.8 along the torso's long axis. Reacher must finish within 2 cm of the
+target, and Pusher with the puck center within the 8 cm goal disk. The
+tests also check forward speed for the six locomotion tasks.
+
+The single pendulum attains the maximum of 1,000. The double pendulum
+has an upper bound of 9,360. Even upright, its 1.2 m tip height leaves
+a penalty of `(2 − 1.2)²` each step. The largest shortfall is in
+HalfCheetah, which averages 10.31 m/s. Faster strides were less stable.
+In Walker2d, v5 increased the right foot's friction to match the left.
+The older versions averaged 5,278.
+The v5 SAC policy transferred to v4 averaged 3,238.
+
+The controllers use fixed feedback rules and gains. We studied the
+reference gaits and tuned the rules offline using trajectory fits,
+evolutionary search and policy gradients. Tuning and reference models run
+outside the examples and tests. The HumanoidStandup checkpoint uses the
+first 45 observation entries. Ant's [SAC expert](https://huggingface.co/farama-minari/Ant-v5-SAC-expert/tree/e2eb33e2b09c51a82716e1f106d1ff5ea19a88b5)
+scored 5,391.64 on these starts, so we used the stronger medium checkpoint.
 
 ### Classic Control, Toy Text and Box2D additions
 

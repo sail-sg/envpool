@@ -7,15 +7,22 @@ See https://github.com/google-deepmind/mujoco/tree/3.11.0
 The implementation follows Gymnasium \*-v4/\*-v5 environments, see
 `reference <https://github.com/Farama-Foundation/Gymnasium/tree/v1.4.0/gymnasium/envs/mujoco>`_.
 
-EnvPool exposes the current official Gymnasium task IDs (\*-v4 and \*-v5) and
-keeps the historical \*-v2/\*-v3 IDs as backward-compatible aliases where they
-existed previously.
-Set ``post_constraint=False`` to match the pre-v5 observation behavior where
-applicable.
+EnvPool exposes all eleven tasks in v4 and v5 along with their historical
+v2 or v3 IDs. Ant, Humanoid and HumanoidStandup compute external contact
+forces after stepping in v4 and v5. This populates the humanoids' v4
+contact observations and restores the v4 stand-up impact penalty.
+The historical IDs keep ``post_constraint=False``, leaving those forces
+at zero. Set this option explicitly to reproduce EnvPool 1.3.0's v4 behavior.
 
 All tasks report the time limit independently of termination. A fall on the
 last step can set both Gymnasium flags. In dm_env the discount is 1 for a
 time limit alone and 0 for a fall that ends the episode.
+
+The `rule-based controllers
+<https://github.com/sail-sg/envpool/tree/main/examples/heuristic>`_ cover
+all 33 IDs with default settings. Each takes a batch of public observations
+and the zero-based episode step. For example, use ``Hopper()`` for v5 or
+``Hopper("v4")`` for v4.
 
 
 Render Compare
@@ -44,8 +51,9 @@ Ant-v4/v5
 `gymnasium Ant-v5 source code
 <https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/ant_v5.py>`_
 
-- Observation space (v4/v5): ``(27)``, first 13 elements for ``qpos[2:]``,
-  next 14 elements for ``qvel``;
+- The v4 observation has 27 elements, 13 for ``qpos[2:]`` and 14 for
+  ``qvel``. The v5 observation has 105 elements including 78 clipped
+  contact forces for the 13 moving bodies.
 - Action space: ``(8)``, with range ``[-1, 1]``;
 - ``frame_skip``: 5;
 - ``max_episode_steps``: 1000;
@@ -104,11 +112,10 @@ Humanoid-v4/v5, HumanoidStandup-v4/v5
 `gymnasium HumanoidStandup-v5 source code
 <https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/humanoidstandup_v5.py>`_
 
-- Observation space: ``(376)``, first 22 elements for ``qpos[2:]``, next 23
-  elements for ``qvel``, next 140 elements for ``cinert`` (com-based body
-  inertia and mass), next 84 elements for ``cvel`` (com-based velocity [3D
-  rot; 3D tran]), next 23 elements for ``qfrc_actuator`` (actuator force),
-  next 84 elements for ``cfrc_ext`` (com-based external force on body);
+- The v4 observation has 376 elements. The first 45 are ``qpos[2:]``
+  and ``qvel``, followed by ``cinert``, ``cvel``, ``qfrc_actuator``
+  and ``cfrc_ext``. The v5 observation has 348 elements after omitting
+  the world body and six root actuator forces.
 - Action space: ``(17)``, with range ``[-0.4, 0.4]``;
 - ``frame_skip``: 5;
 - ``max_episode_steps``: 1000;
@@ -123,9 +130,9 @@ InvertedDoublePendulum-v4/v5
 `gymnasium InvertedDoublePendulum-v5 source code
 <https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/inverted_double_pendulum_v5.py>`_
 
-- Observation space: ``(11)``, first 1 element for ``qpos[0]``, next 2
-  elements for ``sin(qpos[1:])``, next 2 elements for ``cos(qpos[1:])``,
-  next 3 elements for ``qvel``, next 3 elements for ``qfrc_constraint``;
+- Both versions return the cart position, two sines, two cosines and
+  three velocities. Version 4 appends three constraint forces for a total
+  of 11 elements. Version 5 appends only the cart force for a total of 9.
 - Action space: ``(1)``, with range ``[-1, 1]``;
 - ``frame_skip``: 5;
 - ``max_episode_steps``: 1000;
@@ -166,10 +173,13 @@ Pusher-v4/v5
 - ``max_episode_steps``: 100;
 - ``reward_threshold``: 0.0;
 
-Gymnasium's official ``Pusher-v4`` reference env raises ``ImportError`` under
-``mujoco>=3``. EnvPool still exposes the official task ID for compatibility,
-and the parity test only validates space alignment when Gymnasium's reference
-can be instantiated.
+Gymnasium blocks ``Pusher-v4`` on MuJoCo 3 because the original puck
+`barely moves <https://github.com/Farama-Foundation/Gymnasium/issues/950>`_.
+All three EnvPool IDs use the corrected ``pusher_v5.xml``, so v2 and v4
+trajectories differ from EnvPool 1.3.0. They keep the pre-step distance
+reward and unweighted ``info["reward_ctrl"]``. Version 5 measures distance
+after stepping and reports the weighted control penalty. To replay v2 or
+v4 with the original puck, pass ``xml_file="pusher.xml"``.
 
 
 Reacher-v4/v5
@@ -181,10 +191,10 @@ Reacher-v4/v5
 `gymnasium Reacher-v5 source code
 <https://github.com/Farama-Foundation/Gymnasium/blob/v1.4.0/gymnasium/envs/mujoco/reacher_v5.py>`_
 
-- Observation space: ``(11)``, first 2 elements for ``cos(qpos[:2])``, next 2
-  elements for ``sin(qpos[:2])``, next 2 elements for ``qpos[2:]``, next 2
-  elements for ``qvel[:2]``, next 3 elements for ``dist``, a.k.a.
-  ``fingertip - target``;
+- Both versions return the cosine and sine of each joint angle, the goal,
+  the joint velocities and the fingertip displacement from the goal.
+  Version 4 has 11 elements. Version 5 drops the z displacement for a
+  total of 10 and measures the distance penalty after stepping.
 - Action space: ``(2)``, with range ``[-1, 1]``;
 - ``frame_skip``: 2;
 - ``max_episode_steps``: 50;

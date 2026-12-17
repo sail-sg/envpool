@@ -1074,6 +1074,7 @@ py_test(
         ":mujoco_gym_heuristic",
         ":mujoco_gym_registration",
         ":mujoco_oracle",
+        "//envpool:heuristic",
         "//envpool:heuristic_test_utils",
         "//envpool/python:protocol",
         requirement("numpy"),

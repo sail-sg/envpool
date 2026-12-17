@@ -69,11 +69,12 @@ for task, versions, max_episode_steps in gym_mujoco_envs:
             })
         if task == "InvertedPendulum" and version == "v5":
             extra_args["reward_if_not_terminated"] = True
-        if task == "Pusher" and version == "v5":
+        if task == "Pusher":
+            # The original puck barely moves under MuJoCo 3 (Gymnasium #950).
             extra_args.update({
                 "xml_file": "pusher_v5.xml",
-                "reward_after_step": True,
-                "weighted_reward_info": True,
+                "reward_after_step": version == "v5",
+                "weighted_reward_info": version == "v5",
             })
         if task == "Reacher" and version == "v5":
             extra_args.update({
@@ -91,7 +92,11 @@ for task, versions, max_episode_steps in gym_mujoco_envs:
             spec_cls=f"Gym{task}EnvSpec",
             dm_cls=f"Gym{task}DMEnvPool",
             gymnasium_cls=f"Gym{task}GymnasiumEnvPool",
-            post_constraint=(version == "v5"),
+            post_constraint=version == "v5"
+            or (
+                version == "v4"
+                and task in ("Ant", "Humanoid", "HumanoidStandup")
+            ),
             max_episode_steps=max_episode_steps,
             base_path=_GYM_BASE_PATH,
             **extra_args,

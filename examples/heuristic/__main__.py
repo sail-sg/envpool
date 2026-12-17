@@ -33,7 +33,8 @@ from envpool.classic_control.heuristic import (
     MountainCarContinuous,
     Pendulum,
 )
-from envpool.mujoco.gym.heuristic import Humanoid
+from envpool.mujoco.gym import heuristic as mujoco
+from envpool.mujoco.gym.registration import gym_mujoco_envs
 from envpool.toy_text.heuristic import (
     Blackjack,
     Catch,
@@ -69,7 +70,11 @@ TASKS = {
         CarRacing(),
         LunarLander(),
         LunarLanderContinuous(),
-        Humanoid(),
+        *(
+            getattr(mujoco, name)(version)
+            for name, versions, _ in gym_mujoco_envs
+            for version in versions
+        ),
     )
 }
 
