@@ -71,7 +71,7 @@ def check_heuristic(
     reset_oracle: Callable[[Any, np.ndarray, InfoDict], None] | None = None,
     check_step: Callable[[Any, Any, GymnasiumStepReturn], float] | None = None,
     *,
-    reference: str | None = None,
+    reference: str | gym.envs.registration.EnvSpec | None = None,
     score_atol: float = 1e-4,
     record_info: Callable[[InfoDict], None] | None = None,
 ) -> list[Episode]:

@@ -8,11 +8,15 @@ The implementation follows Gymnasium \*-v4/\*-v5 environments, see
 `reference <https://github.com/Farama-Foundation/Gymnasium/tree/v1.4.0/gymnasium/envs/mujoco>`_.
 
 EnvPool exposes all eleven tasks in v4 and v5 along with their historical
-v2 or v3 IDs. Ant, Humanoid and HumanoidStandup compute external contact
-forces after stepping in v4 and v5. This populates the humanoids' v4
-contact observations and restores the v4 stand-up impact penalty.
-The historical IDs keep ``post_constraint=False``, leaving those forces
-at zero. Set this option explicitly to reproduce EnvPool 1.3.0's v4 behavior.
+v2 or v3 IDs.
+
+.. note::
+
+   As in Gymnasium, Ant, Humanoid and HumanoidStandup now compute external
+   contact forces in v4. This populates the humanoids' contact observations
+   and restores the stand-up impact penalty. Ant-v4 only uses the forces
+   when requested. Set ``post_constraint=False`` to reproduce EnvPool
+   1.3.0's v4 behavior. The historical IDs still leave those forces at zero.
 
 All tasks report the time limit independently of termination. A fall on the
 last step can set both Gymnasium flags. In dm_env the discount is 1 for a
@@ -59,8 +63,11 @@ Ant-v4/v5
 - ``max_episode_steps``: 1000;
 - ``reward_threshold``: 6000.0;
 
-The legacy ``Ant-v3`` alias keeps the historical 111-dimensional observation
-that includes clipped ``cfrc_ext`` contact-force features.
+With ``use_contact_force=True``, Ant-v4 appends 84 clipped forces and
+subtracts the contact cost. EnvPool reports the contact penalty in
+``info["reward_contact"]`` and the control penalty in
+``info["reward_ctrl"]``. Gymnasium 1.4's v4 overwrites the latter key
+with the contact penalty. Ant-v3 keeps the 111-dimensional observation.
 
 
 HalfCheetah-v4/v5
@@ -173,13 +180,15 @@ Pusher-v4/v5
 - ``max_episode_steps``: 100;
 - ``reward_threshold``: 0.0;
 
-Gymnasium blocks ``Pusher-v4`` on MuJoCo 3 because the original puck
-`barely moves <https://github.com/Farama-Foundation/Gymnasium/issues/950>`_.
-All three EnvPool IDs use the corrected ``pusher_v5.xml``, so v2 and v4
-trajectories differ from EnvPool 1.3.0. They keep the pre-step distance
-reward and unweighted ``info["reward_ctrl"]``. Version 5 measures distance
-after stepping and reports the weighted control penalty. To replay v2 or
-v4 with the original puck, pass ``xml_file="pusher.xml"``.
+Pusher-v2 and v4 retain ``pusher.xml``, measure distance before stepping
+and report an unweighted ``info["reward_ctrl"]``. With MuJoCo 3 the
+original puck `barely moves
+<https://github.com/Farama-Foundation/Gymnasium/issues/950>`_.
+Gymnasium blocks v4 on this engine. EnvPool still runs both IDs, but the
+example controller cannot push the puck to the goal on the original model.
+Use v5 for a movable puck. It measures distance after stepping and reports
+the weighted control penalty. To keep the older reward with the v5 model,
+pass ``xml_file="pusher_v5.xml"`` explicitly to v2 or v4.
 
 
 Reacher-v4/v5

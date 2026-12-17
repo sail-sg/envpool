@@ -13,8 +13,8 @@
 # limitations under the License.
 """Score and replay Gymnasium MuJoCo controllers, including failure paths."""
 
-from contextlib import closing
-from functools import partial
+from contextlib import closing, nullcontext
+from dataclasses import replace
 from typing import Any
 
 from envpool.mujoco.oracle import (
@@ -52,27 +52,12 @@ class _MujocoGymAlignTest(absltest.TestCase):
         action: np.ndarray,
         native: GymnasiumStepReturn,
         *,
-        legacy_pusher: bool = False,
+        pre_step_reward: float | None = None,
     ) -> float:
         obs, reward, term, trunc, info = native
-        if legacy_pusher:
-            # Gymnasium blocks Pusher-v4 on MuJoCo 3. Use its v5 dynamics
-            # and compute the v4 distances on the oracle's pre-step state.
-            tip, puck, goal = oracle.unwrapped._get_obs()[14:].reshape(3, 3)
         o, r, terminated, truncated, expected = oracle.step(action)
-        if legacy_pusher:
-            dist = -np.linalg.norm(puck - goal)
-            near = -0.5 * np.linalg.norm(tip - puck)
-            ctrl = -np.sum(action**2)
-            r = dist + near + 0.1 * ctrl
-            np.testing.assert_allclose(
-                [
-                    info["reward_dist"][0],
-                    info["reward_near"][0],
-                    info["reward_ctrl"][0],
-                ],
-                [dist, near, ctrl],
-            )
+        if pre_step_reward is not None:
+            r = pre_step_reward
         np.testing.assert_allclose(obs[0], o, atol=1e-6)
         np.testing.assert_allclose(reward[0], r, atol=5e-7)
         self.assertEqual(term[0], terminated)
@@ -84,6 +69,16 @@ class _MujocoGymAlignTest(absltest.TestCase):
         if oracle.spec.id == "Humanoid-v5":
             self.assertEqual(
                 info["reward_alive"][0], expected["reward_survive"]
+            )
+        if oracle.spec.id == "Ant-v4" and oracle.spec.kwargs.get(
+            "use_contact_forces"
+        ):
+            # Gymnasium v4 overwrites reward_ctrl with the contact penalty.
+            np.testing.assert_allclose(
+                info["reward_contact"][0], expected["reward_ctrl"]
+            )
+            np.testing.assert_allclose(
+                info["reward_ctrl"][0], -oracle.unwrapped.control_cost(action)
             )
         return float(r)
 
@@ -107,15 +102,12 @@ class _MujocoGymAlignTest(absltest.TestCase):
         name, version = policy.task.rsplit("-", 1)
         historical = version in ("v2", "v3")
         spec = gym.spec(f"{name}-v4" if historical else policy.task)
-        legacy_pusher = policy.task == "Pusher-v4"
-        check_step = partial(self._check_step, legacy_pusher=legacy_pusher)
         with self.subTest(task=policy.task):
             episodes = check_heuristic(
                 policy,
                 count,
                 reset_oracle=None if historical else self._reset_oracle,
-                check_step=None if historical else check_step,
-                reference="Pusher-v5" if legacy_pusher else None,
+                check_step=None if historical else self._check_step,
                 record_info=record_velocity if speed else None,
             )
             lengths = [e.steps for e in episodes]
@@ -173,13 +165,45 @@ class _MujocoGymAlignTest(absltest.TestCase):
             self.check_run(
                 policies.Reacher(version), -4, outcome="reached", count=32
             )
-            self.check_run(
-                policies.Pusher(version),
-                -28,
-                outcome="pushed",
-                count=32,
-                misses=6,
+        self.check_run(
+            policies.Pusher(), -28, outcome="pushed", count=32, misses=6
+        )
+
+    def test_original_pusher(self) -> None:
+        # V2 and v4 share the original model. Gymnasium refuses to create
+        # v4 on MuJoCo 3, so use v5 with that XML and evaluate its reward
+        # before stepping. This checks our engine only (Gymnasium #950).
+        reference = replace(
+            gym.spec("Pusher-v5"), kwargs={"xml_file": "pusher.xml"}
+        )
+        count = 8
+        nearest = np.full(count + 1, np.inf)
+
+        def check(
+            oracle: Any, action: np.ndarray, native: GymnasiumStepReturn
+        ) -> float:
+            reward, parts = oracle.unwrapped._get_rew(action)
+            obs, _, _, _, info = native
+            for key in ("reward_dist", "reward_near", "reward_ctrl"):
+                weight = 0.1 if key == "reward_ctrl" else 1
+                np.testing.assert_allclose(weight * info[key][0], parts[key])
+            gap = np.linalg.norm(obs[:, 14:17] - obs[:, 17:20], axis=1)
+            np.minimum(nearest, gap, out=nearest)
+            return self._check_step(
+                oracle, action, native, pre_step_reward=reward
             )
+
+        episodes = check_heuristic(
+            policies.Pusher("v4"),
+            count,
+            self._reset_oracle,
+            check,
+            reference=reference,
+        )
+        self.assertTrue(all(e.steps == 100 for e in episodes))
+        self.assertGreaterEqual(np.mean([e.score for e in episodes]), -36)
+        # The arm reaches the puck. Pushing it into the goal remains unsolved.
+        self.assertLess(nearest.max(), 0.08)
 
     def test_historical_contacts(self) -> None:
         # The earliest versions leave the 84 contact forces at zero.
@@ -190,25 +214,34 @@ class _MujocoGymAlignTest(absltest.TestCase):
             policies.HumanoidStandup("v2"),
         ):
             task = type(policy)("v4").task
-            options = {"use_contact_force": True} if task == "Ant-v4" else {}
+            ant = isinstance(policy, policies.Ant)
+            options = {"use_contact_force": True} if ant else {}
             with (
                 self.subTest(task=policy.task),
                 closing(make_gymnasium(policy.task)) as legacy,
                 closing(make_gymnasium(task, **options)) as current,
+                (
+                    closing(gym.make(task, use_contact_forces=True))
+                    if ant
+                    else nullcontext()
+                ) as oracle,
             ):
                 obs, _ = legacy.reset()
-                current.reset()
+                initial = current.reset()
+                if oracle is not None:
+                    check_spaces(oracle, current)
+                    self._reset_oracle(oracle, *initial)
                 contact = False
                 for step in range(80):
                     action = policy(obs, step)
                     obs, r, term, trunc, _ = legacy.step(action)
-                    state, reward, terminated, truncated, info = current.step(
-                        action
-                    )
+                    native = current.step(action)
+                    state, reward, terminated, truncated, info = native
                     np.testing.assert_array_equal(obs[:, :-84], state[:, :-84])
                     np.testing.assert_array_equal(obs[:, -84:], 0)
                     contact |= bool(state[:, -84:].any())
-                    if isinstance(policy, policies.Ant):
+                    if oracle is not None:
+                        self._check_step(oracle, action[0], native)
                         reward = reward - info["reward_contact"]
                     elif isinstance(policy, policies.HumanoidStandup):
                         reward = reward - info["reward_impact"]

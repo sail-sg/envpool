@@ -58,7 +58,8 @@ They target the default settings of the listed tasks.
   The arms use inverse kinematics, the pendulums use balance feedback and
   the locomotion controllers time their strokes and strides from joint
   motion or a gait clock. HumanoidStandup rocks onto its feet and uses
-  Humanoid's hip torque correction to keep its balance.
+  Humanoid's hip torque correction to keep its balance. Pusher-v2/v4
+  retain the original puck and remain unsolved on MuJoCo 3.
 
 ## Regression tests
 
@@ -91,8 +92,15 @@ controls that a successful policy rarely uses.
   with the same MuJoCo library. It checks full returns, outcomes and forward
   speed. The speed check averages `info["x_velocity"]` within each episode,
   then across distinct seeds, including falls. Humanoid must still average
-  3.8 m/s over 32 starts. Identical versions share a score check. Separate
-  tests exercise falls, historical contact forces and per-ID resets.
+  3.8 m/s over 32 starts. Identical versions share a score check. The
+  oracle covers v5 and distinct v4 behaviors, including Ant's optional
+  contact forces. Gymnasium 1.4 has no runnable v2/v3 oracle. Tests score
+  Ant-v3, Humanoid-v3 and HumanoidStandup-v2 natively and compare their
+  contact observations with v4. Falls and per-ID resets have separate tests.
+- [Pusher-v4 is unavailable in Gymnasium on MuJoCo 3](https://github.com/Farama-Foundation/Gymnasium/issues/950).
+  The v4 test gives Gymnasium v5 the `pusher.xml` shared by v2 and v4
+  and evaluates its reward before the step. It checks the arm's approach
+  on this engine. Only v5 passes the goal test.
 
 ## Evaluation
 
