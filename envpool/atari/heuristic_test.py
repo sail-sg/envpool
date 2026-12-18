@@ -26,15 +26,19 @@ from envpool.atari.heuristic import (
     Atari,
     BasicMath,
     Bowling,
+    Boxing,
     Breakout,
     Enduro,
+    Freeway,
     HumanCannonball,
     MontezumaRevenge,
     MsPacman,
+    Othello,
     Pong,
     Qbert,
     Seaquest,
     SpaceInvaders,
+    Surround,
     TicTacToe3d,
 )
 from envpool.heuristic import Episode, rollout
@@ -185,21 +189,43 @@ class AtariHeuristicTest(parameterized.TestCase):
         self.assertGreaterEqual(episode.score, 50000)
         self.assertEqual(episode.outcome, "time_limit")
 
-    @parameterized.product(continuous=(False, True))
-    def test_four_in_a_row(self, continuous: bool) -> None:
-        """Beat the computer with or without X placed by the reset."""
-        winners = []
-
-        def final_turn(info: InfoDict) -> None:
-            # DD holds the winner even while the four marks blink off.
+    @parameterized.product(
+        (
+            # DD holds the winner even while the four X's blink off.
             # ALE 0.12.1 computes reward from the blinking marks at E1.
-            done = info["terminated"].astype(bool)
-            winners.extend(info["ram"][done, 0xDD - 0x80])
+            dict(game=TicTacToe3d, second=32, ram=0xDD - 128, final=8, score=1),
+            # First to ten. The return is the difference in points.
+            dict(game=Surround, second=2, ram=119, final=0x10, score=10),
+            # The score display switches to a knockout symbol at 100.
+            dict(game=Boxing, second=2, ram=18, final=0xC0, score=100),
+            # All 64 stones are white.
+            dict(game=Othello, second=2, ram=78, final=0x64, score=64),
+            # The crossing count is displayed in binary-coded decimal.
+            dict(game=Freeway, second=1590, ram=103, final=0x34, score=34),
+        ),
+        continuous=(False, True),
+    )
+    def test_final_result(
+        self,
+        game: type[Atari],
+        second: int,
+        ram: int,
+        final: int,
+        score: int,
+        continuous: bool,
+    ) -> None:
+        """Check the game's own result at termination as well as its return."""
+        results = []
 
-        player = TicTacToe3d(continuous=continuous)
-        runs = check_heuristic(player, (0, 32), record_info=final_turn)
-        self.assertEqual(winners, [8, 8, 8])
-        self.assertEqual([r.score for r in runs], [1, 1], runs)
+        def finish(info: InfoDict) -> None:
+            done = info["terminated"].astype(bool)
+            results.extend(info["ram"][done, ram])
+
+        runs = check_heuristic(
+            game(continuous=continuous), (0, second), record_info=finish
+        )
+        self.assertEqual(results, [final] * 3)
+        self.assertEqual([r.score for r in runs], [score, score], runs)
 
 
 if __name__ == "__main__":

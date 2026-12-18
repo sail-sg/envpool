@@ -16,15 +16,19 @@
 
 from envpool.atari._board import TicTacToe3d
 from envpool.atari._bowling import Bowling
+from envpool.atari._boxing import Boxing
 from envpool.atari._controller import Atari
 from envpool.atari._cubes import Qbert
 from envpool.atari._diving import Seaquest
+from envpool.atari._freeway import Freeway
 from envpool.atari._invaders import SpaceInvaders
 from envpool.atari._maze import MsPacman
 from envpool.atari._numbers import BasicMath, HumanCannonball
+from envpool.atari._othello import Othello
 from envpool.atari._paddle import Breakout, Pong
 from envpool.atari._pyramid import MontezumaRevenge
 from envpool.atari._road import Enduro
+from envpool.atari._surround import Surround
 
 GAMES: tuple[type[Atari], ...] = (
     Pong,
@@ -39,4 +43,8 @@ GAMES: tuple[type[Atari], ...] = (
     Bowling,
     HumanCannonball,
     TicTacToe3d,
+    Freeway,
+    Boxing,
+    Surround,
+    Othello,
 )

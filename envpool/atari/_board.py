@@ -24,7 +24,7 @@ from envpool.atari._controller import (
     FIRE,
     NOOP,
     JoystickSequence,
-    direction,
+    move_wrapped_cursor,
 )
 
 # The four planes are drawn in perspective. Each row begins five
@@ -92,13 +92,7 @@ class TicTacToe3d(JoystickSequence):
             if ours[_LINES].all(1).any() or theirs[_LINES].all(1).any():
                 yield from repeat(NOOP)
             there = self._choose(ours, theirs)
-            dy = (there // 4 - here // 4 + 8) % 16 - 8
-            dx = (there - here + 2) % 4 - 2
-            # The cursor advances once every sixteen frames.
-            while dx or dy:
-                yield from repeat(direction(dx, dy), 4)
-                dx -= int(np.sign(dx))
-                dy -= int(np.sign(dy))
+            yield from move_wrapped_cursor(here, there, 4, 16)
             ours[there] = True
             here = there
             yield FIRE

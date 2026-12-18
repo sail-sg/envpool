@@ -115,6 +115,10 @@ points and keep every life.
 | Basic Math | 9 | Answers every problem it gets to play |
 | Human Cannonball | 7 | Hits every shot it gets to aim |
 | Bowling | 257 or 267 | Reaches the highest return for each opening roll |
+| Freeway | 34 | Gets the chicken across 34 times without a collision |
+| Boxing | +100 | Scores a 100–0 knockout in under 16 seconds |
+| Surround | +10 | Wins all ten rounds |
+| Othello | +64 | Ends with a white disc on every square |
 | 3D Tic-Tac-Toe | +1 | Completes a line of four X's before the computer |
 
 In Basic Math, reset presses FIRE and submits a blank answer to the first
@@ -140,3 +144,26 @@ and the return.
 [ALE 0.12.1](https://github.com/Farama-Foundation/Arcade-Learning-Environment/blob/v0.12.1/src/ale/games/supported/TicTacToe3d.cpp#L38-L53)
 reads a mark that blinks during the victory animation. It can report
 a loss if that mark is blank when the game ends.
+
+Can the chicken in Freeway cross a 35th time? To check, we gave it
+every game frame to act and let it wait anywhere without being knocked
+back. At each height we used ALE's collision detector to find the
+earliest clear frame to step up. A real chicken can't leave sooner.
+Its last upward step from that height must avoid contact, since a stun
+would drag it back through the same height.
+
+Even starting before the reset no-ops and allowing the shortest scoring
+pause (28 frames), crossing 34 finishes no earlier than frame 8,043 of
+8,192. Another crossing would take at least 200 more frames.
+
+In Boxing, watch the opponent after he gets hit. He travels across our
+body, right into the path of our other glove. In Surround, drawing a
+long line between the two players can win the round. To pick which side
+to keep, the player tries following each wall and counts how many
+squares it can visit without hitting its own trail.
+
+The Othello player looks one move ahead. For each place it could put
+a white disc, it counts the legal replies. It penalizes moves that
+give Black a corner or leave its own discs exposed. To see when the
+computer has finished a turn it watches for the board to match one of
+the legal replies, down to the last flipped disc.

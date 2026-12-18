@@ -16,6 +16,7 @@
 
 from abc import abstractmethod
 from collections.abc import Iterator
+from itertools import repeat
 from types import MappingProxyType
 
 import numpy as np
@@ -38,6 +39,18 @@ def direction(dx: int, dy: int) -> int:
     x = int(dx > 0) - int(dx < 0)
     y = int(dy > 0) - int(dy < 0)
     return _DIRECTIONS[1 + y][1 + x]
+
+
+def move_wrapped_cursor(
+    here: int, there: int, width: int, height: int
+) -> Iterator[int]:
+    """Move a wrapping board cursor that advances every sixteen frames."""
+    dy = (there // width - here // width + height // 2) % height - height // 2
+    dx = (there - here + width // 2) % width - width // 2
+    while dx or dy:
+        yield from repeat(direction(dx, dy), 4)
+        dx -= int(np.sign(dx))
+        dy -= int(np.sign(dy))
 
 
 _ANGLES = (2, 0, 4, -2, 1, 3, -1, -3)
