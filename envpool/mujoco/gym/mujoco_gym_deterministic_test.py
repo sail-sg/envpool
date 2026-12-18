@@ -119,15 +119,20 @@ class _MujocoGymDeterministicTest(absltest.TestCase):
                         ),
                         min_resets=2,
                     )
+                    if task == "Reacher":
+                        self._check_reacher_reset(task_id)
 
-    def test_reacher_reset(self) -> None:
+    def _check_reacher_reset(self, task_id: str) -> None:
         # Pose and goal both live in qpos. Noise in one must not hide a
         # frozen value in the other, even across consecutive resets.
-        with closing(make_gym("Reacher-v5", num_envs=4, seed=11)) as pool:
-            obs = np.concatenate([pool.reset()[0] for _ in range(2)])
-        self.assertTrue((np.linalg.norm(obs[:, 4:6], axis=1) < 0.2).all())
-        for field in (obs[:, 2:4], obs[:, 4:6]):
-            self.assertEqual(len(np.unique(field, axis=0)), len(obs))
+        with closing(make_gym(task_id, num_envs=3, seed=[11, 11, 43])) as pool:
+            resets = np.stack([pool.reset()[0] for _ in range(2)])
+        np.testing.assert_array_equal(resets[:, 0], resets[:, 1])
+        obs = np.concatenate(resets[:, 1:])
+        goal = obs[:, 4:6]
+        self.assertTrue((np.linalg.norm(goal, axis=1) < 0.2).all())
+        for name, field in (("pose", obs[:, 2:4]), ("goal", goal)):
+            self.assertEqual(len(np.unique(field, axis=0)), len(obs), name)
 
 
 if __name__ == "__main__":
