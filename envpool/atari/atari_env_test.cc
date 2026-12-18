@@ -66,15 +66,21 @@ TEST(AtariEnvTest, RawAndStackedObservations) {
   action["env_id"_] = action["players.env_id"_] = id;
   action["action"_] = TArray(Spec<int>({1}));
   auto button = ale::PLAYER_A_DOWNFIRE;
-  int sum = 0, reward = 0;
-  std::vector<unsigned char> rgb, gray, previous;
-  std::vector<cv::Mat> channels, stack;
+  int sum = 0;
+  std::vector<unsigned char> rgb;
+  std::vector<unsigned char> gray;
+  std::vector<unsigned char> previous;
+  std::vector<cv::Mat> channels;
+  std::vector<cv::Mat> stack;
   for (int f = 0; f <= 512; ++f) {
     SCOPED_TRACE(f);
+    int reward = 0;
     if (f != 0) {
       if (f % 4 == 1) {
         // Dive to the shipping lane, then fire at the approaching sharks.
-        if (f == 193) button = ale::PLAYER_A_LEFTFIRE;
+        if (f == 193) {
+          button = ale::PLAYER_A_LEFTFIRE;
+        }
         action["action"_][0] = static_cast<int>(button);
         stacked.Send(action);
       }
@@ -86,17 +92,23 @@ TEST(AtariEnvTest, RawAndStackedObservations) {
     cv::split(cv::Mat(210, 160, CV_8UC3, rgb.data()), channels);
     ASSERT_NO_FATAL_FAILURE(check(AtariState(raw.Recv()), reward, channels));
 
-    if (f % 4 == 3) game.getScreenGrayscale(previous);
+    if (f % 4 == 3) {
+      game.getScreenGrayscale(previous);
+    }
     if (f % 4 == 0) {
       game.getScreenGrayscale(gray);
-      cv::Mat screen(210, 160, CV_8U, gray.data()), plane;
+      cv::Mat screen(210, 160, CV_8U, gray.data());
       if (f != 0) {
         cv::max(screen, cv::Mat(210, 160, CV_8U, previous.data()), screen);
       }
+      cv::Mat plane;
       cv::resize(screen, plane, {84, 84}, 0, 0, cv::INTER_AREA);
-      if (f == 0) stack.assign(4, plane);
-      stack.push_back(plane);
-      stack.erase(stack.begin());
+      if (f == 0) {
+        stack.assign(4, plane);
+      } else {
+        stack.erase(stack.begin());
+        stack.push_back(plane);
+      }
       ASSERT_NO_FATAL_FAILURE(check(AtariState(stacked.Recv()), sum, stack));
       sum = 0;
     }
