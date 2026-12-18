@@ -70,6 +70,9 @@ class _MujocoGymAlignTest(absltest.TestCase):
             self.assertEqual(
                 info["reward_alive"][0], expected["reward_survive"]
             )
+        if oracle.spec.id == "Ant-v5":
+            for key in ("reward_ctrl", "reward_contact"):
+                np.testing.assert_allclose(info[key][0], expected[key])
         if oracle.spec.id == "Ant-v4" and oracle.spec.kwargs.get(
             "use_contact_forces"
         ):
@@ -203,6 +206,33 @@ class _MujocoGymAlignTest(absltest.TestCase):
                 pool, oracle, policies.Reacher()
             ):
                 self._check_step(oracle, action[0], native)
+
+    def test_ant_v5_hidden_contacts(self) -> None:
+        # A positive lower bound makes the world body's zero forces
+        # contribute to the penalty, even before any foot touches down.
+        low = 0.5
+        with (
+            closing(
+                make_gymnasium(
+                    "Ant-v5", use_contact_force=False, contact_force_min=low
+                )
+            ) as pool,
+            closing(
+                gym.make(
+                    "Ant-v5",
+                    include_cfrc_ext_in_observation=False,
+                    contact_force_range=(low, 1),
+                )
+            ) as oracle,
+        ):
+            for action, native in self._transitions(
+                pool, oracle, policies.Ant()
+            ):
+                self._check_step(oracle, action[0], native)
+                if (oracle.unwrapped.contact_forces > low).any():
+                    break
+            else:
+                self.fail("No contact force exceeded the clip minimum")
 
     def test_historical_contacts(self) -> None:
         # Compare v4 to Gymnasium through touchdown and the final step.

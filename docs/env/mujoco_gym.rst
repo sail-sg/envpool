@@ -63,6 +63,11 @@ Ant-v4/v5
 - ``max_episode_steps``: 1000;
 - ``reward_threshold``: 6000.0;
 
+The contact penalty uses all clipped forces, including the world body.
+In Ant-v5, ``use_contact_force=False`` hides those forces from the observation
+and leaves the reward unchanged. Set ``contact_cost_weight=0`` to turn off
+the penalty.
+
 With ``use_contact_force=True``, Ant-v4 appends 84 clipped forces and
 subtracts the contact cost. EnvPool reports the contact penalty in
 ``info["reward_contact"]`` and the control penalty in
