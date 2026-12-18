@@ -15,8 +15,8 @@ v2 or v3 IDs.
    As in Gymnasium, Ant, Humanoid and HumanoidStandup now compute external
    contact forces in v4. This populates the humanoids' contact observations
    and restores the stand-up impact penalty. Ant-v4 only uses the forces
-   when requested. Set ``post_constraint=False`` to reproduce EnvPool
-   1.3.0's v4 behavior. The historical IDs still leave those forces at zero.
+   when requested. Set ``post_constraint=False`` to leave external forces
+   at zero as in EnvPool 1.3.0. This remains the default for v2 and v3.
 
 All tasks report the time limit independently of termination. A fall on the
 last step can set both Gymnasium flags. In dm_env the discount is 1 for a
@@ -63,7 +63,8 @@ Ant-v4/v5
 - ``max_episode_steps``: 1000;
 - ``reward_threshold``: 6000.0;
 
-The contact penalty uses all clipped forces, including the world body.
+The contact penalty uses all clipped forces. If the clipping range
+excludes zero, even the world body's zero forces incur a penalty.
 In Ant-v5, ``use_contact_force=False`` hides those forces from the observation
 and leaves the reward unchanged. Set ``contact_cost_weight=0`` to turn off
 the penalty.
