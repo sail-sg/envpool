@@ -105,7 +105,9 @@ py_library(
 py_library(
     name = "heuristic",
     srcs = [
+        "_bowling.py",
         "_controller.py",
+        "_numbers.py",
         "_paddle.py",
         "heuristic.py",
     ],

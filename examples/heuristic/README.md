@@ -46,7 +46,9 @@ task. Distinct scenarios and action modes have their own solutions.
 - [Atari](../../envpool/atari/heuristic.py) tracks sprites from pixels.
   Pong predicts wall bounces. Breakout also picks a rebound angle to
   reach the remaining bricks. Both account for the lag between turning
-  the paddle and seeing it move. To try single RGB frames, add `--raw`.
+  the paddle and seeing it move. Basic Math and Human Cannonball read
+  seven-segment digits. Bowling watches the ball to time later throws.
+  To try single RGB frames, add `--raw`.
   Use `--raw --list` to see which games support it.
 - [Classic Control](../../envpool/classic_control/heuristic.py) balances
   CartPole, pumps the elbow to raise Acrobot and uses swing energy to
@@ -76,7 +78,7 @@ per-ID reset checks and additional action sequences for failure paths and
 controls that a successful policy rarely uses.
 
 - [Atari](../../envpool/atari/heuristic_test.py) plays to game over and
-  checks for a win or an empty wall as well as the score. With startup
+  checks the final return, outcome and number of frames. With startup
   actions and sticky controls off, both paddle games have a single raw
   start to test. A [native test](../../envpool/atari/atari_env_test.cc)
   checks the RGB frames and each plane of the gray stack against one
@@ -122,6 +124,8 @@ Scores and outcomes can vary by platform.
 
 ### Atari
 
+#### Playing from raw frames
+
 | Game | Controls | Default return | Raw return | Mean time to full score, default → raw (matched starts) |
 |---|---|---:|---:|---:|
 | Pong | Discrete | +21 | +21 | 178.8 → 152.3 s |
@@ -150,6 +154,31 @@ Use `Pong().evaluate(seeds)` to play a batch. Each episode has its own
 paddle history, even when games finish on different steps. To write your
 own loop, call `agent(obs, step)` with a fixed batch order from step zero,
 or use `agent.start()` to get a player for a single unbatched stream.
+
+#### Other default games
+
+| Game | Return | Outcome across all 30 openings in each action mode |
+|---|---:|---|
+| Basic Math | 9 | Answers every problem it gets to play |
+| Human Cannonball | 7 | Hits every shot it gets to aim |
+| Bowling | 257 or 267 | Reaches the highest return for each opening roll |
+
+In Basic Math, reset presses FIRE and submits a blank answer to the first
+of ten problems. Turning off `use_fire_reset` lets the same policy answer
+all ten.
+
+In Human Cannonball the policy reads the muzzle speed, aims a high arc
+and adjusts the cannon one or ten degrees at a time. It wins 7–0 when
+FIRE is the first input after reset. With any preceding no-ops, reset
+fires the opening shot at 43 mph and 30°. It flies past the tank, and
+the policy hits all seven remaining shots for 7–1.
+
+Why aim for nine pins in the tenth frame of Bowling?
+[ALE ends the game](https://github.com/Farama-Foundation/Arcade-Learning-Environment/blob/v0.12.1/src/ale/games/supported/Bowling.cpp)
+before any bonus rolls. Ten strikes return 240. With nine strikes, then an
+open frame of nine, both pending bonuses count and the return is 267.
+The reset also releases the first ball. In 16 of the 30 openings a spare
+is the best possible first frame, lowering the ceiling by ten.
 
 ### Gymnasium MuJoCo
 

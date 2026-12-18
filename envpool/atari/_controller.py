@@ -16,6 +16,7 @@
 """Translate a game's joystick commands into either public action space."""
 
 from abc import abstractmethod
+from collections.abc import Iterator
 from types import MappingProxyType
 
 import numpy as np
@@ -86,3 +87,23 @@ class Atari(StatefulHeuristic):
 
     def _outcome(self, obs: np.ndarray, reward: float, terminated: bool) -> str:
         return "game_over" if terminated else "time_limit"
+
+
+class JoystickSequence(Atari):
+    """Play in phases, for instance aiming, serving and waiting for a return."""
+
+    obs: np.ndarray
+    step: int
+
+    @abstractmethod
+    def play(self) -> Iterator[int]:
+        """Yield one command at a time. Each command advances obs and step."""
+
+    def _reset(self) -> None:
+        """Start a separate sequence for each player."""
+        self._sequence = self.play()
+
+    def move(self, obs: np.ndarray, step: int) -> int:
+        """Resume play with the latest observation."""
+        self.obs, self.step = obs, step
+        return next(self._sequence)

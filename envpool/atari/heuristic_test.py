@@ -18,7 +18,14 @@
 from absl.testing import absltest, parameterized
 
 import envpool.atari.registration  # noqa: F401
-from envpool.atari.heuristic import Atari, Breakout, Pong
+from envpool.atari.heuristic import (
+    Atari,
+    BasicMath,
+    Bowling,
+    Breakout,
+    HumanCannonball,
+    Pong,
+)
 from envpool.heuristic_test_utils import check_heuristic
 
 
@@ -26,37 +33,57 @@ class AtariHeuristicTest(parameterized.TestCase):
     """Check game outcomes and returns under each control scheme."""
 
     @parameterized.product(
-        (
-            dict(game=Pong, score=21, outcome="win", frame_limit=15000),
+        tuple(
             dict(
-                game=Breakout,
-                score=864,
-                outcome="empty_wall",
-                frame_limit=36000,
-            ),
+                game=game,
+                second=second,
+                results=results,
+                frame_limit=limit,
+                raw=raw,
+            )
+            for game, second, results, limit in (
+                # The paddle tests exercise keeping the second player's
+                # history when the first slot retires.
+                (Pong, 2, {(21, "win")}, 15000),
+                (Breakout, 2, {(864, "empty_wall")}, 36000),
+                # Default reset submits a blank answer to problem one.
+                (BasicMath, 2, {(9, "game_over")}, 3500),
+                # With seed 1590, FIRE is the first input after reset.
+                # Also cover the forced miss / spare with a longer start.
+                (
+                    HumanCannonball,
+                    1590,
+                    {(7, "hit_7_of_7"), (7, "hit_7_of_8")},
+                    5000,
+                ),
+                (Bowling, 1590, {(267, "game_over"), (257, "game_over")}, 6500),
+            )
+            for raw in ((False, True) if game.supports_raw else (False,))
         ),
-        raw=(False, True),
         continuous=(False, True),
     )
     def test_full_score(
         self,
         game: type[Atari],
-        score: int,
-        outcome: str,
+        second: int,
+        results: set[tuple[float, str]],
         frame_limit: int,
         raw: bool,
         continuous: bool,
     ) -> None:
-        """Win every point or clear every brick."""
+        """Reach each game's best attainable score and finish in time."""
         policy = game(raw=raw, continuous=continuous)
-        # Each raw game has one opening. The default starts exercise
-        # keeping the second paddle's history when the first game ends.
-        runs = policy.evaluate([0]) if raw else check_heuristic(policy, (0, 2))
+        # The raw games have a single deterministic opening.
+        runs = (
+            policy.evaluate([0])
+            if raw
+            else check_heuristic(policy, (0, second))
+        )
+        self.assertEqual(
+            {(run.score, run.outcome) for run in runs}, results, runs
+        )
         for run in runs:
-            with self.subTest(seed=run.seed):
-                self.assertEqual(run.score, score)
-                self.assertEqual(run.outcome, outcome)
-                self.assertLessEqual(run.steps * policy.skip, frame_limit)
+            self.assertLessEqual(run.steps * policy.skip, frame_limit, run)
 
 
 if __name__ == "__main__":
