@@ -19,6 +19,7 @@ from envpool.atari._bowling import Bowling
 from envpool.atari._controller import Atari
 from envpool.atari._numbers import BasicMath, HumanCannonball
 from envpool.atari._paddle import Breakout, Pong
+from envpool.atari._pyramid import MontezumaRevenge
 
 GAMES: tuple[type[Atari], ...] = (
     Pong,
@@ -26,4 +27,5 @@ GAMES: tuple[type[Atari], ...] = (
     BasicMath,
     Bowling,
     HumanCannonball,
+    MontezumaRevenge,
 )

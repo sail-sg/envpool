@@ -1,0 +1,34 @@
+# Copyright 2026 Garena Online Private Limited
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#      http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+
+"""Spatial filters for locating sprites in an Atari observation."""
+
+import numpy as np
+
+
+def window_reduce(
+    pixels: np.ndarray, height: int, width: int, op: np.ufunc
+) -> np.ndarray:
+    """Reduce overlapping windows of power-of-two size in logarithmic passes."""
+    for axis, size in enumerate((height, width)):
+        shift = 1
+        while shift < size:
+            pixels = (
+                op(pixels[:-shift], pixels[shift:])
+                if axis == 0
+                else op(pixels[:, :-shift], pixels[:, shift:])
+            )
+            shift *= 2
+    return pixels

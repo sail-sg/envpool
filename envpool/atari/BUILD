@@ -109,6 +109,8 @@ py_library(
         "_controller.py",
         "_numbers.py",
         "_paddle.py",
+        "_pyramid.py",
+        "_vision.py",
         "heuristic.py",
     ],
     deps = [
@@ -126,8 +128,12 @@ py_test(
         ":atari",
         ":atari_registration",
         ":heuristic",
+        "//envpool:heuristic",
         "//envpool:heuristic_test_utils",
+        "//envpool:registration",
+        "//envpool/python:protocol",
         requirement("absl-py"),
+        requirement("numpy"),
     ],
 )
 

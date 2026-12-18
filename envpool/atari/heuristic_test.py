@@ -15,6 +15,10 @@
 
 """Play full games from reset through the last reward."""
 
+from collections.abc import Callable
+from contextlib import closing
+
+import numpy as np
 from absl.testing import absltest, parameterized
 
 import envpool.atari.registration  # noqa: F401
@@ -24,9 +28,30 @@ from envpool.atari.heuristic import (
     Bowling,
     Breakout,
     HumanCannonball,
+    MontezumaRevenge,
     Pong,
 )
+from envpool.heuristic import Episode, rollout
 from envpool.heuristic_test_utils import check_heuristic
+from envpool.python.protocol import GymnasiumStepReturn, InfoDict
+from envpool.registration import make_gymnasium
+
+
+def play_for(
+    policy: Atari, frames: int, observe: Callable[[InfoDict], None]
+) -> Episode:
+    """Play through a game objective that repeats until timeout or death."""
+    options = dict(policy.env_options, max_episode_steps=frames // policy.skip)
+    with closing(make_gymnasium(policy.task, seed=0, **options)) as env:
+        initial = env.reset()
+        observe(initial[1])
+
+        def step(action: np.ndarray, ids: np.ndarray) -> GymnasiumStepReturn:
+            transition = env.step(action, ids)
+            observe(transition[-1])
+            return transition
+
+        return rollout(policy, [0], initial, step)[0]
 
 
 class AtariHeuristicTest(parameterized.TestCase):
@@ -84,6 +109,28 @@ class AtariHeuristicTest(parameterized.TestCase):
         )
         for run in runs:
             self.assertLessEqual(run.steps * policy.skip, frame_limit, run)
+
+    @parameterized.product(continuous=(False, True), raw=(False, True))
+    def test_pyramids(self, continuous: bool, raw: bool) -> None:
+        """Clear each distinct Montezuma's Revenge pyramid without dying."""
+        clears = room = lives = 0
+
+        def visit(info: InfoDict) -> None:
+            nonlocal clears, room, lives
+            previous, room = room, int(info["ram"][0, 3])
+            # The level counter saturates after the second clear.
+            # Count actual trips from the treasury back to the entrance.
+            clears += previous == 15 and room == 1
+            current = int(info["lives"][0])
+            if current < lives:
+                self.fail(f"Lost a life in room {room} after {clears} clears")
+            lives = current
+
+        player = MontezumaRevenge(raw=raw, continuous=continuous)
+        episode = play_for(player, 15000, visit)
+        self.assertEqual(clears, 3, episode)
+        self.assertGreaterEqual(episode.score, 50000)
+        self.assertEqual(episode.outcome, "time_limit")
 
 
 if __name__ == "__main__":

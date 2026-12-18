@@ -48,6 +48,8 @@ task. Distinct scenarios and action modes have their own solutions.
   reach the remaining bricks. Both account for the lag between turning
   the paddle and seeing it move. Basic Math and Human Cannonball read
   seven-segment digits. Bowling watches the ball to time later throws.
+  Montezuma's Revenge navigates by the player's feet, using the brim of
+  his hat to time the two snake jumps.
   To try single RGB frames, add `--raw`.
   Use `--raw --list` to see which games support it.
 - [Classic Control](../../envpool/classic_control/heuristic.py) balances
@@ -179,6 +181,33 @@ before any bonus rolls. Ten strikes return 240. With nine strikes, then an
 open frame of nine, both pending bonuses count and the return is 267.
 The reset also releases the first ball. In 16 of the 30 openings a spare
 is the best possible first frame, lowering the ceiling by ten.
+
+#### Raw screen or four-frame stack?
+
+```sh
+python examples/heuristic MontezumaRevenge-v5 --episodes 1
+python examples/heuristic MontezumaRevenge-v5 --episodes 1 --raw
+```
+
+**Both cleared 23 pyramids without losing a life.** Starting both at
+the same point, the raw controller collected an extra 11.3 jewels per
+game on average. Each is worth a thousand points.
+
+| Policy input | Startup | Mean return ± SD | Range |
+|---|---|---:|---:|
+| Four gray frames | Default | 297,057 ± 8,265 | 282,500–314,500 |
+| One RGB frame | Same as default | 307,900 ± 7,953 | 293,400–327,400 |
+| One RGB frame | No startup actions (`--raw`) | 289,400 | One deterministic start |
+
+These are full 108,000-frame games. Each of the 30 possible default
+openings counted once. Discrete and continuous joysticks gave identical
+results, including for the bare start. We haven't established a score
+ceiling for this game.
+
+After the third pyramid the layout repeats. To keep CI short, the
+regular test plays through the three distinct layouts. Within 15,000
+frames it must leave all three treasure rooms, earn at least 50,000
+points and keep every life.
 
 ### Gymnasium MuJoCo
 
