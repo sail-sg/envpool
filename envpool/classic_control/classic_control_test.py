@@ -190,7 +190,7 @@ class _ClassicControlEnvPoolTest(absltest.TestCase):
                 obs, info = env.reset()
                 self._reset_oracle(oracle, obs, info)
                 if version == 0:
-                    oracle.unwrapped.max_speed = np.inf
+                    oracle.set_wrapper_attr("max_speed", np.inf)
                 hit_limit = False
                 for _ in range(200):
                     torque = np.copysign(2, obs[:, 2:])

@@ -14,8 +14,6 @@
 
 """Rule-based policies for classic control tasks."""
 
-from dataclasses import dataclass
-
 import numpy as np
 
 from envpool.heuristic import Heuristic
@@ -60,11 +58,10 @@ class Acrobot(Heuristic):
         return "goal" if terminated and height >= 1 else "failed"
 
 
-@dataclass(frozen=True)
 class CartPole(Heuristic):
     """Balance the pole for the full episode."""
 
-    task: str = "CartPole-v1"
+    task = "CartPole-v1"
 
     def __call__(self, obs: np.ndarray, step: int) -> np.ndarray:
         """Catch the falling pole while steering the cart back toward the center."""
@@ -128,11 +125,10 @@ class MountainCarContinuous(MountainCar):
         return np.clip(thrust[:, None], -1, 1).astype(np.float32)
 
 
-@dataclass(frozen=True)
 class Pendulum(Heuristic):
     """Swing up from either side and brake to rest at the upright position."""
 
-    task: str = "Pendulum-v1"
+    task = "Pendulum-v1"
 
     def __call__(self, obs: np.ndarray, step: int) -> np.ndarray:
         """Choose a direction using the energy available at full torque."""

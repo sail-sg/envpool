@@ -52,12 +52,12 @@ class _MujocoGymAlignTest(absltest.TestCase):
         action: np.ndarray,
         native: GymnasiumStepReturn,
         *,
-        pre_step_reward: float | None = None,
+        pre_step_reward: tuple[float, InfoDict] | None = None,
     ) -> float:
         obs, reward, term, trunc, info = native
         o, r, terminated, truncated, expected = oracle.step(action)
         if pre_step_reward is not None:
-            r = pre_step_reward
+            r, expected = pre_step_reward
         np.testing.assert_allclose(obs[0], o, atol=1e-6)
         np.testing.assert_allclose(reward[0], r, atol=5e-7)
         self.assertEqual(term[0], terminated)
@@ -70,9 +70,10 @@ class _MujocoGymAlignTest(absltest.TestCase):
             self.assertEqual(
                 info["reward_alive"][0], expected["reward_survive"]
             )
-        if oracle.spec.id == "Ant-v5":
-            for key in ("reward_ctrl", "reward_contact"):
-                np.testing.assert_allclose(info[key][0], expected[key])
+        if oracle.spec.id in ("Ant-v5", "Pusher-v5"):
+            for key, value in expected.items():
+                if key.startswith("reward_"):
+                    np.testing.assert_allclose(info[key][0], value, err_msg=key)
         if oracle.spec.id == "Ant-v4" and oracle.spec.kwargs.get(
             "use_contact_forces"
         ):
@@ -178,20 +179,19 @@ class _MujocoGymAlignTest(absltest.TestCase):
             closing(make_gymnasium("Pusher-v4")) as pool,
             closing(gym.make("Pusher-v5", xml_file="pusher.xml")) as oracle,
         ):
+            get_reward = oracle.get_wrapper_attr("_get_rew")
+            ctrl_weight = oracle.get_wrapper_attr("_reward_control_weight")
             nearest = np.inf
             for action, native in self._transitions(
                 pool, oracle, policies.Pusher()
             ):
-                reward, parts = oracle.unwrapped._get_rew(action[0])
+                reward, parts = get_reward(action[0])
+                # v4 reports the control term before weighting.
+                parts["reward_ctrl"] /= ctrl_weight
                 self._check_step(
-                    oracle, action[0], native, pre_step_reward=reward
+                    oracle, action[0], native, pre_step_reward=(reward, parts)
                 )
-                obs, _, _, _, info = native
-                for key in ("reward_dist", "reward_near", "reward_ctrl"):
-                    weight = 0.1 if key == "reward_ctrl" else 1
-                    np.testing.assert_allclose(
-                        weight * info[key][0], parts[key]
-                    )
+                obs = native[0]
                 gap = np.linalg.norm(obs[0, 14:17] - obs[0, 17:20])
                 nearest = min(nearest, float(gap))
             self.assertLess(nearest, 0.08)
@@ -229,7 +229,7 @@ class _MujocoGymAlignTest(absltest.TestCase):
                 pool, oracle, policies.Ant()
             ):
                 self._check_step(oracle, action[0], native)
-                if (oracle.unwrapped.contact_forces > low).any():
+                if (oracle.get_wrapper_attr("contact_forces") > low).any():
                     break
             else:
                 self.fail("No contact force exceeded the clip minimum")
@@ -295,7 +295,8 @@ class _MujocoGymAlignTest(absltest.TestCase):
                         native = pool.step(action)
                         self._check_step(oracle, action[0], native)
                         if not oracle.get_wrapper_attr("is_healthy"):
-                            if options:
+                            _, _, term, trunc, _ = native
+                            if not (term[0] or trunc[0]):
                                 # Check the first step after the fall too.
                                 self._check_step(
                                     oracle, action[0], pool.step(action)
