@@ -22,10 +22,10 @@ Env Wrappers
 
 By default, reset runs 1–30 startup frames. If FIRE is available, the
 last startup action is FIRE. Each step repeats your action for up to
-four game frames. EnvPool takes the pixelwise maximum of the last two
-grayscale screens, resizes that image to 84 × 84 using area interpolation
-and appends it to a stack of four images. The policy receives the stack
-in chronological order. See
+four game frames. For each pixel, EnvPool keeps the brighter value
+from the last two grayscale frames. If the game ends early, it uses
+the final frame alone. It resizes the result to 84 × 84 using area
+interpolation. The policy sees the four most recent images in order. See
 `issue #14 <https://github.com/sail-sg/envpool/issues/14>`_
 for the history of these settings.
 
