@@ -24,9 +24,9 @@ time limit alone and 0 for a fall that ends the episode.
 
 The `rule-based controllers
 <https://github.com/sail-sg/envpool/tree/main/examples/heuristic>`_ cover
-all 33 IDs with default settings. Each takes a batch of public observations
-and the zero-based episode step. For example, use ``Hopper()`` for v5 or
-``Hopper("v4")`` for v4.
+all eleven v5 tasks with default settings. Each takes a batch of public
+observations and the zero-based episode step. For example, ``Hopper()``
+runs Hopper-v5.
 
 
 Render Compare
@@ -184,8 +184,7 @@ Pusher-v2 and v4 retain ``pusher.xml``, measure distance before stepping
 and report an unweighted ``info["reward_ctrl"]``. With MuJoCo 3 the
 original puck `barely moves
 <https://github.com/Farama-Foundation/Gymnasium/issues/950>`_.
-Gymnasium blocks v4 on this engine. EnvPool still runs both IDs, but the
-example controller cannot push the puck to the goal on the original model.
+Gymnasium blocks v4 on this engine. EnvPool still runs both IDs.
 Use v5 for a movable puck. It measures distance after stepping and reports
 the weighted control penalty. To keep the older reward with the v5 model,
 pass ``xml_file="pusher_v5.xml"`` explicitly to v2 or v4.

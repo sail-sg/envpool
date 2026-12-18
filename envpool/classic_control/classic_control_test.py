@@ -60,9 +60,6 @@ class _ClassicControlEnvPoolTest(absltest.TestCase):
                     oracle.unwrapped.state[1], -8, 8
                 )
                 o[2] = oracle.unwrapped.state[1]
-            if info["elapsed_step"][0] > 150:
-                np.testing.assert_allclose(obs[:, 0], 1, atol=1e-4)
-                np.testing.assert_allclose(obs[:, 1:], 0, atol=0.02)
         # Continuous MountainCar rounds its state to float32 at each Gym
         # step. Over 999 steps the position can drift by a few millionths.
         np.testing.assert_allclose(obs[0], o, atol=1e-5)
@@ -95,10 +92,9 @@ class _ClassicControlEnvPoolTest(absltest.TestCase):
 
     def test_cartpole_episode_ends(self) -> None:
         check_seeded_resets(self, "CartPole-v0")
-        policy = CartPole("CartPole-v0")
-        with closing(make_gym(policy.task, num_envs=3, seed=[0] * 3)) as pool:
+        policy = CartPole()
+        with closing(make_gym("CartPole-v0", num_envs=3, seed=[0] * 3)) as pool:
             obs, _ = pool.reset()
-            score = 0.0
             ended = np.zeros(3, dtype=bool)
             reset = np.zeros(3, dtype=bool)
             for step in range(1, 201):
@@ -112,7 +108,6 @@ class _ClassicControlEnvPoolTest(absltest.TestCase):
                     action[0] = 0
                 obs, reward, term, trunc, info = pool.step(action)
                 np.testing.assert_array_equal(info["elapsed_step"] == 0, reset)
-                score += reward[2]
                 np.testing.assert_array_equal(reward, ~reset)
                 np.testing.assert_array_equal(
                     trunc, [False, False, step == 200]
@@ -127,7 +122,6 @@ class _ClassicControlEnvPoolTest(absltest.TestCase):
                 ended |= term
                 reset = term
             np.testing.assert_array_equal(ended, [True, True, False])
-            self.assertEqual(score, 200)
 
     def test_cartpole_gymnasium_vector_wrapper(self) -> None:
         num_envs = 4
@@ -168,50 +162,43 @@ class _ClassicControlEnvPoolTest(absltest.TestCase):
             wrapped.close()
 
     def test_pendulum(self) -> None:
-        def reset_v0(oracle: Any, obs: np.ndarray, info: InfoDict) -> None:
-            self._reset_oracle(oracle, obs, info)
-            oracle.unwrapped.max_speed = np.inf
+        def check_balance(
+            oracle: Any, action: np.ndarray, native: GymnasiumStepReturn
+        ) -> float:
+            obs, _, _, _, info = native
+            if info["elapsed_step"][0] > 150:
+                np.testing.assert_allclose(obs[:, 0], 1, atol=1e-4)
+                np.testing.assert_allclose(obs[:, 1:], 0, atol=0.02)
+            return self._check_step(oracle, action, native)
 
-        for task, reset in (
-            ("Pendulum-v0", reset_v0),
-            ("Pendulum-v1", self._reset_oracle),
-        ):
-            with self.subTest(task=task):
-                check_seeded_resets(self, task)
-                runs = check_heuristic(
-                    Pendulum(task),
-                    32,
-                    reset,
-                    self._check_step,
-                    reference="Pendulum-v1",
-                )
-                for run in runs:
-                    self.assertEqual((run.outcome, run.steps), ("upright", 200))
-                self.assertGreater(np.mean([r.score for r in runs]), -175)
+        runs = check_heuristic(
+            Pendulum(), 32, self._reset_oracle, check_balance
+        )
+        for run in runs:
+            self.assertEqual((run.outcome, run.steps), ("upright", 200))
+        self.assertGreater(np.mean([r.score for r in runs]), -175)
 
     def test_pendulum_speed_limit(self) -> None:
         for version in (0, 1):
-            with closing(
-                make_gym(f"Pendulum-v{version}", num_envs=4, seed=10)
-            ) as env:
-                obs, _ = env.reset()
+            task = f"Pendulum-v{version}"
+            with (
+                self.subTest(task=task),
+                closing(make_gym(task, seed=10)) as env,
+                closing(gym.make("Pendulum-v1")) as oracle,
+            ):
+                check_seeded_resets(self, task)
+                obs, info = env.reset()
+                self._reset_oracle(oracle, obs, info)
+                if version == 0:
+                    oracle.unwrapped.max_speed = np.inf
+                hit_limit = False
                 for _ in range(200):
                     torque = np.copysign(2, obs[:, 2:])
-                    prev = np.arctan2(obs[:, 1], obs[:, 0])
-                    obs = env.step(torque)[0]
-                    hit = np.abs(obs[:, 2]) == 8
-                    if hit.any():
-                        angle = np.arctan2(obs[:, 1], obs[:, 0])
-                        delta = (angle - prev + np.pi) % (2 * np.pi) - np.pi
-                        if version == 1:
-                            np.testing.assert_allclose(
-                                delta[hit], 0.05 * obs[hit, 2], atol=1e-6
-                            )
-                        else:
-                            self.assertTrue((np.abs(delta[hit]) > 0.4).all())
-                        break
-                else:
-                    self.fail("Pendulum did not reach the speed limit")
+                    native = env.step(torque)
+                    self._check_step(oracle, torque[0], native)
+                    obs = native[0]
+                    hit_limit |= abs(obs[0, 2]) == 8
+                self.assertTrue(hit_limit)
 
     def test_mountain_car(self) -> None:
         check_seeded_resets(self, "MountainCar-v0")

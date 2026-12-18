@@ -104,7 +104,7 @@ class _MujocoGymDeterministicTest(absltest.TestCase):
             env1.close()
 
     def test_registered_tasks(self) -> None:
-        # Full paired trajectories are covered in the alignment test.
+        # The alignment test checks full paired v5 trajectories.
         fields = ("qpos0", "qvel0")
         for task, versions, _ in gym_mujoco_envs:
             for version in versions:

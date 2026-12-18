@@ -29,18 +29,17 @@ def _support_torque(
     return servo + balance * sign * (reaction - (sign * servo).sum(axis=0))
 
 
-class _Mujoco(Heuristic):
-    """Share a controller between versions of the same Gymnasium task."""
-
-    def __init__(self, version: str = "v5") -> None:
-        self.task = f"{type(self).__name__}-{version}"
+class _Survival(Heuristic):
+    """Count a time-limit finish as a success if the agent stayed healthy."""
 
     def _outcome(self, obs: np.ndarray, reward: float, terminated: bool) -> str:
         return "unhealthy" if terminated else "finished"
 
 
-class Humanoid(_Mujoco):
+class Humanoid(_Survival):
     """Accelerate from walking to running while staying upright."""
+
+    task = "Humanoid-v5"
 
     def __call__(self, obs: np.ndarray, step: int) -> np.ndarray:
         """Run with alternating strides and feedback from the root and 17 joints."""
@@ -129,8 +128,10 @@ class Humanoid(_Mujoco):
         return np.clip(torque.T / gear, -0.4, 0.4)
 
 
-class InvertedPendulum(_Mujoco):
+class InvertedPendulum(_Survival):
     """Balance the pole and bring the cart back to the origin."""
+
+    task = "InvertedPendulum-v5"
 
     def __call__(self, obs: np.ndarray, step: int) -> np.ndarray:
         """Apply linear feedback about the upright equilibrium."""
@@ -139,8 +140,10 @@ class InvertedPendulum(_Mujoco):
         return np.clip(force[:, None], -3, 3)
 
 
-class InvertedDoublePendulum(_Mujoco):
+class InvertedDoublePendulum(_Survival):
     """Stabilize both links while centering the cart."""
+
+    task = "InvertedDoublePendulum-v5"
 
     def __call__(self, obs: np.ndarray, step: int) -> np.ndarray:
         """Recover the two joint angles and apply upright feedback."""
@@ -152,8 +155,10 @@ class InvertedDoublePendulum(_Mujoco):
         return np.clip(force[:, None], -1, 1)
 
 
-class Reacher(_Mujoco):
+class Reacher(Heuristic):
     """Move the fingertip to the goal with a damped two-link servo."""
+
+    task = "Reacher-v5"
 
     def __call__(self, obs: np.ndarray, step: int) -> np.ndarray:
         """Choose the shorter of the elbow-up and elbow-down paths."""
@@ -185,8 +190,10 @@ class Reacher(_Mujoco):
         return "reached" if np.linalg.norm(obs[8:10]) <= 0.02 else "missed"
 
 
-class Swimmer(_Mujoco):
+class Swimmer(_Survival):
     """Propagate a body wave down the two hinges and steer along +x."""
+
+    task = "Swimmer-v5"
 
     def __call__(self, obs: np.ndarray, step: int) -> np.ndarray:
         """Adjust the first and last strokes of the 1,000-step swim."""
@@ -214,8 +221,10 @@ class Swimmer(_Mujoco):
         return np.clip(np.column_stack((front, rear)), -1, 1)
 
 
-class Pusher(_Mujoco):
+class Pusher(Heuristic):
     """Approach from behind the puck, then push it into the goal disk."""
+
+    task = "Pusher-v5"
 
     def __call__(self, obs: np.ndarray, step: int) -> np.ndarray:
         """Aim the gripper in table coordinates and solve the arm geometry."""
@@ -320,8 +329,10 @@ class Pusher(_Mujoco):
         )
 
 
-class HumanoidStandup(_Mujoco):
+class HumanoidStandup(Heuristic):
     """Rock onto the feet and alternate support to stay upright."""
+
+    task = "HumanoidStandup-v5"
 
     def __call__(self, obs: np.ndarray, step: int) -> np.ndarray:
         """Blend the get-up sequence into upright balance on the two feet."""
@@ -451,8 +462,10 @@ class HumanoidStandup(_Mujoco):
         )
 
 
-class Hopper(_Mujoco):
+class Hopper(_Survival):
     """Use height and vertical velocity to time push-off and landing."""
+
+    task = "Hopper-v5"
 
     def __call__(self, obs: np.ndarray, step: int) -> np.ndarray:
         """Pump the leg toward running speed and catch backward rotation."""
@@ -504,8 +517,10 @@ class Hopper(_Mujoco):
         return np.clip(np.column_stack((hip, bend, toe)), -1, 1)
 
 
-class Ant(_Mujoco):
+class Ant(Heuristic):
     """Run along a body diagonal and distribute the push by foot clearance."""
+
+    task = "Ant-v5"
 
     def __call__(self, obs: np.ndarray, step: int) -> np.ndarray:
         """Use legs 1 and 3 for thrust and legs 4 and 2 to catch pitch and yaw."""
@@ -665,8 +680,10 @@ class Ant(_Mujoco):
         return "finished" if upright and not terminated else "unhealthy"
 
 
-class HalfCheetah(_Mujoco):
+class HalfCheetah(Heuristic):
     """Alternate hind and front leg support over a 300 ms gallop."""
+
+    task = "HalfCheetah-v5"
 
     def __call__(self, obs: np.ndarray, step: int) -> np.ndarray:
         """Correct each phase of the stride for load, pitch and joint speed."""
@@ -787,8 +804,10 @@ class HalfCheetah(_Mujoco):
         return "finished" if obs[8] > 1 else "stalled"
 
 
-class Walker2d(_Mujoco):
+class Walker2d(_Survival):
     """Time each stride from foot clearance and the motion of the other leg."""
+
+    task = "Walker2d-v5"
 
     def __call__(self, obs: np.ndarray, step: int) -> np.ndarray:
         """Share pitch correction between the feet as they pass each other."""

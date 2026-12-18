@@ -15,7 +15,7 @@ Ship a native EnvPool implementation that is:
 - alignment-tested against the official oracle when one exists
 - render-tested when rendering is supported
 - accompanied by a [tested heuristic solution](#7-heuristic-solutions) for
-  every task and action mode
+  the latest registered version of each task, scenario and action mode
 - green in full-platform CI and release packaging
 
 Do not stop at a partial port.
@@ -325,21 +325,30 @@ If the env family supports multiple players:
 
 ### 7. Heuristic Solutions
 
-Every integration PR must include a runnable rule-based policy for each new
-task ID, scenario and action mode, including additions to existing families.
+Provide a runnable rule-based policy for the latest registered version of
+each task, scenario and action mode (e.g. Ant-v5). Include unversioned
+tasks. When adding a newer version, move the example, tuning, score
+assertions and video to that version.
+
+Keep per-ID resets and tests for older versions' distinct dynamics,
+observations, rewards, end flags and rendering. To check an older version,
+you can drive both EnvPool and the oracle with the current policy without
+setting a score target for that ID.
+
 Put each distinct policy in a class in `heuristic.py` beside the family's
 `registration.py`. Keep task-specific actions, outcomes and metrics in the
 family. Reuse [the evaluator](envpool/heuristic.py) for the rollout loop
 where applicable. The regular family tests and the
 [example](examples/heuristic/) should import the same classes directly.
 Tests must not depend on examples. Share control logic across related tasks.
-Aliases with identical behavior can share a policy and score check.
-Keep per-ID reset coverage. Call policies as `policy(obs, step)`. Choose
-actions using only the public observation, the episode step, prior
-observations and actions, and fixed task rules. Never pass `info` (including
-action masks from `info`), the environment, seed, slot ID, oracle or hidden
-state to a policy. Use `info` only for routing in the shared evaluator.
-Keep task-specific measurements and oracle checks in the family tests.
+Aliases with identical behavior can share a solution.
+
+Call policies as `policy(obs, step)`. Choose actions using only the public
+observation, the episode step, prior observations and actions, and fixed
+task rules. Never pass `info` (including action masks from `info`), the
+environment, seed, slot ID, oracle or hidden state to a policy. Use `info`
+only for routing in the shared evaluator. Keep task-specific measurements
+and oracle checks in the family tests.
 
 Where feasible, use the same episode for determinism, alignment and scoring.
 Run seeds `[a, a, b, c, ...]`, check the two copies of `a` step by step,
