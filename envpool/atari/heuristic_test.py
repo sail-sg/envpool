@@ -12,11 +12,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-
-"""Play full games from reset through the last reward."""
+"""Check scores and milestones in real games from reset."""
 
 from collections.abc import Callable
 from contextlib import closing
+from itertools import pairwise
 
 import numpy as np
 from absl.testing import absltest, parameterized
@@ -27,9 +27,14 @@ from envpool.atari.heuristic import (
     BasicMath,
     Bowling,
     Breakout,
+    Enduro,
     HumanCannonball,
     MontezumaRevenge,
+    MsPacman,
     Pong,
+    Qbert,
+    Seaquest,
+    SpaceInvaders,
     TicTacToe3d,
 )
 from envpool.heuristic import Episode, rollout
@@ -110,6 +115,53 @@ class AtariHeuristicTest(parameterized.TestCase):
         )
         for run in runs:
             self.assertLessEqual(run.steps * policy.skip, frame_limit, run)
+
+    @parameterized.product(
+        (
+            # Pass all 200 cars and see day two.
+            dict(game=Enduro, ram=45, event=(1, 2), frames=13312, score=200),
+            # Survive the change of board and collect two round bonuses.
+            dict(game=Qbert, ram=57, event=(1, 2), frames=6000, score=8000),
+            # Eat the last dot and start a new maze.
+            dict(
+                game=MsPacman, ram=119, event=(154, 0), frames=6200, score=2000
+            ),
+            # Return six divers. This counter advances after they unload.
+            dict(game=Seaquest, ram=60, event=(0, 1), frames=2400, score=800),
+            # Shoot the last alien and see a fresh formation.
+            dict(
+                game=SpaceInvaders,
+                ram=17,
+                event=(0, 36),
+                frames=3200,
+                score=630,
+            ),
+        ),
+        continuous=(False, True),
+        raw=(False, True),
+    )
+    def test_next_round(
+        self,
+        game: type[Atari],
+        ram: int,
+        event: tuple[int, int],
+        frames: int,
+        score: int,
+        continuous: bool,
+        raw: bool,
+    ) -> None:
+        """Finish the objective and still be playing at the time limit."""
+        counts: list[int] = []
+
+        def watch(info: InfoDict) -> None:
+            v = int(info["ram"][0, ram])
+            if not counts or v != counts[-1]:
+                counts.append(v)
+
+        episode = play_for(game(raw=raw, continuous=continuous), frames, watch)
+        self.assertIn(event, set(pairwise(counts)), episode)
+        self.assertGreaterEqual(episode.score, score)
+        self.assertEqual(episode.outcome, "time_limit", episode)
 
     @parameterized.product(continuous=(False, True), raw=(False, True))
     def test_pyramids(self, continuous: bool, raw: bool) -> None:

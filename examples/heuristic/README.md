@@ -79,12 +79,12 @@ Seed `b` replays in `dm_env` with an eight-step time limit. The tests keep
 per-ID reset checks and additional action sequences for failure paths and
 controls that a successful policy rarely uses.
 
-- [Atari](../../envpool/atari/heuristic_test.py) plays to game over and
-  checks the final return, outcome and number of frames. With startup
-  actions and sticky controls off, both paddle games have a single raw
-  start to test. A [native test](../../envpool/atari/atari_env_test.cc)
-  checks the RGB frames and each plane of the gray stack against one
-  trajectory in ALE.
+- [Atari](../../envpool/atari/heuristic_test.py) checks the final return,
+  outcome and length of games like Bowling. For games with repeating
+  levels, CI checks a milestone and its score. For example, the driver
+  in Enduro must pass 200 cars and qualify for day two. A
+  [native test](../../envpool/atari/atari_env_test.cc) checks raw RGB
+  and the gray stack against one trajectory in ALE.
 - [Classic Control](../../envpool/classic_control/classic_control_test.py)
   checks terminal heights, episode lengths, exact scores where applicable
   and the last 50 steps of balance in Pendulum-v1. Gymnasium replays seed 0.
@@ -126,96 +126,10 @@ Scores and outcomes can vary by platform.
 
 ### Atari
 
-#### Playing from raw frames
-
-| Game | Controls | Default return | Raw return | Mean time to full score, default → raw (matched starts) |
-|---|---|---:|---:|---:|
-| Pong | Discrete | +21 | +21 | 178.8 → 152.3 s |
-| Pong | Continuous | +21 | +21 | 161.9 → 152.3 s |
-| Breakout | Discrete | 864 | 864 | 382.6 → 324.7 s |
-| Breakout | Continuous | 864 | 864 | 292.3 → 320.8 s |
-
-The policies reach both score ceilings.
-[Pong](https://github.com/Farama-Foundation/Arcade-Learning-Environment/blob/v0.12.1/src/ale/games/supported/Pong.cpp#L28-L38)
-wins 21–0. In Breakout,
-[clearing both walls](https://atariage.com/manual_html_page.php?SoftwareLabelID=52)
-gives 864 points. The policy serves any remaining balls to finish the game.
-
-The default controller sees four stacked gray images and acts every
-fourth frame. The raw controller sees the current RGB screen every frame,
-starting before the first serve. Both have 108,000 game frames, whole-game
-episodes, unclipped rewards and no sticky actions.
-
-To compare times from the same position, we also gave the raw controller
-the default startup actions. In ALE 0.12.1 we tested every possible
-opening (0–29 no-ops followed by FIRE) once per controller. The last
-column measures game time from the end of that opening. Every run,
-including the bare starts with no startup actions, earned the full score.
-
-Use `Pong().evaluate(seeds)` to play a batch. Each episode has its own
-paddle history, even when games finish on different steps. To write your
-own loop, call `agent(obs, step)` with a fixed batch order from step zero,
-or use `agent.start()` to get a player for a single unbatched stream.
-
-#### Other default games
-
-| Game | Return | Outcome across all 30 openings in each action mode |
-|---|---:|---|
-| Basic Math | 9 | Answers every problem it gets to play |
-| Human Cannonball | 7 | Hits every shot it gets to aim |
-| Bowling | 257 or 267 | Reaches the highest return for each opening roll |
-| 3D Tic-Tac-Toe | +1 | Completes a line of four X's before the computer |
-
-In Basic Math, reset presses FIRE and submits a blank answer to the first
-of ten problems. Turning off `use_fire_reset` lets the same policy answer
-all ten.
-
-In Human Cannonball the policy reads the muzzle speed, aims a high arc
-and adjusts the cannon one or ten degrees at a time. It wins 7–0 when
-FIRE is the first input after reset. With any preceding no-ops, reset
-fires the opening shot at 43 mph and 30°. It flies past the tank, and
-the policy hits all seven remaining shots for 7–1.
-
-Why aim for nine pins in the tenth frame of Bowling?
-[ALE ends the game](https://github.com/Farama-Foundation/Arcade-Learning-Environment/blob/v0.12.1/src/ale/games/supported/Bowling.cpp)
-before any bonus rolls. Ten strikes return 240. With nine strikes, then an
-open frame of nine, both pending bonuses count and the return is 267.
-The reset also releases the first ball. In 16 of the 30 openings a spare
-is the best possible first frame, lowering the ceiling by ten.
-
-In 3D Tic-Tac-Toe, the player looks for a square that threatens to
-complete two lines at once. The test checks both the game's winner
-and the return.
-[ALE 0.12.1](https://github.com/Farama-Foundation/Arcade-Learning-Environment/blob/v0.12.1/src/ale/games/supported/TicTacToe3d.cpp#L38-L53)
-reads a mark that blinks during the victory animation. It can report
-a loss if that mark is blank when the game ends.
-
-#### Raw screen or four-frame stack?
-
-```sh
-python examples/heuristic MontezumaRevenge-v5 --episodes 1
-python examples/heuristic MontezumaRevenge-v5 --episodes 1 --raw
-```
-
-**Both cleared 23 pyramids without losing a life.** Starting both at
-the same point, the raw controller collected an extra 11.3 jewels per
-game on average. Each is worth a thousand points.
-
-| Policy input | Startup | Mean return ± SD | Range |
-|---|---|---:|---:|
-| Four gray frames | Default | 297,057 ± 8,265 | 282,500–314,500 |
-| One RGB frame | Same as default | 307,900 ± 7,953 | 293,400–327,400 |
-| One RGB frame | No startup actions (`--raw`) | 289,400 | One deterministic start |
-
-These are full 108,000-frame games. Each of the 30 possible default
-openings counted once. Discrete and continuous joysticks gave identical
-results, including for the bare start. We haven't established a score
-ceiling for this game.
-
-After the third pyramid the layout repeats. To keep CI short, the
-regular test plays through the three distinct layouts. Within 15,000
-frames it must leave all three treasure rooms, earn at least 50,000
-points and keep every life.
+In Montezuma's Revenge, both controllers cleared 23 pyramids. On the
+same starts, the one playing at 60 Hz picked up 11 extra jewels per
+game on average. See the [Atari comparison](atari.md) for all eight
+games, including times to full score in Pong and Breakout.
 
 ### Gymnasium MuJoCo
 

@@ -12,7 +12,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-
 """Spatial filters for locating sprites in an Atari observation."""
 
 import numpy as np
@@ -32,3 +31,39 @@ def window_reduce(
             )
             shift *= 2
     return pixels
+
+
+def groups(
+    y: np.ndarray, x: np.ndarray, dx: int = 1, dy: int = 1
+) -> np.ndarray:
+    """Label sparse foreground pixels in row order, such as from np.nonzero.
+
+    Two pixels are neighbors if they differ by at most dx columns and dy
+    rows. This lets one sprite span interlaced scanlines.
+    """
+    if not x.size:
+        return np.empty(0, dtype=np.intp)
+    split = np.empty(len(x), bool)
+    split[0] = True
+    split[1:] = (y[1:] != y[:-1]) | ((x[1:] - x[:-1]) > dx)
+    row, left = y[split], x[split]
+    right = np.r_[x[:-1][split[1:]], x[-1]]
+
+    # Only compare runs with those in the preceding dy rows.
+    first = row.searchsorted(row - dy)
+    count = row.searchsorted(row) - first
+    total = count.cumsum()
+    labels = np.arange(len(row))
+    current = labels.repeat(count)
+    prev = np.arange(total[-1]) + (first + count - total)[current]
+    overlap = (left[current] <= right[prev] + dx) & (
+        left[prev] <= right[current] + dx
+    )
+    i, j = current[overlap], prev[overlap]
+
+    while True:
+        a, b = labels[i], labels[j]
+        if np.array_equal(a, b):
+            return np.unique(labels[split.cumsum() - 1], return_inverse=True)[1]
+        np.minimum.at(labels, np.maximum(a, b), np.minimum(a, b))
+        labels = labels[labels]

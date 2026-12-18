@@ -12,7 +12,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-
 """Play board games through the on-screen cursor."""
 
 from collections.abc import Iterator

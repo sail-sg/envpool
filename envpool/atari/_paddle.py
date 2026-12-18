@@ -12,7 +12,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-
 """Aim a paddle at the ball's predicted return point."""
 
 from functools import cache

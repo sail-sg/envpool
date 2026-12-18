@@ -12,7 +12,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-
 """Translate a game's joystick commands into either public action space."""
 
 from abc import abstractmethod

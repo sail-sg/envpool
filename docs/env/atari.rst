@@ -154,6 +154,11 @@ You can also use these settings with ``Pong-v5``, ``Breakout-v5``,
 You choose the very first action. The step limit keeps the same 30 minutes
 of game time at one frame per step.
 
+`See how this affects scores and level progress in the eight games
+<https://github.com/sail-sg/envpool/blob/main/examples/heuristic/atari.md>`_.
+To run the RGB player, try
+``python examples/heuristic MontezumaRevenge-v5 --raw --episodes 1``.
+
 Available Tasks
 ---------------
 

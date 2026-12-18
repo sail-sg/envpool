@@ -12,22 +12,31 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-
 """Play single-player Atari from public screen observations."""
 
 from envpool.atari._board import TicTacToe3d
 from envpool.atari._bowling import Bowling
 from envpool.atari._controller import Atari
+from envpool.atari._cubes import Qbert
+from envpool.atari._diving import Seaquest
+from envpool.atari._invaders import SpaceInvaders
+from envpool.atari._maze import MsPacman
 from envpool.atari._numbers import BasicMath, HumanCannonball
 from envpool.atari._paddle import Breakout, Pong
 from envpool.atari._pyramid import MontezumaRevenge
+from envpool.atari._road import Enduro
 
 GAMES: tuple[type[Atari], ...] = (
     Pong,
     Breakout,
+    Enduro,
+    Qbert,
+    MsPacman,
+    Seaquest,
+    SpaceInvaders,
+    MontezumaRevenge,
     BasicMath,
     Bowling,
     HumanCannonball,
-    MontezumaRevenge,
     TicTacToe3d,
 )

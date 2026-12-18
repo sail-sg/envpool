@@ -12,7 +12,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-
 """Navigate Montezuma's Revenge in native screen coordinates (160 × 210).
 
 Number the rooms from the top down, left to right::
