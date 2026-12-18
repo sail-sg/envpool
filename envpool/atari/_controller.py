@@ -31,6 +31,16 @@ HORIZONTAL_FIRE = HORIZONTAL + (RF, LF)
 FOUR_WAY = (UP, RIGHT, LEFT, DOWN)
 EIGHT_WAY = FOUR_WAY + (UR, UL, DR, DL)
 
+_DIRECTIONS = ((UL, UP, UR), (LEFT, NOOP, RIGHT), (DL, DOWN, DR))
+
+
+def direction(dx: int, dy: int) -> int:
+    """Point toward a displacement in screen coordinates."""
+    x = int(dx > 0) - int(dx < 0)
+    y = int(dy > 0) - int(dy < 0)
+    return _DIRECTIONS[1 + y][1 + x]
+
+
 _ANGLES = (2, 0, 4, -2, 1, 3, -1, -3)
 _STICK = np.asarray(
     [(0, 0, 0), (0, 0, 1)]

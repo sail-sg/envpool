@@ -30,6 +30,7 @@ from envpool.atari.heuristic import (
     HumanCannonball,
     MontezumaRevenge,
     Pong,
+    TicTacToe3d,
 )
 from envpool.heuristic import Episode, rollout
 from envpool.heuristic_test_utils import check_heuristic
@@ -131,6 +132,22 @@ class AtariHeuristicTest(parameterized.TestCase):
         self.assertEqual(clears, 3, episode)
         self.assertGreaterEqual(episode.score, 50000)
         self.assertEqual(episode.outcome, "time_limit")
+
+    @parameterized.product(continuous=(False, True))
+    def test_four_in_a_row(self, continuous: bool) -> None:
+        """Beat the computer with or without X placed by the reset."""
+        winners = []
+
+        def final_turn(info: InfoDict) -> None:
+            # DD holds the winner even while the four marks blink off.
+            # ALE 0.12.1 computes reward from the blinking marks at E1.
+            done = info["terminated"].astype(bool)
+            winners.extend(info["ram"][done, 0xDD - 0x80])
+
+        player = TicTacToe3d(continuous=continuous)
+        runs = check_heuristic(player, (0, 32), record_info=final_turn)
+        self.assertEqual(winners, [8, 8, 8])
+        self.assertEqual([r.score for r in runs], [1, 1], runs)
 
 
 if __name__ == "__main__":

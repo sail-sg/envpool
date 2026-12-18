@@ -164,6 +164,7 @@ or use `agent.start()` to get a player for a single unbatched stream.
 | Basic Math | 9 | Answers every problem it gets to play |
 | Human Cannonball | 7 | Hits every shot it gets to aim |
 | Bowling | 257 or 267 | Reaches the highest return for each opening roll |
+| 3D Tic-Tac-Toe | +1 | Completes a line of four X's before the computer |
 
 In Basic Math, reset presses FIRE and submits a blank answer to the first
 of ten problems. Turning off `use_fire_reset` lets the same policy answer
@@ -181,6 +182,13 @@ before any bonus rolls. Ten strikes return 240. With nine strikes, then an
 open frame of nine, both pending bonuses count and the return is 267.
 The reset also releases the first ball. In 16 of the 30 openings a spare
 is the best possible first frame, lowering the ceiling by ten.
+
+In 3D Tic-Tac-Toe, the player looks for a square that threatens to
+complete two lines at once. The test checks both the game's winner
+and the return.
+[ALE 0.12.1](https://github.com/Farama-Foundation/Arcade-Learning-Environment/blob/v0.12.1/src/ale/games/supported/TicTacToe3d.cpp#L38-L53)
+reads a mark that blinks during the victory animation. It can report
+a loss if that mark is blank when the game ends.
 
 #### Raw screen or four-frame stack?
 

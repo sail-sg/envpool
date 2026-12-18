@@ -15,6 +15,7 @@
 
 """Play single-player Atari from public screen observations."""
 
+from envpool.atari._board import TicTacToe3d
 from envpool.atari._bowling import Bowling
 from envpool.atari._controller import Atari
 from envpool.atari._numbers import BasicMath, HumanCannonball
@@ -28,4 +29,5 @@ GAMES: tuple[type[Atari], ...] = (
     Bowling,
     HumanCannonball,
     MontezumaRevenge,
+    TicTacToe3d,
 )
