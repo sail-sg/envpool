@@ -14,7 +14,6 @@
 
 """Optimal policies for the default Toy Text games."""
 
-from dataclasses import dataclass
 from functools import cached_property
 
 import numpy as np
@@ -126,11 +125,10 @@ class NChain(Heuristic):
         return "terminated" if terminated else "horizon"
 
 
-@dataclass(frozen=True)
 class CliffWalking(Heuristic):
     """Take the shortest path across the row above the cliff."""
 
-    task: str = "CliffWalking-v1"
+    task = "CliffWalking-v1"
 
     def __call__(self, obs: np.ndarray, step: int) -> np.ndarray:
         """Climb out of the start, walk right, then descend at the far edge."""
@@ -140,11 +138,10 @@ class CliffWalking(Heuristic):
         return "goal" if terminated and obs == 47 else "timeout"
 
 
-@dataclass(frozen=True)
 class CliffWalkingSlippery(CliffWalking):
     """Minimize expected travel time while excluding slips into the cliff."""
 
-    task: str = "CliffWalkingSlippery-v1"
+    task = "CliffWalkingSlippery-v1"
 
     def __call__(self, obs: np.ndarray, step: int) -> np.ndarray:
         """Slide up the left edge, cross high and slide down the right edge."""

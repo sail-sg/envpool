@@ -236,7 +236,7 @@ class _ToyTextEnvTest(parameterized.TestCase):
             self.assertEqual(
                 (obs[0], r[0], term[0], trunc[0]), (36, -100, False, False)
             )
-            policy = CliffWalking("CliffWalking-v0")
+            policy = CliffWalking()
             for t in range(13):
                 obs, r, term, trunc, _ = pool.step(policy(obs, t))
             self.assertEqual(

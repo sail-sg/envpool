@@ -91,7 +91,11 @@ for task, versions, max_episode_steps in gym_mujoco_envs:
             spec_cls=f"Gym{task}EnvSpec",
             dm_cls=f"Gym{task}DMEnvPool",
             gymnasium_cls=f"Gym{task}GymnasiumEnvPool",
-            post_constraint=(version == "v5"),
+            post_constraint=version == "v5"
+            or (
+                version == "v4"
+                and task in ("Ant", "Humanoid", "HumanoidStandup")
+            ),
             max_episode_steps=max_episode_steps,
             base_path=_GYM_BASE_PATH,
             **extra_args,

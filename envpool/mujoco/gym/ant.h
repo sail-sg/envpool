@@ -108,7 +108,7 @@ class AntEnvBase : public LocomotionEnv<EnvSpecT>, public MujocoEnv {
   using Base::spec_;
 
   int id_torso_;
-  bool no_pos_, use_contact_force_;
+  bool no_pos_, observe_contacts_;
   int contact_offset_;
   mjtNum contact_cost_weight_;
   mjtNum healthy_z_min_, healthy_z_max_;
@@ -125,12 +125,11 @@ class AntEnvBase : public LocomotionEnv<EnvSpecT>, public MujocoEnv {
         MujocoEnv(spec.config),
         id_torso_(mj_name2id(model_, mjOBJ_XBODY, "torso")),
         no_pos_(spec.config["exclude_current_positions_from_observation"_]),
-        use_contact_force_(spec.config["use_contact_force"_]),
+        observe_contacts_(spec.config["use_contact_force"_]),
         contact_offset_(6 * spec.config["exclude_worldbody_contact_forces"_]),
-        // MO-Ant v5 charges for contacts even when hidden from observations.
-        contact_cost_weight_(use_contact_force_ ||
-                                     (spec.config["multi_objective"_] &&
-                                      spec.config["gymnasium_version"_] == 5)
+        // Only in older versions does hiding contacts also disable the cost.
+        contact_cost_weight_(observe_contacts_ ||
+                                     spec.config["gymnasium_version"_] == 5
                                  ? spec.config["contact_cost_weight"_]
                                  : 0),
         healthy_z_min_(spec.config["healthy_z_min"_]),
@@ -178,8 +177,7 @@ class AntEnvBase : public LocomotionEnv<EnvSpecT>, public MujocoEnv {
     // contact cost
     mjtNum contact_cost = 0.0;
     if (contact_cost_weight_ != 0) {
-      const int start = spec_.config["multi_objective"_] ? 0 : contact_offset_;
-      for (int i = start; i < 6 * model_->nbody; ++i) {
+      for (int i = 0; i < 6 * model_->nbody; ++i) {
         const mjtNum x = ContactForce(i);
         contact_cost += contact_cost_weight_ * x * x;
       }
@@ -240,7 +238,7 @@ class AntEnvBase : public LocomotionEnv<EnvSpecT>, public MujocoEnv {
       for (int i = 0; i < model_->nv; ++i) {
         *(obs++) = data_->qvel[i];
       }
-      if (use_contact_force_) {
+      if (observe_contacts_) {
         for (int i = contact_offset_; i < 6 * model_->nbody; ++i) {
           *(obs++) = ContactForce(i);
         }

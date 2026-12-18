@@ -33,7 +33,7 @@ from envpool.classic_control.heuristic import (
     MountainCarContinuous,
     Pendulum,
 )
-from envpool.mujoco.gym.heuristic import Humanoid
+from envpool.mujoco.gym import heuristic as mujoco
 from envpool.toy_text.heuristic import (
     Blackjack,
     Catch,
@@ -49,15 +49,12 @@ TASKS = {
     policy.task: policy
     for policy in (
         Acrobot(),
-        CartPole("CartPole-v0"),
         CartPole(),
         MountainCar(),
         MountainCarContinuous(),
-        Pendulum("Pendulum-v0"),
         Pendulum(),
         Blackjack(),
         Catch(),
-        CliffWalking("CliffWalking-v0"),
         CliffWalking(),
         CliffWalkingSlippery(),
         FrozenLake(),
@@ -69,7 +66,17 @@ TASKS = {
         CarRacing(),
         LunarLander(),
         LunarLanderContinuous(),
-        Humanoid(),
+        mujoco.Ant(),
+        mujoco.HalfCheetah(),
+        mujoco.Hopper(),
+        mujoco.Humanoid(),
+        mujoco.HumanoidStandup(),
+        mujoco.InvertedDoublePendulum(),
+        mujoco.InvertedPendulum(),
+        mujoco.Pusher(),
+        mujoco.Reacher(),
+        mujoco.Swimmer(),
+        mujoco.Walker2d(),
     )
 }
 

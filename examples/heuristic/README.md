@@ -1,12 +1,13 @@
 # Rule-based policies
 
-From the repository root, run all 22 primary task IDs or select one. Use a
+From the repository root, run all policies or select one by task ID. Use a
 wheel built from this revision or a newer release. The original PyPI 1.3.0
 wheel predates these policies.
 
 ```sh
 python examples/heuristic
 python examples/heuristic BipedalWalkerHardcore-v3 --seed 12 --episodes 8
+python examples/heuristic HumanoidStandup-v5 --seed 0 --episodes 8
 ```
 
 The [example](__main__.py) and the regular family tests import the same
@@ -38,7 +39,8 @@ inputs, use `agent.evaluate(seeds, policy)`.
 ## Controllers
 
 All use NumPy and fixed rules with no model files or training dependencies.
-They target the default settings of the listed tasks.
+They target the default settings of the latest registered version of each
+task. Distinct scenarios and action modes have their own solutions.
 
 - [Classic Control](../../envpool/classic_control/heuristic.py) balances
   CartPole, pumps the elbow to raise Acrobot and uses swing energy to
@@ -51,10 +53,12 @@ They target the default settings of the listed tasks.
   using joint angles, velocities, ground contacts and lidar. CarRacing
   sees only road pixels and the dashboard in the 96 × 96 RGB observation.
   Both LunarLander modes share steering and braking.
-- [Humanoid](../../envpool/mujoco/gym/heuristic.py) alternates the
-  supporting leg, moves the swing foot to catch excess velocity and
-  counteracts torso tilt. A gait clock sets joint targets for the 17
-  motors at the default 15 ms step.
+- [Gymnasium MuJoCo](../../envpool/mujoco/gym/heuristic.py) has one class
+  for each of the eleven v5 tasks, such as `Walker2d()`.
+  The arms use inverse kinematics, the pendulums use balance feedback and
+  the locomotion controllers time their strokes and strides from joint
+  motion or a gait clock. HumanoidStandup rocks onto its feet and uses
+  Humanoid's hip torque correction to keep its balance.
 
 ## Regression tests
 
@@ -67,9 +71,9 @@ controls that a successful policy rarely uses.
 
 - [Classic Control](../../envpool/classic_control/classic_control_test.py)
   checks terminal heights, episode lengths, exact scores where applicable
-  and the last 50 steps of balance in both Pendulum versions. Gymnasium
-  replays seed 0. To bound drift from float32 observations, it resynchronizes
-  CartPole every 50 steps and Pendulum every 10, after checking the transition.
+  and the last 50 steps of balance in Pendulum-v1. Gymnasium replays seed 0.
+  To bound drift from float32 observations, it resynchronizes CartPole every
+  50 steps and Pendulum every 10, after checking the transition.
 - [Toy Text](../../envpool/toy_text/toy_text_test.py) uses Gymnasium's
   transition tables to check individual stochastic moves and expected
   scores, and replays Blackjack with the same cards. Catch and NChain
@@ -82,16 +86,86 @@ controls that a successful policy rarely uses.
   bodies, wheel controls and tile count before resynchronizing the bodies
   and wheels every 20 steps. Tile visits, rewards and lap state remain
   independent.
-- [MuJoCo](../../envpool/mujoco/gym/mujoco_gym_align_test.py) checks
-  Humanoid's return and healthy finishes. The test averages
-  `info["x_velocity"]` within each episode, including the last step.
-  The mean across 32 distinct seeds must reach 3.8 m/s. Both
-  implementations use the same MuJoCo library.
+- [MuJoCo](../../envpool/mujoco/gym/mujoco_gym_align_test.py) copies the
+  initial positions and velocities to Gymnasium, then steps both to the end
+  with the same MuJoCo library. It checks full returns, outcomes and forward
+  speed. The speed check averages `info["x_velocity"]` within each episode,
+  then across distinct seeds, including falls. Humanoid must still average
+  3.8 m/s over 32 starts. Separate compatibility tests check where older
+  versions differ, including rewards on falls and Ant's optional contact
+  forces. Gymnasium 1.4 has no runnable v2/v3 oracle. For the three tasks
+  with contact-force changes, the tests send the same actions to the
+  historical EnvPool ID, EnvPool v4 and Gymnasium v4 through episode end.
+  Per-ID reset and render checks still cover all 33 IDs.
+- [Pusher-v4 is unavailable in Gymnasium on MuJoCo 3](https://github.com/Farama-Foundation/Gymnasium/issues/950).
+  The v4 test gives Gymnasium v5 the `pusher.xml` shared by v2 and v4
+  and evaluates its reward before the step. It checks the arm's approach
+  on this engine. The v5 score test also checks that the puck reaches
+  the goal.
 
 ## Evaluation
 
 Each return is the undiscounted episode sum. All rows include every start
 in a consecutive range of seeds. Scores and outcomes can vary by platform.
+
+### Gymnasium MuJoCo
+
+We ran each v5 task for 256 complete episodes on Linux x86-64, using
+seeds 60,040,000–60,040,255. The table includes every start.
+SD is the population standard deviation across starts. The last column
+subtracts the mean of a deterministic Minari checkpoint run on the same
+starts. Reproduce the heuristic column with
+
+```sh
+python examples/heuristic Walker2d-v5 --seed 60040000 --episodes 256
+```
+
+| Task | Mean return ± SD | Outcome / 256 | Minari mean | Difference |
+|---|---:|---|---:|---:|
+| Ant | 6,572.79 ± 646.53 | Upright 250 | [SAC medium](https://huggingface.co/farama-minari/Ant-v5-SAC-medium/tree/de5978d34b0118341df2b0a30232c5d2bfcb148e) 5,828.89 | +743.90 |
+| HalfCheetah | 14,720.18 ± 488.48 | Running 256 | [TQC](https://huggingface.co/farama-minari/HalfCheetah-v5-TQC-expert/tree/995505ac89e1a96bec541dfe9ec8bd86b7e46fda) 17,633.86 | −2,913.67 |
+| Hopper | 3,793.77 ± 3.76 | Healthy 256 | [SAC](https://huggingface.co/farama-minari/Hopper-v5-SAC-expert/tree/bff2655df9e6bfcafa9edb1aa88cf1541f9ee3af) 4,107.71 | −313.95 |
+| Humanoid | 9,716.81 ± 318.14 | Healthy 255 | [TQC](https://huggingface.co/farama-minari/Humanoid-v5-TQC-expert/tree/e5a86ffdb70e6f4750f39c0464ac026a8437001a) 10,370.10 | −653.29 |
+| HumanoidStandup | 393,579.08 ± 169.66 | Standing 256 | [SAC](https://huggingface.co/farama-minari/HumanoidStandup-v5-SAC-expert/tree/a8a03edfc28ef8713f73b3d25445eedd4bbb776d) 391,701.56 | +1,877.52 |
+| InvertedDoublePendulum | 9,359.875 ± 0.141 | Balanced 256 | [SAC](https://huggingface.co/farama-minari/InvertedDoublePendulum-v5-SAC-expert/tree/8e4db31851f6572d16c79f835687b666fdccb9c8) 9,355.980 | +3.895 |
+| InvertedPendulum | 1,000 ± 0 | Balanced 256 | [SAC](https://huggingface.co/farama-minari/InvertedPendulum-v5-SAC-expert/tree/d67981f53073e6d22908e8a3c793931533ca0bcd) 1,000 | 0 |
+| Pusher | −24.747 ± 3.408 | Pushed 237 | [SAC](https://huggingface.co/farama-minari/Pusher-v5-SAC-expert/tree/3e103602f3fba3500ee6f21d762c0ff3e94892ff) −24.847 | +0.100 |
+| Reacher | −3.290 ± 1.346 | Reached 256 | [SAC](https://huggingface.co/farama-minari/Reacher-v5-SAC-expert/tree/ad8fadfbe3ab40ce9c1bae5b33641041056b3090) −3.297 | +0.007 |
+| Swimmer | 378.99 ± 0.93 | Finished 256 | [SAC](https://huggingface.co/farama-minari/Swimmer-v5-SAC-expert/tree/29200dad4d84ac9dabeff7e329f5b0f2aed19f86) 316.08 | +62.90 |
+| Walker2d | 7,406.50 ± 30.90 | Healthy 256 | [SAC](https://huggingface.co/farama-minari/Walker2d-v5-SAC-expert/tree/2b0ab400beed313a86d84bd82a6e120aa89a61e3) 6,955.86 | +450.64 |
+
+Every counted outcome reached the time limit. Ant must finish tilted less
+than 60° from upright. HalfCheetah must finish within 60° of upright
+and moving forward faster than 1 m/s. It can recover from a tumble.
+HumanoidStandup must finish above 1.05 m with an upward component above
+0.8 along the torso's long axis. Reacher must finish within 2 cm of the
+target, and Pusher with the puck center within the 8 cm goal disk. The
+tests also check forward speed for the six locomotion tasks.
+
+The single pendulum attains the maximum of 1,000. The double pendulum
+has an upper bound of 9,360. Even upright, its 1.2 m tip height leaves
+a penalty of `(2 − 1.2)²` each step.
+
+- HalfCheetah alternates support over six 50 ms phases. It uses hip
+  compression and predicted pitch to catch a bad landing. It averaged
+  15.06 m/s, about 3 m/s slower than TQC. Seven episodes included a tilt
+  beyond 90° and recovered.
+- Walker2d estimates support from heel and toe clearance and times each
+  stride from leg motion.
+- Ant estimates foot clearance and reduces thrust on hard landings.
+  Five episodes ended early and one reached the time limit without
+  finishing upright.
+- HumanoidStandup braces for the initial bounce and gradually straightens
+  its legs after regaining balance. SAC scored higher on all 248 starts
+  where it finished standing. Its eight failures lowered its mean below
+  the heuristic's.
+
+The controllers use fixed feedback rules and gains. We studied the
+reference gaits and tuned the rules offline using trajectory fits,
+evolutionary search and policy gradients. Tuning and reference models run
+outside the examples and tests. The HumanoidStandup checkpoint uses the
+first 45 observation entries. Ant's [SAC expert](https://huggingface.co/farama-minari/Ant-v5-SAC-expert/tree/e2eb33e2b09c51a82716e1f106d1ff5ea19a88b5)
+scored 5,391.64 on these starts, so we used the stronger medium checkpoint.
 
 ### Classic Control, Toy Text and Box2D additions
 
@@ -105,17 +179,15 @@ python examples/heuristic Acrobot-v1 --seed 50000000 --episodes 1024
 
 | Task | Episodes | Mean return ± SD | Outcome | Target or comparison |
 |---|---:|---:|---|---|
-| `CartPole-v0` | 256 | 200 ± 0 | All balanced | Maximum 200 |
 | `MountainCarContinuous-v0` | 256 | 99.640 ± 0.026 | All reached summit | Upper bound 100 |
 | `Acrobot-v1` | 1,024 | −65.10 ± 2.67 | All reached goal | [QR-DQN][acro] −69.13 |
-| `Pendulum-v0` | 1,024 | −140.55 ± 73.73 | All upright | Numerical estimate −140.34 |
 | `Pendulum-v1` | 1,024 | −140.99 ± 73.61 | All upright | Numerical estimate −140.75 |
 | `Catch-v0` | 256 | 1 ± 0 | All caught | Maximum 1 |
 | `FrozenLake-v1` | 1,024 | 0.741 ± 0.438 | 759 goals, 237 holes, 28 timeouts | Optimal expectation 0.744 |
 | `FrozenLake8x8-v1` | 1,024 | 0.926 ± 0.262 | 948 goals, 42 holes, 34 timeouts | Optimal expectation 0.913 |
 | `Taxi-v4` | 1,024 | 8.02 ± 2.60 | All delivered | Optimal expectation 7.93 |
 | `NChain-v0` | 1,024 | 3,662.05 ± 274.84 | All played 1,000 steps | Optimal expectation 3,665.83 |
-| `CliffWalking-v0` and `v1` | 256 each | −13 ± 0 | All reached goal | Maximum −13 |
+| `CliffWalking-v1` | 256 | −13 ± 0 | All reached goal | Maximum −13 |
 | `CliffWalkingSlippery-v1` | 1,024 | −63.46 ± 23.72 | All reached goal without falling | Optimal expectation −64.71 |
 | `Blackjack-v1` | 4,096 | −0.029 ± 0.955 | 1,810 won, 357 draws, 1,929 lost | Optimal expectation −0.0431 |
 | `BipedalWalker-v3` | 400 | 336.46 ± 18.78 | 398 finishes, 2 falls | [TQC][walker] 330.10 |
@@ -131,7 +203,7 @@ negative expected return.
 We replayed the public checkpoints deterministically on the same starts.
 For Pendulum we also estimated the best return by backward induction over
 200 steps on an 801 × 1,201 angle–velocity grid with nine torques. This
-is an approximation. [TQC][pend] trained on v1 scored −147.86 on both.
+is an approximation. [TQC][pend] scored −147.86 on the same starts.
 In CarRacing a full lap pays `1000 − 0.1 × steps`. Missing even one tile
 can cause a timeout.
 
