@@ -5,7 +5,8 @@ wheel built from this revision or a newer release. The original PyPI 1.3.0
 wheel predates these policies.
 
 ```sh
-python examples/heuristic
+python examples/heuristic --list
+python examples/heuristic Pong-v5 --raw --continuous --episodes 1
 python examples/heuristic BipedalWalkerHardcore-v3 --seed 12 --episodes 8
 python examples/heuristic HumanoidStandup-v5 --seed 0 --episodes 8
 ```
@@ -42,6 +43,11 @@ All use NumPy and fixed rules with no model files or training dependencies.
 They target the default settings of the latest registered version of each
 task. Distinct scenarios and action modes have their own solutions.
 
+- [Atari](../../envpool/atari/heuristic.py) tracks sprites from pixels.
+  Pong predicts wall bounces. Breakout also picks a rebound angle to
+  reach the remaining bricks. Both account for the lag between turning
+  the paddle and seeing it move. To try single RGB frames, add `--raw`.
+  Use `--raw --list` to see which games support it.
 - [Classic Control](../../envpool/classic_control/heuristic.py) balances
   CartPole, pumps the elbow to raise Acrobot and uses swing energy to
   brake Pendulum near upright. Discrete MountainCar reverses early for a
@@ -63,12 +69,18 @@ task. Distinct scenarios and action modes have their own solutions.
 ## Regression tests
 
 The [shared test](../../envpool/heuristic_test_utils.py) scores a batch
-with seeds `[0, 0, 1, …]` and counts seed 0 once. Its two copies must
+with seeds `[a, a, b, …]` and counts `a` once. Its two copies must
 agree on actions and transitions through the first step after reset.
-Seed 1 replays in `dm_env` with an eight-step time limit. The tests keep
+Seed `b` replays in `dm_env` with an eight-step time limit. The tests keep
 per-ID reset checks and additional action sequences for failure paths and
 controls that a successful policy rarely uses.
 
+- [Atari](../../envpool/atari/heuristic_test.py) plays to game over and
+  checks for a win or an empty wall as well as the score. With startup
+  actions and sticky controls off, both paddle games have a single raw
+  start to test. A [native test](../../envpool/atari/atari_env_test.cc)
+  checks the RGB frames and each plane of the gray stack against one
+  trajectory in ALE.
 - [Classic Control](../../envpool/classic_control/classic_control_test.py)
   checks terminal heights, episode lengths, exact scores where applicable
   and the last 50 steps of balance in Pendulum-v1. Gymnasium replays seed 0.
@@ -105,8 +117,39 @@ controls that a successful policy rarely uses.
 
 ## Evaluation
 
-Each return is the undiscounted episode sum. All rows include every start
-in a consecutive range of seeds. Scores and outcomes can vary by platform.
+Each return is the undiscounted episode sum. Seed ranges are inclusive.
+Scores and outcomes can vary by platform.
+
+### Atari
+
+| Game | Controls | Default return | Raw return | Mean time to full score, default → raw (matched starts) |
+|---|---|---:|---:|---:|
+| Pong | Discrete | +21 | +21 | 178.8 → 152.3 s |
+| Pong | Continuous | +21 | +21 | 161.9 → 152.3 s |
+| Breakout | Discrete | 864 | 864 | 382.6 → 324.7 s |
+| Breakout | Continuous | 864 | 864 | 292.3 → 320.8 s |
+
+The policies reach both score ceilings.
+[Pong](https://github.com/Farama-Foundation/Arcade-Learning-Environment/blob/v0.12.1/src/ale/games/supported/Pong.cpp#L28-L38)
+wins 21–0. In Breakout,
+[clearing both walls](https://atariage.com/manual_html_page.php?SoftwareLabelID=52)
+gives 864 points. The policy serves any remaining balls to finish the game.
+
+The default controller sees four stacked gray images and acts every
+fourth frame. The raw controller sees the current RGB screen every frame,
+starting before the first serve. Both have 108,000 game frames, whole-game
+episodes, unclipped rewards and no sticky actions.
+
+To compare times from the same position, we also gave the raw controller
+the default startup actions. In ALE 0.12.1 we tested every possible
+opening (0–29 no-ops followed by FIRE) once per controller. The last
+column measures game time from the end of that opening. Every run,
+including the bare starts with no startup actions, earned the full score.
+
+Use `Pong().evaluate(seeds)` to play a batch. Each episode has its own
+paddle history, even when games finish on different steps. To write your
+own loop, call `agent(obs, step)` with a fixed batch order from step zero,
+or use `agent.start()` to get a player for a single unbatched stream.
 
 ### Gymnasium MuJoCo
 

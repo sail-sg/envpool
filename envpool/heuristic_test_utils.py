@@ -14,7 +14,7 @@
 
 """Check a scored rollout against a duplicate seed and a Gymnasium oracle."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from contextlib import closing, nullcontext
 from typing import Any
 
@@ -54,20 +54,26 @@ def check_spaces(oracle: Any, pool: Any) -> None:
         assert actual == expected
 
 
+def _check_equal(pair: np.ndarray, name: str = "") -> None:
+    # Avoid NumPy's detailed assertion machinery on every matching frame.
+    if not np.array_equal(pair[0], pair[1]):
+        np.testing.assert_array_equal(pair[0], pair[1], err_msg=name)
+
+
 def check_pair(state: GymnasiumResetReturn | GymnasiumStepReturn) -> None:
     """Compare two synchronous single-player slots including semantic info."""
     *fields, info = state
-    np.testing.assert_array_equal(info["env_id"][:2], [0, 1])
+    assert np.array_equal(info["env_id"][:2], [0, 1]), info["env_id"]
     for field in fields:
-        np.testing.assert_array_equal(field[0], field[1])
+        _check_equal(field)
     for key, values in info.items():
         if key not in ("env_id", "players"):
-            np.testing.assert_array_equal(values[0], values[1], err_msg=key)
+            _check_equal(values, key)
 
 
 def check_heuristic(
     policy: Heuristic,
-    count: int,
+    seeds: int | Iterable[int],
     reset_oracle: Callable[[Any, np.ndarray, InfoDict], None] | None = None,
     check_step: Callable[[Any, Any, GymnasiumStepReturn], float] | None = None,
     *,
@@ -75,13 +81,18 @@ def check_heuristic(
     score_atol: float = 1e-4,
     record_info: Callable[[InfoDict], None] | None = None,
 ) -> list[Episode]:
-    """Score unique seeds, replay seed 0 and use the oracle when available."""
-    seeds = [0, *range(count)]
+    """Score at least two seeds, or a range of that size starting at zero."""
+    a, b, *rest = range(seeds) if isinstance(seeds, int) else seeds
+    batch = [a, a, b, *rest]
     short_limit = 8
     with (
         closing(
             make_gymnasium(
-                policy.task, num_envs=len(seeds), num_threads=4, seed=seeds
+                policy.task,
+                num_envs=len(batch),
+                num_threads=4,
+                seed=batch,
+                **policy.env_options,
             )
         ) as pool,
         (
@@ -90,7 +101,11 @@ def check_heuristic(
             else nullcontext()
         ) as oracle,
         closing(
-            make_dm(policy.task, seed=1, max_episode_steps=short_limit)
+            make_dm(
+                policy.task,
+                seed=b,
+                **dict(policy.env_options, max_episode_steps=short_limit),
+            )
         ) as dm,
     ):
         space = pool.action_space
@@ -120,18 +135,18 @@ def check_heuristic(
             native = pool.step(action, ids)
             state, reward, terminated, truncated, info = native
             assert np.isfinite(state).all() and np.isfinite(reward).all()
-            np.testing.assert_array_equal(info["env_id"], ids)
-            np.testing.assert_array_equal(info["elapsed_step"], step)
-            np.testing.assert_array_equal(truncated, step == limit)
+            assert np.array_equal(info["env_id"], ids), info["env_id"]
+            assert (info["elapsed_step"] == step).all(), info["elapsed_step"]
+            assert (truncated == (step == limit)).all(), (step, truncated)
             # Other slots can outlast the oracle episode.
             if record_info is not None:
                 record_info(info)
             if ids[0] == 0:
                 check_pair(native)
-                np.testing.assert_array_equal(action[0], action[1])
+                _check_equal(action, "action")
                 if check_step is not None:
                     oracle_return += check_step(oracle, action[0], native)
-            # Replay seed 1 in a different pool and slot. A shorter time
+            # Replay seed b in a different pool and slot. A shorter time
             # limit must preserve the final transition and allow bootstrapping.
             if step <= short_limit and 2 in ids:
                 row = np.flatnonzero(ids == 2)[0]
@@ -142,7 +157,7 @@ def check_heuristic(
                 assert ts.discount[0] == 1 - int(terminated[row])
             return native
 
-        episodes = rollout(policy, seeds, initial, advance)
+        episodes = rollout(policy, batch, initial, advance)
         assert episodes[0] == episodes[1]
         # Native per-step rewards are float32, even for float64 physics.
         if check_step is not None:
@@ -153,7 +168,7 @@ def check_heuristic(
         # reset them without losing the first observation or applying an action.
         explicit, _ = pool.reset(np.array([0]))
         action = policy(explicit, 0)
-        ids = np.arange(1, len(seeds))
+        ids = np.arange(1, len(batch))
         again, reward, terminated, truncated, info = pool.step(
             np.repeat(action, len(ids), axis=0), ids
         )

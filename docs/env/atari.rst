@@ -20,10 +20,14 @@ test suite is on the right.
 Env Wrappers
 ------------
 
-Currently it includes these wrappers: ``random-noops`` / ``fire-reset`` /
-``episodic-life`` / ``frame-skip`` / ``action-repeat`` / ``image-resize`` /
-``reward-clip``. The wrapper execution order is the same as
-`OpenAI Baselines <https://github.com/openai/baselines/blob/master/baselines/common/atari_wrappers.py>`_.
+By default, reset runs 1–30 startup frames. If FIRE is available, the
+last startup action is FIRE. Each step repeats your action for up to
+four game frames. EnvPool takes the pixelwise maximum of the last two
+grayscale screens, resizes that image to 84 × 84 using area interpolation
+and appends it to a stack of four images. The policy receives the stack
+in chronological order. See
+`issue #14 <https://github.com/sail-sg/envpool/issues/14>`_
+for the history of these settings.
 
 
 Options
@@ -41,7 +45,7 @@ Options
 * ``max_episode_steps (int)``: the maximum number of steps for one episode,
   default to ``27000``, which corresponds to 108000 frames or roughly 30
   minutes of game-play (`Hessel et al. 2018, Table 3
-  <https://arxiv.org/pdf/1710.02298.pdf>`_) because of the 4 skipped frames;
+  <https://arxiv.org/pdf/1710.02298.pdf>`_) at four frames per step;
 * ``img_height (int)``: the desired observation image height, default to
   ``84``;
 * ``img_width (int)``: the desired observation image width, default to ``84``;
@@ -119,13 +123,39 @@ actions before stepping any game in the batch.
     env.step(np.array([[0.7, 0.0, 1.0]], dtype=np.float32))
 
 
+Playing from raw frames
+-----------------------
+
+To match ALE's ``MontezumaRevengeNoFrameskip-v4`` in EnvPool, use the
+existing ID and request one full-color frame per step.
+
+.. code-block:: python
+
+    import envpool
+
+    env = envpool.make_gymnasium(
+        "MontezumaRevenge-v5",
+        frame_skip=1,
+        stack_num=1,
+        gray_scale=False,
+        img_height=210,
+        img_width=160,
+        noop_max=0,
+        use_fire_reset=False,
+        max_episode_steps=108000,
+    )
+    obs, _ = env.reset()
+    assert obs.shape == (1, 3, 210, 160)
+    env.close()
+
+You can also use these settings with ``Pong-v5``, ``Breakout-v5``,
+``Enduro-v5``, ``Qbert-v5``, ``MsPacman-v5``, ``Seaquest-v5`` and
+``SpaceInvaders-v5``. These eight games all have a 210 × 160 screen.
+You choose the very first action. The step limit keeps the same 30 minutes
+of game time at one frame per step.
+
 Available Tasks
 ---------------
-
-**Note: Our Atari environments ALE settings follow gym's** ``*NoFrameSkip-v4``
-(with openai/baselines wrapper) **instead of** ``*-v5`` by default, see the
-related discussions at
-`Issue #14 <https://github.com/sail-sg/envpool/issues/14>`_.
 
 * ``Adventure-v5``
 * ``AirRaid-v5``
