@@ -118,8 +118,24 @@ hit you while you were refilling. Once the explosion plays out you
 lose the extra life. [Steve Cartwright warns about this in the game
 manual.](https://atariage.com/manual_html_page.php?SoftwareLabelID=424)
 
-To try both routes, play `Seaquest-v5` with seed 8910612 on Linux
-x86-64 (two startup frames). On the second run, replace actions
+**Would you take that move back?** Play on to frame 11,367. You're
+ten points behind me, with a fish right in front of you. Advance
+one frame. The fish is gone, you're 60 points ahead and I never
+catch you.
+
+| Your moves | After eight seconds | Final score | Full crews rescued |
+|---|---|---:|---:|
+| → ↘ (my choice) | All six home, four lives | 15,950 | 5 |
+| ↑ ↑ | All six home, three lives | 45,970 | 9 |
+| ↑ ↘ | All six home, four lives | 29,470 | 7 |
+
+I played out all 81 pairs of directions here. My choice tied for
+last. You can even save all six divers, keep the life and beat me
+at the end. Twenty choices do all three in this situation.
+
+To try it yourself, use [this version of the player](https://github.com/sail-sg/envpool/blob/3e86ee0d/envpool/atari/_diving.py).
+Play `Seaquest-v5` with seed 8910612 on Linux x86-64 (two startup
+frames). Start another game on a fresh console. Replace actions
 2366 and 2367 (counting from zero) with UP and FIRE held together.
 Let the same player take over again. It only sees the resulting images.
 
