@@ -150,8 +150,6 @@ class AtariHeuristicTest(parameterized.TestCase):
             (Qbert, 57, (1, 2), 6000, 8000),  # Paint two pyramids.
             (MsPacman, 119, (154, 0), 6200, 2000),  # Start a new maze.
             (Seaquest, 60, (0, 1), 2400, 800),  # Unload six divers.
-            # On this opening the last invader used to land during wave 2.
-            (SpaceInvaders, 17, (0, 36), 5800, 1260, 2, 80),
         )
     )
     def test_next_round(
@@ -161,23 +159,46 @@ class AtariHeuristicTest(parameterized.TestCase):
         event: tuple[int, int],
         frames: int,
         score: int,
-        rounds: int = 1,
-        seed: int = 0,
     ) -> None:
         """Finish the objective and still be playing at the time limit."""
         current: int | None = None
-        completed = 0
+        completed = False
 
         def watch(info: InfoDict) -> None:
             nonlocal current, completed
             previous, current = current, int(info["ram"][0, ram])
             if (previous, current) == event:
-                completed += 1
+                completed = True
 
-        (episode,) = play_for(policy, frames, watch, seed=seed)
-        self.assertGreaterEqual(completed, rounds, episode)
+        (episode,) = play_for(policy, frames, watch)
+        self.assertTrue(completed, episode)
         self.assertGreaterEqual(episode.score, score)
         self.assertEqual(episode.outcome, "time_limit", episode)
+
+    @parameterized.named_parameters(_players((SpaceInvaders,)))
+    def test_victory_shot(self, player: SpaceInvaders) -> None:
+        """Hit the saucer after clearing the first wave without shields."""
+        aliens = waves = 0
+        bonus = False
+
+        def watch(info: InfoDict) -> None:
+            nonlocal aliens, waves, bonus
+            previous, aliens = aliens, int(info["ram"][0, 17])
+            if previous and not aliens:
+                waves += 1
+            if (
+                waves == 4
+                and previous == aliens == 0
+                and info["reward"][0] == 200
+            ):
+                bonus = True
+            self.assertEqual(info["lives"][0], 3)
+
+        # Wave 2 used to end in an invasion on this opening.
+        (run,) = play_for(player, 6260, watch, seed=80)
+        self.assertTrue(bonus, run)
+        self.assertEqual(run.outcome, "time_limit", run)
+        self.assertGreaterEqual(run.score, 4 * 630 + 200)
 
     @parameterized.named_parameters(_players((Hangman,)))
     def test_new_words(self, player: Hangman) -> None:

@@ -41,7 +41,7 @@ starts in the same game state.
 | Qbert | 23,283 ± 334 | 32,050 | 32,050 | Painted seven pyramids |
 | Ms. Pac-Man | 5,516 ± 1,001 | 12,401 ± 6,756 | 12,531 | Cleared two mazes |
 | Seaquest | 5,335 ± 1,445 | 17,740 | 17,740 | Returned five full loads of divers |
-| Space Invaders | 3,818 ± 1,274 | 41,925 ± 11 | 41,920 | Cleared 65 waves without losing a life |
+| Space Invaders | 68,874 ± 1,454 | 71,903 ± 13 | 71,890 | Cleared 87 waves and hit 84 saucers without losing a life |
 | Montezuma’s Revenge | 401,670 ± 8,625 | 426,867 ± 7,902 | 416,300 | Cleared 25 pyramids and finished with six lives |
 
 We tried **every opening the default reset can deal on a fresh console**
@@ -55,13 +55,6 @@ you've been playing can give you other starts.
 Discrete and continuous controls reached the same scores and milestones
 on every opening. In total, that's 976 full games in native EnvPool
 on Linux x86-64. An independent ALE 0.12.1 matched every transition.
-
-In Space Invaders, try waiting one frame before you start the player.
-That used to make the difference between clearing 5 and 65 waves in
-RGB. Timing the steering from the first visible movement of the fleet
-lets it clear 65 on all 30 openings. Once the aliens start moving,
-all 30 have the same reward timeline. Five runs have just enough time
-left at the end to hit one more 30-point alien.
 
 Raw beat the default score on every matched opening in five games.
 In Ms. Pac-Man raw sometimes cleared six mazes, but got through
@@ -106,6 +99,33 @@ Ms. Pac-Man's on-screen score can differ by one point from the
 In the bare game, eating a ghost at 9,990 brings the score to 10,390
 and earns an extra life. The game remembers the award with a bit in
 the ones digit. ALE reads that digit too and returns 401 for the bite.
+
+## When should you hold fire in Space Invaders?
+
+Leave seven aliens alive until the saucer appears. Then clear the wave.
+During the victory animation you still have time to shoot the saucer.
+
+Try it with `--raw`. At frame 6,004 the last alien of wave four vanishes.
+Watch the top of the screen. At frame 6,082 the score goes from 2,520 to
+2,720. The player does this on every wave from the fourth through the
+87th, earning 16,800 points *while there are no invaders on screen*.
+In the regular test both players have to earn those first 200 points
+during the victory animation and keep all three lives.
+
+To line up both shots, the player starts steering for the saucer
+while the last shot at the fleet is still in flight. It considers
+where every rocket it could fire would be on each march of the fleet.
+Three bits per screen position say which first moves (left, right or
+neither) can get a rocket there while still dodging the falling bombs.
+
+On the same starts as [the previous player](https://github.com/sail-sg/envpool/blob/501c93ec/envpool/atari/_invaders.py),
+the mean went from 3,818 to 68,874 in gray and 41,925 to 71,903 in RGB.
+The score improved on every start and we kept all three lives.
+We tried changing when to fire and which invaders to leave for last.
+Neither player improved its full-game score in the last 100 rounds of
+search. There's room to clear the fleet faster. In particular, the gray
+player avoids point-blank shots where holding FIRE could launch a second
+rocket before it gets its next observation.
 
 ## Which paddle controller finishes sooner?
 
