@@ -1,8 +1,14 @@
 # What changes when you play Atari from raw frames?
 
-In Montezuma's Revenge, both players made it through 22 pyramids in
-every game. The player on raw frames always got there sooner. On
-average it saved two minutes, enough to clear a 23rd pyramid.
+In the last minute of one game of Montezuma's Revenge, the default
+player took the lead in the 24th treasury. The player on raw frames
+was already in the 25th pyramid. It used the sword on a spider,
+regained the lead and finished 12,100 points ahead. Both games
+started in the same state.
+
+That extra pyramid held up in all 30 pairs. Both players use a
+shortcut that costs a life at the first key. They start with six
+lives and finish with six or seven.
 
 Try either version with a wheel built from this branch.
 
@@ -36,7 +42,7 @@ starts in the same game state.
 | Ms. Pac-Man | 5,516 ± 1,001 | 12,401 ± 6,756 | 12,531 | Cleared two mazes |
 | Seaquest | 5,335 ± 1,445 | 17,740 | 17,740 | Returned five full loads of divers |
 | Space Invaders | 2,332 ± 820 | 16,363 ± 14,525 | 41,920 | Cleared 65 waves in 30 minutes |
-| Montezuma’s Revenge | 346,537 ± 10,448 | 374,800 ± 8,755 | 365,300 | Cleared 23 pyramids without losing a life |
+| Montezuma’s Revenge | 401,670 ± 8,625 | 426,867 ± 7,902 | 416,300 | Cleared 25 pyramids and finished with six lives |
 
 We tried **every opening the default reset can deal on a fresh console**
 (1–30 startup frames). The last frame presses FIRE when the action
@@ -67,7 +73,7 @@ import envpool
 from envpool.atari.heuristic import MontezumaRevenge
 from envpool.heuristic import rollout
 
-seed = 8_910_633
+seed = 8_910_627  # The game described at the top, on Linux x86-64.
 for raw in (False, True):
     player = MontezumaRevenge(raw=raw)
     options = dict(player.env_options, noop_max=30, use_fire_reset=True)
@@ -121,18 +127,24 @@ paddle history, even when games finish on different steps. To write your
 own loop, call `agent(obs, step)` with a fixed batch order from step zero,
 or use `agent.start()` to get a player for a single unbatched stream.
 
-## Where do the extra points in Montezuma come from?
+## How does the raw player fit in one more pyramid?
 
-When each player leaves its 22nd treasury, raw is ahead by an
-average of 5,133 points, all from picking up more jewels. Most of
-its advantage comes later. It clears another pyramid in the time
-it saved getting between treasure rooms. By the end of the half
-hour the lead has grown to 28,263 points. Neither player lost a
-life in any of the 122 games.
+The trip to the first key takes you all the way down to the bottom
+of the room and partway back up. To get back to the door, we jump
+through the key and off the shelf. The game puts us back at the
+top with the key. There are enough bonus lives to repeat this on
+every pyramid. Neither player's stock ever fell below five.
+
+As each player leaves its 24th treasury, raw is ahead by an average
+of 11,833 points. It also leaves 49 to 73 seconds earlier on every
+opening. By the end of the half hour, it's cleared another pyramid
+and the average lead has grown to 25,197 points.
 
 After the third pyramid the layout repeats. In CI the player must
-clear the three distinct layouts, use the sword to kill the spider
-and earn at least 60,000 points within 15,000 frames, without dying.
+clear all three layouts in 14,400 frames and score at least 62,000.
+We check the side prizes separately so a lucky haul in the treasury
+can't hide a missed jewel in the dark room. We also check each lost
+life against the shortcut and make sure the player earns lives back.
 
 ## Other games
 

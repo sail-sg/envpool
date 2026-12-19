@@ -126,10 +126,10 @@ Scores and outcomes can vary by platform.
 
 ### Atari
 
-Through 22 pyramids of Montezuma's Revenge, the player using raw
-frames saved an average of two minutes. It cleared a 23rd pyramid in
-every game. See [what changed across eight Atari games](atari.md),
-including which paddle controllers reached full score sooner.
+In Montezuma's Revenge, the raw player cleared one more pyramid in
+all 30 paired games. In continuous Breakout both players reached full
+score, and the default player finished sooner on average.
+[Compare the two settings across eight games.](atari.md)
 
 ### Gymnasium MuJoCo
 

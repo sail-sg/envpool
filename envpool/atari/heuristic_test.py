@@ -193,26 +193,47 @@ class AtariHeuristicTest(parameterized.TestCase):
 
     @parameterized.named_parameters(_players((MontezumaRevenge,)))
     def test_pyramids(self, player: MontezumaRevenge) -> None:
-        """Clear each distinct Montezuma's Revenge pyramid without dying."""
-        clears = room = lives = spiders = 0
+        """Earn back the lives spent on shortcuts and collect the side prizes."""
+        room = lives = initial_lives = points = 0
+        clears: list[int] = []
+        falls: set[int] = set()
 
         def visit(info: InfoDict) -> None:
-            nonlocal clears, room, lives, spiders
-            previous, room = room, int(info["ram"][0, 3])
-            # The level counter saturates after the second clear.
-            # Count actual trips from the treasury back to the entrance.
-            clears += previous == 15 and room == 1
-            if room == 19 and info["reward"][0] == 3000:
-                spiders += 1
+            nonlocal room, lives, points, initial_lives
+            ram = info["ram"][0]
+            previous, room = room, int(ram[3])
+            if previous != 15:
+                points += int(info["reward"][0])
+            elif room == 1:
+                # That's a real clear. The game's level counter stops at 2.
+                clears.append(points)
+                points = 0
             current = int(info["lives"][0])
+            if not initial_lives:
+                initial_lives = current
             if current < lives:
-                self.fail(f"Lost a life in room {room} after {clears} clears")
+                # Budget one fall per pyramid, with the entrance key in hand.
+                self.assertEqual((room, ram[65], lives - current), (1, 2, 1))
+                self.assertNotIn(len(clears), falls)
+                falls.add(len(clears))
             lives = current
 
-        (episode,) = play_for(player, 15000, visit)
-        self.assertEqual(clears, 3, episode)
-        self.assertEqual(spiders, 1)  # Used the sword on the third pyramid.
-        self.assertGreaterEqual(episode.score, 60000)
+        (episode,) = play_for(player, 14400, visit)
+        # Check the route separately from the variable treasury haul.
+        doors = 3 * (100 + 300)  # Three keys and three doors.
+        sword = 100 + 3000  # Pick it up and use it to kill a guard.
+        amulet, jewel = 200, 1000
+        self.assertEqual(
+            clears,
+            [
+                doors + sword + 3 * jewel + amulet,  # Three jewels in the dark.
+                doors + jewel + amulet,
+                doors + sword,
+            ],
+            episode,
+        )
+        self.assertGreaterEqual(lives, initial_lives)
+        self.assertGreaterEqual(episode.score, 62000)
         self.assertEqual(episode.outcome, "time_limit")
 
     @parameterized.named_parameters(
