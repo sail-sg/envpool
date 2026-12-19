@@ -19,6 +19,7 @@ from collections import Counter
 
 import numpy as np
 
+from envpool.atari.heuristic import GAMES
 from envpool.box2d.heuristic import (
     BipedalWalker,
     BipedalWalkerHardcore,
@@ -33,6 +34,7 @@ from envpool.classic_control.heuristic import (
     MountainCarContinuous,
     Pendulum,
 )
+from envpool.heuristic import Heuristic
 from envpool.mujoco.gym import heuristic as mujoco
 from envpool.toy_text.heuristic import (
     Blackjack,
@@ -45,7 +47,7 @@ from envpool.toy_text.heuristic import (
     Taxi,
 )
 
-TASKS = {
+TASKS: dict[str, Heuristic] = {
     policy.task: policy
     for policy in (
         Acrobot(),
@@ -84,21 +86,49 @@ TASKS = {
 def main() -> None:
     """Report returns, lengths and outcomes across consecutive seeds."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("task", nargs="?", choices=list(TASKS))
+    parser.add_argument("task", nargs="?", help="A registered task ID")
+    parser.add_argument(
+        "--raw",
+        action="store_true",
+        help="Play Atari from one RGB screen per frame",
+    )
+    parser.add_argument(
+        "--continuous",
+        action="store_true",
+        help="Use the continuous Atari joystick",
+    )
+    parser.add_argument(
+        "--list", action="store_true", help="List the matching task IDs"
+    )
     parser.add_argument("--episodes", type=int, default=4)
     parser.add_argument("--seed", type=int, default=0)
     args = parser.parse_args()
     if args.episodes <= 0:
         parser.error("--episodes must be positive")
     seeds = range(args.seed, args.seed + args.episodes)
-    for task in [args.task] if args.task else TASKS:
-        runs = TASKS[task].evaluate(seeds)
+    tasks = {} if args.raw or args.continuous else TASKS.copy()
+    tasks.update({
+        game.task: game(continuous=args.continuous, raw=args.raw)
+        for game in GAMES
+        if not args.raw or game.supports_raw
+    })
+    if args.task and args.task not in tasks:
+        parser.error(
+            f"No policy for {args.task} with these options. See --list."
+        )
+    selected = [args.task] if args.task else tasks
+    if args.list:
+        print(*selected, sep="\n")
+        return
+    for task in selected:
+        runs = tasks[task].evaluate(seeds)
         scores = [e.score for e in runs]
         outcomes = Counter(e.outcome for e in runs)
         counts = " ".join(f"{k}={v}" for k, v in outcomes.items())
         print(
             f"{task} mean={np.mean(scores):.2f} sd={np.std(scores):.2f}"
-            f" steps={np.mean([e.steps for e in runs]):.1f} {counts}"
+            f" steps={np.mean([e.steps for e in runs]):.1f} {counts}",
+            flush=True,
         )
 
 

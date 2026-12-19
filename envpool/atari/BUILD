@@ -70,8 +70,9 @@ cc_test(
     srcs = ["atari_env_test.cc"],
     deps = [
         ":atari_env",
-        "//envpool/core:logging",
+        "@ale//:ale_interface",
         "@com_google_googletest//:gtest_main",
+        "@opencv",
     ],
 )
 
@@ -98,6 +99,54 @@ py_library(
     imports = ["../.."],
     deps = [
         "//envpool:registration",
+    ],
+)
+
+py_library(
+    name = "heuristic",
+    srcs = [
+        "_board.py",
+        "_bowling.py",
+        "_boxing.py",
+        "_checkers.py",
+        "_controller.py",
+        "_cubes.py",
+        "_diving.py",
+        "_freeway.py",
+        "_invaders.py",
+        "_letters.py",
+        "_maze.py",
+        "_numbers.py",
+        "_othello.py",
+        "_paddle.py",
+        "_paths.py",
+        "_pyramid.py",
+        "_road.py",
+        "_surround.py",
+        "_vision.py",
+        "heuristic.py",
+    ],
+    deps = [
+        "//envpool:heuristic",
+        requirement("numpy"),
+    ],
+)
+
+py_test(
+    name = "heuristic_test",
+    size = "enormous",
+    srcs = ["heuristic_test.py"],
+    imports = ["../.."],
+    deps = [
+        ":atari",
+        ":atari_registration",
+        ":heuristic",
+        "//envpool:heuristic",
+        "//envpool:heuristic_test_utils",
+        "//envpool:registration",
+        "//envpool/python:protocol",
+        requirement("absl-py"),
+        requirement("numpy"),
     ],
 )
 

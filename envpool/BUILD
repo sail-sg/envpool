@@ -96,6 +96,7 @@ py_library(
         ":entry",
         ":registration",
         "//envpool/atari",
+        "//envpool/atari:heuristic",
         "//envpool/box2d",
         "//envpool/box2d:heuristic",
         "//envpool/classic_control",
