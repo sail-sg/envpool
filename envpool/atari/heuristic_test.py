@@ -44,6 +44,7 @@ from envpool.atari.heuristic import (
     Surround,
     TicTacToe3d,
     VideoCheckers,
+    VideoCube,
     WordZapper,
 )
 from envpool.heuristic import Episode, rollout
@@ -114,6 +115,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             (Breakout, 2, {(864, "empty_wall")}, 36000),
             (Adventure, 2, {(1, "chalice_home")}, 2000),
             (FlagCapture, 8, {(35, "game_over")}, 4648),
+            (VideoCube, 2, {(6, "solved_in_158")}, 4500),
             # Default reset submits a blank answer to problem one.
             (BasicMath, 2, {(9, "game_over")}, 3500),
             # With seed 1590, FIRE is the first input after reset.

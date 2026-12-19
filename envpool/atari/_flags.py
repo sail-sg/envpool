@@ -41,7 +41,7 @@ from envpool.atari._controller import (
     JoystickSequence,
     move_wrapped_cursor,
 )
-from envpool.atari._vision import coverage
+from envpool.atari._vision import print_glyphs
 
 _ADDRESS = (
     "·   #↖↑ #↑  →←  4↑  #↗  →   72  8↑ "
@@ -71,22 +71,12 @@ _PHOTOS = bytes.fromhex(
 
 @cache
 def _tiles() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    # Take the 5 × 3 pixels fully inside each square. Print our photos
-    # at the observation's scale. Each source scanline is drawn twice.
-    def axis(
-        edge: np.ndarray, n: int, pitch: int, screen: int
-    ) -> tuple[np.ndarray, np.ndarray]:
-        samples = (edge[:, None] * 84 + screen - 1) // screen + np.arange(n)
-        paint = coverage(edge[:, None] + pitch * np.arange(8), pitch, screen)
-        return samples, np.take_along_axis(paint, samples[:, None], axis=2)
-
     i = np.arange(63)
-    x, u = axis(12 + i % 9 * 16, 3, 1, 160)
-    y, v = axis(26 + i // 9 * 24, 5, 2, 210)
-    ink = np.unpackbits(np.frombuffer(_PHOTOS, np.uint8)).reshape(-1, 8, 8)
-    darkness = v[:, None].swapaxes(2, 3) @ ink @ u[:, None]
+    y, x, darkness = print_glyphs(
+        _PHOTOS, 12 + i % 9 * 16, 26 + i // 9 * 24, row_height=2
+    )
     stamps = (192 - 59 * darkness).round().astype(np.int16)
-    return y[:, :, None], x[:, None, :], stamps
+    return y, x, stamps
 
 
 class FlagCapture(JoystickSequence):

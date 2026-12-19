@@ -25,6 +25,31 @@ def coverage(starts: np.ndarray, width: int, screen: int) -> np.ndarray:
     return np.diff(edges.clip(0, width)).astype(np.float32) * (84 / screen)
 
 
+def print_glyphs(
+    glyphs: bytes, left: np.ndarray, top: np.ndarray, row_height: int = 1
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Print 8 × 8 silhouettes at observation scale at each screen position.
+
+    Return y and x indices entirely inside each box, and the fraction
+    of each pixel covered by ink. Ignore pixels shared with other glyphs.
+    """
+
+    def axis(
+        edge: np.ndarray, pitch: int, screen: int
+    ) -> tuple[np.ndarray, np.ndarray]:
+        lo = (edge * 84 + screen - 1) // screen
+        hi = (edge + pitch * 8) * 84 // screen
+        sample = lo[:, None] + np.arange((hi - lo).min())
+        ink = coverage(edge[:, None] + pitch * np.arange(8), pitch, screen)
+        return sample, np.take_along_axis(ink, sample[:, None], axis=2)
+
+    x, u = axis(left, 1, 160)
+    y, v = axis(top, row_height, 210)
+    bits = np.unpackbits(np.frombuffer(glyphs, np.uint8)).reshape(-1, 8, 8)
+    stamps = v[:, None].swapaxes(2, 3) @ bits @ u[:, None]
+    return y[:, :, None], x[:, None, :], stamps
+
+
 def phase_detector(
     centers: np.ndarray, pitch: int
 ) -> Callable[[np.ndarray], float]:

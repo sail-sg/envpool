@@ -33,6 +33,7 @@ from envpool.atari._paddle import Breakout, Pong
 from envpool.atari._pyramid import MontezumaRevenge
 from envpool.atari._road import Enduro
 from envpool.atari._surround import Surround
+from envpool.atari._video_cube import VideoCube
 
 GAMES: tuple[type[Atari], ...] = (
     Pong,
@@ -56,4 +57,5 @@ GAMES: tuple[type[Atari], ...] = (
     WordZapper,
     Adventure,
     FlagCapture,
+    VideoCube,
 )

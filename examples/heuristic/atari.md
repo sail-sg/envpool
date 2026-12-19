@@ -332,6 +332,70 @@ The [Atari Compendium](https://www.ataricompendium.com/game_library/high_scores/
 lists a score of 16 for Game 8 on difficulty B. Hardware and controls
 differ. We don't know the game's maximum.
 
+## Did we win if the last picture shows an unfinished cube?
+
+```sh
+python examples/heuristic VideoCube-v5 --episodes 1
+```
+
+Watch Hubie take blue over the bottom edge on his way to paint the
+back. He gets to see two new faces on that trip. By move **37**
+he's seen the whole cube. He didn't spend a single extra move
+to look around. Even someone who knew all the hidden colors at the
+start would need **158 moves** to solve this puzzle.
+
+On move 157 you'll see red Hubie standing on the last blue tile.
+Press FIRE. You get the sixth and final point, and the game ends
+*before* it draws the red tile. We checked the win by following
+what Hubie carried. We read back each step and swap from the scored
+game's pictures and checked that applying the last swap would leave all six faces
+solid. Same result on all 30 openings, with both controls.
+
+The player knows which color it wants to put on each face, from
+practicing on Cube 1. Give it a different puzzle and it has to
+figure out new deliveries. We used the other 49 numbered
+puzzles in ALE to catch mistakes, including a loop on a cube
+where Hubie had to leave a color and come back for it later. The
+resulting player solved them all. The 158-move claim is for Cube 1.
+
+<details>
+<summary>How to check that 158 is the minimum for Cube 1</summary>
+
+Here are our photos in text form. View the top as if you'd walked
+straight up from the front, and similarly for right, left and down.
+Walk right twice to see the back.
+
+| Front | Top | Right | Left | Bottom | Back |
+|---|---|---|---|---|---|
+| `RWP` | `PGB` | `WPB` | `OOW` | `RWP` | `BGR` |
+| `OGB` | `BOW` | `ORG` | `WPR` | `OWG` | `PBB` |
+| `GPO` | `WRO` | `RRG` | `PBG` | `BPG` | `ORW` |
+
+W is white, P purple. Hubie starts in the center of the front, blue.
+We used the [ordinary movement rules](https://www.atariage.com/2600/manuals_old/atari_video_cube.html).
+
+To lower-bound the walking, send each patch of red to a different
+tile of its destination face. Try all assignments and take the
+smallest total distance, ignoring obstacles. Count the other
+colors the same way. Include the paint Hubie carries, leaving one
+blue wherever's cheapest. Each stride can carry just one color one
+square. A swap doesn't move paint any distance. Add one swap per
+misplaced tile.
+
+Of the 720 ways to color the cube, only six can still beat 158.
+
+| Coloring | OWRPGB | PORWGB | WORPGB | OWGPRB | PWROGB | ROGWPB |
+|---|---|---|---|---|---|---|
+| Lower bound | 155 | 156 | 156 | 157 | 157 | 157 |
+
+From each position, try swapping on every square you can reach
+without walking on your own color. Take a shortest walk to each
+swap. Discard a position if its cost plus the new lower bound
+exceeds 157. None of the six searches can finish. Allow 158 and
+you can finish ROGWPB with 116 steps and 42 swaps, as in the scored game.
+
+</details>
+
 ## Other games
 
 | Game | Return | Outcome across all 30 openings in each action mode |

@@ -125,6 +125,7 @@ py_library(
         "_pyramid.py",
         "_road.py",
         "_surround.py",
+        "_video_cube.py",
         "_vision.py",
         "heuristic.py",
     ],
