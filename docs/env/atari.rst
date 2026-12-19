@@ -35,19 +35,15 @@ unset, ``render()`` gives you the native RGB frame, 250 × 160 for Adventure.
 
 .. note::
 
-    In EnvPool 1.3.0 these games were cropped to their top 210 rows.
-    Your observation shape stays the same after upgrading, but objects can
-    move within that image. Check this if you're evaluating a saved policy.
+    A policy trained on EnvPool 1.3.0 has only seen the top 210 rows.
+    This affects the 13 taller games marked under `Available Tasks`_.
+    Observation shapes are unchanged, but even objects within those
+    rows will appear at different heights in a resized image.
 
-    =============  ===========================================================
-    Native height  Affected games
-    =============  ===========================================================
-    214            Carnival
-    220            Pooyan
-    230            JourneyEscape
-    250            Adventure, AirRaid, KeystoneKapers, KingKong, Klax,
-                   LaserGates, MrDo, Pacman, SirLancelot, SpaceWar
-    =============  ===========================================================
+    To replay a policy trained on the old default observations, set
+    ``img_width=160`` and ``img_height`` to the listed native height.
+    Take ``obs[..., :210, :]`` and resize each plane to 84 × 84 with
+    ``cv2.INTER_AREA``. The frames are already pooled and stacked.
 
 
 Options
@@ -182,8 +178,10 @@ To run the RGB player, try
 Available Tasks
 ---------------
 
-* ``Adventure-v5``
-* ``AirRaid-v5``
+Unless marked, the native screen has 210 rows.
+
+* ``Adventure-v5`` (250 rows)
+* ``AirRaid-v5`` (250 rows)
 * ``Alien-v5``
 * ``Amidar-v5``
 * ``Assault-v5``
@@ -201,7 +199,7 @@ Available Tasks
 * ``Bowling-v5``
 * ``Boxing-v5``
 * ``Breakout-v5``
-* ``Carnival-v5``
+* ``Carnival-v5`` (214 rows)
 * ``Casino-v5``
 * ``Centipede-v5``
 * ``ChopperCommand-v5``
@@ -231,41 +229,41 @@ Available Tasks
 * ``HumanCannonball-v5``
 * ``IceHockey-v5``
 * ``Jamesbond-v5``
-* ``JourneyEscape-v5``
+* ``JourneyEscape-v5`` (230 rows)
 * ``Kaboom-v5``
 * ``Kangaroo-v5``
-* ``KeystoneKapers-v5``
-* ``KingKong-v5``
-* ``Klax-v5``
+* ``KeystoneKapers-v5`` (250 rows)
+* ``KingKong-v5`` (250 rows)
+* ``Klax-v5`` (250 rows)
 * ``Koolaid-v5``
 * ``Krull-v5``
 * ``KungFuMaster-v5``
-* ``LaserGates-v5``
+* ``LaserGates-v5`` (250 rows)
 * ``LostLuggage-v5``
 * ``MarioBros-v5``
 * ``MiniatureGolf-v5``
 * ``MontezumaRevenge-v5``
-* ``MrDo-v5``
+* ``MrDo-v5`` (250 rows)
 * ``MsPacman-v5``
 * ``NameThisGame-v5``
 * ``Othello-v5``
-* ``Pacman-v5``
+* ``Pacman-v5`` (250 rows)
 * ``Phoenix-v5``
 * ``Pitfall-v5``
 * ``Pitfall2-v5``
 * ``Pong-v5``
-* ``Pooyan-v5``
+* ``Pooyan-v5`` (220 rows)
 * ``PrivateEye-v5``
 * ``Qbert-v5``
 * ``Riverraid-v5``
 * ``RoadRunner-v5``
 * ``Robotank-v5``
 * ``Seaquest-v5``
-* ``SirLancelot-v5``
+* ``SirLancelot-v5`` (250 rows)
 * ``Skiing-v5``
 * ``Solaris-v5``
 * ``SpaceInvaders-v5``
-* ``SpaceWar-v5``
+* ``SpaceWar-v5`` (250 rows)
 * ``StarGunner-v5``
 * ``Superman-v5``
 * ``Surround-v5``
