@@ -44,11 +44,15 @@ class AtariRenderTest(absltest.TestCase):
     """Render regression tests for Atari environments."""
 
     def test_render_matches_unpooled_observation_for_all_tasks(self) -> None:
-        """With one frame per step, both APIs show the same ALE screen."""
+        """Compare the two views at 210 lines, including on taller games."""
         for task_id in _TASK_IDS:
             with (
                 self.subTest(task_id=task_id),
-                closing(make_gym(task_id, frame_skip=1, **_RAW_RGB)) as env,
+                closing(
+                    make_gym(
+                        task_id, frame_skip=1, render_height=210, **_RAW_RGB
+                    )
+                ) as env,
             ):
                 obs, _ = env.reset()
                 action = zero_action(env.action_space, 1)
@@ -100,12 +104,12 @@ class AtariRenderTest(absltest.TestCase):
                     self.assertTrue(ts.first()[0])
                     self.assertEqual(ts.discount[0], 1)
 
-    def test_render_is_batch_consistent_for_representative_task(self) -> None:
-        """Batch render output should match per-env renders for Pong."""
+    def test_native_render_batch(self) -> None:
+        """A batch of Adventure games should keep the native 250 rows."""
         with closing(
-            make_gym("Pong-v5", num_envs=2, render_mode="rgb_array")
+            make_gym("Adventure-v5", num_envs=2, render_mode="rgb_array")
         ) as env:
-            check_render_batch(env, 210, 160)
+            check_render_batch(env, 250, 160)
 
 
 if __name__ == "__main__":

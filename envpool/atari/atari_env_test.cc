@@ -18,6 +18,7 @@
 
 #include <cstdlib>
 #include <ctime>
+#include <string>
 #include <vector>
 
 #include "ale_interface.hpp"
@@ -29,23 +30,28 @@ using AtariAction = atari::AtariEnv::Action;
 // One ALE trajectory, observed both ways. Seaquest's yellow submarine
 // moving over blue water distinguishes max-pooling before and after the
 // grayscale conversion.
-TEST(AtariEnvTest, RawAndStackedObservations) {
+void CheckObservations(const std::string& task, int frames) {
+  SCOPED_TRACE(task);
   auto conf = atari::AtariEnvSpec::kDefaultConfig;
-  conf["task"_] = "seaquest";
+  conf["task"_] = task;
+  conf["full_action_space"_] = true;
   conf["noop_max"_] = 0;
   conf["use_fire_reset"_] = false;
-  atari::AtariEnvPool stacked{atari::AtariEnvSpec(conf)};
-  conf["stack_num"_] = conf["frame_skip"_] = 1;
-  conf["img_width"_] = 160;
-  conf["img_height"_] = 210;
-  conf["gray_scale"_] = false;
-  atari::AtariEnvPool raw{atari::AtariEnvSpec(conf)};
 
   ale::ALEInterface game;
   game.setFloat("repeat_action_probability", 0);
   game.setInt("random_seed", conf["seed"_]);
   atari::LoadRom(&game, conf);
   game.reset_game();
+  cv::Size size(game.getScreen().width(), game.getScreen().height());
+
+  atari::AtariEnvPool stacked{atari::AtariEnvSpec(conf)};
+  conf["stack_num"_] = conf["frame_skip"_] = 1;
+  conf["img_width"_] = size.width;
+  conf["img_height"_] = size.height;
+  conf["gray_scale"_] = false;
+  atari::AtariEnvPool raw{atari::AtariEnvSpec(conf)};
+
   TArray id(Spec<int>({1}));
   id[0] = 0;
   stacked.Reset(id);
@@ -72,7 +78,7 @@ TEST(AtariEnvTest, RawAndStackedObservations) {
   std::vector<unsigned char> previous;
   std::vector<cv::Mat> channels;
   std::vector<cv::Mat> stack;
-  for (int f = 0; f <= 512; ++f) {
+  for (int f = 0; f <= frames; ++f) {
     SCOPED_TRACE(f);
     int reward = 0;
     if (f != 0) {
@@ -89,7 +95,7 @@ TEST(AtariEnvTest, RawAndStackedObservations) {
       sum += reward;
     }
     game.getScreenRGB(rgb);
-    cv::split(cv::Mat(210, 160, CV_8UC3, rgb.data()), channels);
+    cv::split(cv::Mat(size, CV_8UC3, rgb.data()), channels);
     ASSERT_NO_FATAL_FAILURE(check(AtariState(raw.Recv()), reward, channels));
 
     if (f % 4 == 3) {
@@ -97,9 +103,9 @@ TEST(AtariEnvTest, RawAndStackedObservations) {
     }
     if (f % 4 == 0) {
       game.getScreenGrayscale(gray);
-      cv::Mat screen(210, 160, CV_8U, gray.data());
+      cv::Mat screen(size, CV_8U, gray.data());
       if (f != 0) {
-        cv::max(screen, cv::Mat(210, 160, CV_8U, previous.data()), screen);
+        cv::max(screen, cv::Mat(size, CV_8U, previous.data()), screen);
       }
       cv::Mat plane;
       cv::resize(screen, plane, {84, 84}, 0, 0, cv::INTER_AREA);
@@ -113,6 +119,12 @@ TEST(AtariEnvTest, RawAndStackedObservations) {
       sum = 0;
     }
   }
+}
+
+TEST(AtariEnvTest, RawAndStackedObservations) {
+  CheckObservations("seaquest", 512);
+  // Walk to the bottom of Adventure's 250-line screen and leave the room.
+  CheckObservations("adventure", 24);
 }
 
 TEST(AtariEnvTest, MaxEpisodeSteps) {

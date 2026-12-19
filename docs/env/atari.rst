@@ -29,6 +29,26 @@ interpolation. The policy sees the four most recent images in order. See
 `issue #14 <https://github.com/sail-sg/envpool/issues/14>`_
 for the history of these settings.
 
+EnvPool resizes the full ALE screen. For example, you can still see the
+bottom exit in Adventure at 84 × 84. If you leave the render dimensions
+unset, ``render()`` gives you the native RGB frame, 250 × 160 for Adventure.
+
+.. note::
+
+    In EnvPool 1.3.0 these games were cropped to their top 210 rows.
+    Your observation shape stays the same after upgrading, but objects can
+    move within that image. Check this if you're evaluating a saved policy.
+
+    =============  ===========================================================
+    Native height  Affected games
+    =============  ===========================================================
+    214            Carnival
+    220            Pooyan
+    230            JourneyEscape
+    250            Adventure, AirRaid, KeystoneKapers, KingKong, Klax,
+                   LaserGates, MrDo, Pacman, SirLancelot, SpaceWar
+    =============  ===========================================================
+
 
 Options
 -------
