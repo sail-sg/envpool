@@ -108,6 +108,7 @@ py_library(
         "_board.py",
         "_bowling.py",
         "_boxing.py",
+        "_checkers.py",
         "_controller.py",
         "_cubes.py",
         "_diving.py",

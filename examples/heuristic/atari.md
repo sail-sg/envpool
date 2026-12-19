@@ -119,6 +119,7 @@ points and keep every life.
 | Boxing | +100 | Scores a 100–0 knockout in under 16 seconds |
 | Surround | +10 | Wins all ten rounds |
 | Othello | +64 | Ends with a white disc on every square |
+| Video Checkers | +1 | Takes every white piece |
 | 3D Tic-Tac-Toe | +1 | Completes a line of four X's before the computer |
 
 In Basic Math, reset presses FIRE and submits a blank answer to the first
@@ -167,3 +168,8 @@ a white disc, it counts the legal replies. It penalizes moves that
 give Black a corner or leave its own discs exposed. To see when the
 computer has finished a turn it watches for the board to match one of
 the legal replies, down to the last flipped disc.
+
+In Video Checkers, the computer has to take a jump if it's offered.
+Once ahead, the player offers trades. It looks three moves ahead early
+on and five in the endgame, playing out forced captures from there.
+It took between 117 and 187 seconds to capture the last white piece.
