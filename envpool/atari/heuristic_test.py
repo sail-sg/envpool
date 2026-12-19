@@ -148,7 +148,6 @@ class AtariHeuristicTest(parameterized.TestCase):
             # Game, counter, transition, frame budget, minimum score.
             (Qbert, 57, (1, 2), 6000, 8000),  # Paint two pyramids.
             (MsPacman, 119, (154, 0), 6200, 2000),  # Start a new maze.
-            (Seaquest, 60, (0, 1), 2400, 800),  # Unload six divers.
         )
     )
     def test_next_round(
@@ -172,6 +171,36 @@ class AtariHeuristicTest(parameterized.TestCase):
         (episode,) = play_for(policy, frames, watch)
         self.assertTrue(completed, episode)
         self.assertGreaterEqual(episode.score, score)
+        self.assertEqual(episode.outcome, "time_limit", episode)
+
+    @parameterized.named_parameters(_players((Seaquest,)))
+    def test_rescue(self, player: Seaquest) -> None:
+        """Unload a full crew and score again at sea without losing a life."""
+        if player.raw:
+            frames, fare, score = 1600, 50, 800
+        elif player.continuous:
+            frames, fare, score = 2200, 50, 800
+        else:
+            frames, fare, score = 7200, 150, 5000  # Third full crew.
+
+        # Each diver who disembarks pays 50 points on the first load,
+        # then 100 on the second, 150 on the third, etc.
+        crew = lives = 0
+        back_at_sea = False
+
+        def watch(info: InfoDict) -> None:
+            nonlocal crew, lives, back_at_sea
+            remaining = int(info["lives"][0])
+            if remaining < lives:
+                crew = 0
+            lives = remaining
+            if award := info["reward"][0]:
+                back_at_sea |= crew >= 6
+                crew = crew + 1 if award == fare else 0
+
+        (episode,) = play_for(player, frames, watch)
+        self.assertTrue(back_at_sea, episode)
+        self.assertGreaterEqual(episode.score, score, episode)
         self.assertEqual(episode.outcome, "time_limit", episode)
 
     @parameterized.named_parameters(_players((Enduro,)))

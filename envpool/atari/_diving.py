@@ -12,7 +12,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Collect and surface full loads of divers in Seaquest."""
+"""Play Seaquest by tracking traffic in the shipping lanes.
+
+The motion model can be measured in the game. Fire once and move up
+while watching the shot. Its depth follows the sub throughout its
+flight. Fish in adjacent lanes rise and fall together. The surface
+patrol crosses from right to left, then spends time offscreen.
+"""
 
 import numpy as np
 
@@ -30,187 +36,259 @@ from envpool.atari._controller import (
 )
 from envpool.atari._vision import window_reduce
 
-# Depths of the four shipping lanes, measured at torpedo height.
-_LANES = np.arange(73, 146, 24)
-_DIVER, _SHIP, _BOMB = range(3)
-_MOTION = np.array([
-    (0, 0),
-    (1, 0),
-    (-1, 0),
-    (0, 1),
-    (1, 1),
-    (-1, 1),
-    (0, -1),
-    (1, -1),
-    (-1, -1),
-])
+# Each lane can hold a convoy of fish or submarines, and an individual
+# swimmer or torpedo. The fifth lane is for the surface patrol alone.
+_DEPTH = np.array([73, 97, 121, 145, 52])
+_DIVER, _FISH, _SUB, _BOMB = range(4)
+
+# Watch two fish in different lanes. Their fins rise and fall together,
+# moving one pixel every four frames and reversing after eight positions.
+_FIN = np.repeat(np.r_[0:8, 7:-1:-1] - 8, 4)
+_APPROACH = np.array([0.4, 0.9, 0.9, 1.7])[:, None]
+_BERTHS = np.arange(31, 142, 6)
+
 _BUTTONS = (FIRE, RF, LF, DF, DRF, DLF, UF, URF, ULF)
+_DX = np.tile([0, 1, -1], 3)[:, None]
+_DY = np.repeat([0, 1, -1], 3)[:, None]
+# Vertical half-heights for dodging and aiming.
+_RADIUS = np.array([0.0, 3.0, 5.0, 1.5])
 
 
 class Seaquest(Atari):
-    """Intercept divers and check for approaching vessels before each dive."""
+    """Steer a shot on the way to a rescue, then find a safe place to surface."""
 
     task = "Seaquest-v5"
     supports_raw = True
 
     def _reset(self) -> None:
-        """Start at sea level with an empty submarine."""
-        sx, sy = self._sx, self._sy = (
-            (1.0, 1.0) if self.raw else (84 / 160, 0.4)
+        """Pick out the lanes, oxygen gauge and diver icons in either view."""
+        a, b = self._sx, self._sy = (1.0, 1.0) if self.raw else (0.525, 0.4)
+        self._w = round(8 * a)
+        self._xs = (np.arange(round(160 * a)) + 0.5) / a
+        self._ys = (np.arange(round(210 * b)) + 0.5) / b - 0.5
+        self._sample = np.arange(round(17.5 * b))
+        self._lanes = np.r_[_DEPTH, 0]
+        top = (b * (self._lanes - 10)).astype(int)
+        self._rows = top[:, None] + self._sample
+        self._across = np.arange(self._w)
+        self._bay = slice(round(45 * b), round(154 * b))
+        self._gauge = (round(172 * b), slice(round(49 * a), round(112 * a)))
+        self._badges = (
+            slice(int(179 * b), round(187 * b)),
+            np.rint(np.arange(61, 104, 8) * a).astype(int),
         )
-        self._x, self._y = 84.0, 53.0
-        # With only one frame between decisions it is safer to keep
-        # moving until the torpedo actually hits.
-        self._vulnerable, self._caution = (0.65, 7) if self.raw else (0.15, 20)
-        self._face = 1
-        self._last_air = self._air = 0.0
+        self._times = np.array([self.skip, 6, 12, 18])
+        self._discount = 0.75 ** (self._times / 6)
+
+        self._x, self._y, self._face, self._dy = 84.0, 53.0, 1, 0
+        self._air = 0.0
+        self._last_air = 0
         self._filling = True
-        self._ascend = False
-        self._prev = np.empty((4, 0))
-        self._band = np.rint(_LANES[:, None] * sy).astype(int) + np.arange(
-            -round(8 * sy), round(5 * sy)
+        self._surface = False
+        self._load = 0
+        self._fit = np.zeros(len(_FIN))
+        self._prev = np.zeros((len(_APPROACH), len(_DEPTH)))
+        self._motion = np.zeros_like(self._prev)
+        self._drift = 0.25
+        self._patrol: float | None = None
+
+    def _lights(self, obs: np.ndarray) -> tuple[np.ndarray, ...]:
+        """Measure the amount and vertical spread of light in each bright spot."""
+        a, b, w = self._sx, self._sy, self._w
+        f = obs[1 if self.raw else -1]
+        water = f[self._bay]
+        hot = (
+            water == 187 if self.raw else np.maximum(water.astype(int) - 140, 0)
         )
-        self._w = 16 if self.raw else 8
-        self._cargo = np.rint(sx * np.arange(61, 103, 8)).astype(int)
+        hull = window_reduce(hot.astype(np.float32), w // 2, 2 * w, np.add)
+        r, c = np.unravel_index(hull.argmax(), hull.shape)
+        if hull[r, c] > (27 if self.raw else 75):
+            region = slice(max(0, r - round(6 * b)), r + w)
+            weight = hot[region, c : c + 2 * w].sum(1)
+            y = self._ys[self._bay][region]
+            # Account for max-pooling the last two of four frames.
+            lag = 0 if self.raw else 0.5 * self._dy
+            self._x = (int(c) + w) / a
+            self._y = float(weight @ y / weight.sum() + 0.95 + lag)
+
+        # The last band includes our own firing line at any depth.
+        self._rows[-1] = round(b * (self._y - 9)) + self._sample
+        levels = self._ys[self._rows]
+        rgb = obs[:, self._rows] if self.raw else None
+        luma = (
+            f[self._rows].astype(np.float32)
+            if rgb is None
+            else (0.30 * rgb[0] + 0.59 * rgb[1] + 0.11 * rgb[2])
+        )
+        # Sample the background on each scanline, including the waves.
+        background = np.partition(luma[:, :, 12::14], 2)[:, :, 2:3]
+        bands = np.maximum(luma - background, 0)
+        bands[
+            (abs(levels[:, :, None] - self._y + 2) < 7)
+            & (abs(self._xs - self._x) < 9)
+        ] = 0
+
+        m = window_reduce(bands.sum(1), 1, self._w, np.add)
+        rises = np.diff(m, prepend=0, append=0)
+        lane, left = np.nonzero(
+            (rises[:, :-1] > 0)
+            & (rises[:, 1:] <= 0)
+            & (m > 200 * self._sx * self._sy)
+        )
+        col = left[:, None] + self._across
+        patch = bands[lane[:, None], :, col]
+        rows = patch.sum(1)
+        total = rows.sum(1)
+        x = (patch.sum(2) * self._xs[col]).sum(1) / total
+        levels = levels[lane]
+        y = (rows * levels).sum(1) / total
+        spread = (rows * (levels - y[:, None]) ** 2).sum(1) / total
+        light = total / (a * b)
+
+        # The two types of torpedo can look alike. Ours has no vertical
+        # extent and more than twice the luminosity of the faint blue one.
+        flat = spread < 1.3
+        shot = np.flatnonzero(
+            flat & (light > 700) & (lane == 5) & (abs(y - self._y) < 1.5)
+        )
+        self._shot: tuple[float, int] | None = None
+        if shot.size:
+            pos = float(x[shot[light[shot].argmax()]])
+            side = 1 if pos > self._x else -1
+            self._shot = pos + (0 if self.raw else 2.5 * side), side
+
+        # A swimmer is as faint as an enemy torpedo, but much taller.
+        d = y - self._lanes[lane]
+        diver = (spread > 5.5) & (light > 600) & (abs(d + 0.5) < 1.65)
+        bomb = (light < 800) & (spread < 3.5) & (abs(d - 1.5) < 1.0)
+        large = light > 1900
+        keep = (lane < 5) & ~flat & (large | ((diver | bomb) & (lane < 4)))
+        ship = ((spread > 4.8) & (light > 4300)) | (lane == 4)
+        kind = np.where(
+            large, np.where(ship, _SUB, _FISH), np.where(diver, _DIVER, _BOMB)
+        )
+        return lane[keep], kind[keep], x[keep], d[keep], light[keep]
 
     def _read(self, obs: np.ndarray) -> tuple[np.ndarray, ...]:
-        sx, sy = self._sx, self._sy
+        """Track the motion of each convoy and the phase of the fish."""
         f = obs[1 if self.raw else -1]
-        air = (
-            int(
-                (
-                    f[round(172 * sy), round(49 * sx) : round(112 * sx)] > 175
-                ).sum()
-            )
-            / sx
-        )
-        if air > 0:
-            self._filling = (
-                air > self._last_air if air != self._last_air else self._filling
-            )
-            self._last_air = self._air = air
+        air = int(np.count_nonzero(f[self._gauge] > 175))
+        if air:
+            if air != self._last_air:
+                self._filling = air > self._last_air
+            self._air = air / self._sx
+            self._last_air = air
         else:
-            # The low-oxygen warning blanks the gauge on alternate frames.
             self._air = max(0.0, self._air - self.skip / 32)
-        seals = f[int(179 * sy) : round(187 * sy), self._cargo]
-        self._load = int((seals < 115).any(axis=0).sum())
+        visible = int((f[self._badges] < 115).any(0).sum())
+        if visible or self._filling:
+            self._load = visible  # A full load can blink.
 
-        field = f[round(50 * sy) : round(153 * sy)]
-        match = (
-            ((field == 187) | (field == 236))
-            if self.raw
-            else np.maximum(0.0, field.astype(np.float32) - 90)
-        )
-        hull = window_reduce(
-            match.astype(np.float32), 1 if self.raw else 2, self._w, np.add
-        )
-        j, i = divmod(int(hull[::-1].argmax()), hull.shape[1])
-        j = len(hull) - 1 - j
-        if hull[j, i] > (12 if self.raw else 880):
-            self._x = (i + self._w * 0.5) / sx
-            self._y = 50 + (j + (0 if self.raw else 1)) / sy - 1
+        lane, k, x, level, light = self._lights(obs)
+        fins = level[(k == _FISH) & (lane != 4)] - 3.25
+        self._fit = np.roll(self._fit, self.skip)
+        if fins.size:
+            self._fit *= 1 - self.skip / 24
+            self._fit += np.minimum(1.5, abs(fins - _FIN[:, None])).mean(1)
+        self._phase = int(self._fit.argmin())
 
-        # Separate horizontal runs in each lane after masking our own boat.
-        sea = f[: round(156 * sy)].copy()
-        a, b = round(sx * (self._x - 9)), round(sx * (self._x + 9))
-        sea[round(sy * (self._y - 8)) : round(sy * (self._y + 5)), a:b] = 0
-        lanes = sea[self._band]
-        r, c = np.nonzero((lanes > (30 if self.raw else 39)).any(1))
-        if not r.size:
-            self._prev = np.empty((4, 0))
-            return tuple(self._prev)
-        start = np.r_[
-            0, np.flatnonzero((r[1:] != r[:-1]) | (c[1:] > c[:-1] + 2)) + 1
-        ]
-        right = c[np.r_[start[1:] - 1, -1]] + 1
-        pixels = lanes[r, :, c]
-        lines = np.maximum.reduceat(pixels, start)
-        h = (lines > (30 if self.raw else 39)).sum(1)
-        if self.raw:
-            blue = np.add.reduceat((pixels == 72).sum(1), start)
-            diver = (blue >= 6) & (h > 5)
-            ship = (h > 3) & ~diver
-            keep = diver | ship | ((blue >= 2) & (h <= 2))
-        else:
-            peak = lines.max(axis=1)
-            diver = (peak <= 86) & (h >= 4) & (right - c[start] < 10)
-            ship = (peak > 86) & (h >= 3)
-            keep = diver | ship | ((peak <= 64) & (h <= 2))
-
-        k = np.where(diver, _DIVER, np.where(ship, _SHIP, _BOMB))[keep]
-        x = (c[start] + right)[keep] * 0.5 / sx
-        y = _LANES[r[start][keep]]
-        rate = np.choose(k, [0.19, 0.65, 1.8])
-        v = np.where(x < 84, rate, -rate)
-        old, px, py, pv = self._prev
-        if old.size:
-            d = abs(x[:, None] - (px + self.skip * pv)) + 100 * (
-                (k[:, None] != old) | (y[:, None] != py)
-            )
-            idx = d.argmin(axis=1)
-            weight = self.skip * 0.09
-            estimate = (
-                pv[idx] * (1 - weight) + (x - px[idx]) / self.skip * weight
-            )
-            v = np.where(d[np.arange(len(x)), idx] < 9, estimate, v)
-        self._prev = np.array([k, x, y, v])
-        return k, x, y, v
+        # Convoy members are 16 pixels apart. Even if a different
+        # member is visible this frame, we can recover its velocity.
+        here = np.zeros_like(self._prev)
+        np.maximum.at(here, (k, lane), x)
+        above = np.flatnonzero(lane == 4)
+        if above.size:
+            here[_SUB, 4] = x[above[light[above].argmax()]]
+        tracked = (here > 0) & (self._prev > 0)
+        miss = here - (self._prev + self.skip * self._motion)
+        convoys = slice(_FISH, _SUB + 1)
+        miss[convoys] = (miss[convoys] + 8) % 16 - 8
+        born = np.where(here < 84, _APPROACH, -_APPROACH)
+        update = np.clip(self._motion + miss * 0.1, -2, 2)
+        self._motion = np.where(tracked, update, born)
+        self._prev = here
+        velocity = self._motion[k, lane]
+        if above.size:
+            self._patrol = float(here[_SUB, 4])
+            if self._y > 54 and tracked[_SUB, 4]:
+                self._drift = 0.5 if self._motion[_SUB, 4] < -0.375 else 0.25
+        elif self._patrol is not None and (self._filling or self._y > 54):
+            self._patrol = (self._patrol - self.skip * self._drift) % 256
+        sea = lane != 4
+        return k[sea], x[sea], _DEPTH[lane[sea]], velocity[sea]
 
     def move(self, obs: np.ndarray, step: int) -> int:
-        """Plan a short intercept, rising early enough to refill the tank."""
+        """Head for a rescue while guiding our torpedo into oncoming traffic."""
         k, x, y, v = self._read(obs)
+        patrol = 166.0 if self._patrol is None else self._patrol
         if self._filling:
-            self._ascend = False
-        else:
-            self._ascend |= self._load == 6 or self._air < 6 and self._load > 0
-        if self._filling:
+            self._surface = False
+        elif self._load == 6 or self._load and self._air < 5:
+            self._surface = True
+        if not self._surface and self._y <= 60:
+            self._dy = 1
             return DF
-        if self._y < 63:
-            return UF if self._ascend else DF
-        divers = k == _DIVER
-        ships = k == _SHIP
-        if self._ascend:
-            tx, ty = self._x, 52.0
-        elif divers.any():
-            eta = np.maximum(abs(x - self._x), abs(y - self._y))
-            lead = x + v * eta
-            merit = np.maximum(abs(lead - self._x) - 10, abs(y - self._y))
-            idx = np.where(divers, merit, np.inf).argmin()
-            tx, ty = lead[idx], y[idx]
-        elif ships.any():
-            lead = x + 12 * v
-            pos = lead + np.where(lead < self._x, 1, -1) * 28
-            merit = abs(y - self._y) + 0.25 * abs(pos - self._x)
-            idx = np.where(ships, merit, np.inf).argmin()
-            tx, ty = pos[idx], y[idx] - 2
+
+        fish = k == _FISH
+        hull = fish | (k == _SUB)
+        if self._surface:
+            # Leave the patrol room to pass while we're immobilized.
+            travel = np.maximum(abs(_BERTHS - self._x), self._y - 53)
+            gap = (patrol + 18 - _BERTHS - self._drift * travel) % 256
+            wait = np.where(gap < 104, gap / self._drift, 0)
+            best = (travel + wait + 0.01 * abs(_BERTHS - self._x)).argmin()
+            tx, ty = float(_BERTHS[best]), 53.0
+        elif np.any(k != _BOMB):
+            # Steer for a swimmer or firing position. Prefer the rescue.
+            mark = x + 28 * hull * np.sign(self._x - x - 12 * v)
+            u = mark - self._x
+            closing = np.maximum(0.1, 1 - np.sign(u) * v)
+            depth = y + np.where(fish, _FIN[(self._phase + 6) % 64] + 3, -4)
+            eta = np.maximum((abs(u) - 8) / closing, abs(depth - self._y))
+            meet = mark + v * np.minimum(eta, 42)
+            missed = (meet < 19) | (meet > 152)
+            priority = eta + 90 * (hull | missed)
+            best = np.where(k == _BOMB, np.inf, priority).argmin()
+            tx, ty = meet[best], depth[best]
         else:
-            tx, ty = 84.0, 97.0
+            tx, ty = 85.0, 108.0
 
-        tx = np.clip(tx, 23, 144)
-        dx, dy = _MOTION.T[:, :, None]
-        times = np.array([self.skip, 5, 10, 16])
-        future_x = np.clip(self._x + dx * times, 16, 152)
-        future_y = np.clip(self._y + dy * times, 53, 148)
-        face = np.where(dx[:, 0] == 0, self._face, dx[:, 0])
-        distance = abs(future_y - ty) + abs(future_x - tx) * 0.75
-        cost = distance.min(1) + 0.25 * distance[:, 0]
-        if not self._ascend:
-            cost += 100 * (future_y[:, -1] < 60)
+        t = self._times
+        px = np.clip(self._x + _DX * t, 29, 142)
+        py = np.clip(self._y + _DY * t, 53, 148)
+        distance = abs(px - np.clip(tx, 29, 142)) + abs(py - ty)
+        cost = 0.5 * (distance[:, 0] + distance.min(1))
+        sweep = (patrol + 15 - px - self._drift * t) % 256
+        limit = np.where(sweep < 96, 63, 0) if self._surface else 56
+        cost += 24 * np.maximum(limit - py, 0).max(1)
 
-        dangers = ~divers
-        if dangers.any():
-            rx = x[dangers] + times[:, None] * v[dangers] - future_x[:, :, None]
-            ry = y[dangers] - future_y[:, :, None]
-            bomb = k[dangers] == _BOMB
-            # Aim before closing the remaining distance.
-            aimed = (face[:, None, None] * rx > 10) & (abs(ry) < 4) & ~bomb
-            fired = np.maximum.accumulate(aimed, axis=1)
-            loss = np.minimum(16 - abs(rx), np.where(bomb, 7, 12) - abs(ry + 2))
-            risk = np.maximum(loss, 0) * np.where(fired, self._vulnerable, 1.0)
-            cost += self._caution * risk.max((1, 2)) - 16 * aimed.any(
-                axis=1
-            ).sum(axis=1)
+        face = np.where(_DX, _DX, self._face)
+        if k.size:
+            center = y + (k == _BOMB) * 1.5
+            height = _RADIUS[k]
+            # Even after we release FIRE, a torpedo follows our depth.
+            # Meet the first vessel to cross its path.
+            origin, side = self._shot or (self._x + face * 8, face)
+            flight = (x - origin) / (5 * side - v)
+            fin = _FIN[(self._phase + np.rint(flight).astype(int)) % 64]
+            aim = np.clip(self._y + _DY * flight, 53, 148)
+            aligned = abs(center + fish * (fin + 3) - aim) <= height
+            hit = np.where(hull & (flight >= -0.5) & aligned, flight, np.inf)
+            first = hit.min(1)
+            sunk = (hit == first[:, None])[:, None] & (
+                hit[:, None] <= t[:, None]
+            )
+
+            # Measure clearance relative to our hull centre, two pixels
+            # above the torpedo. A kill late in a collision won't help.
+            bob = _FIN[(self._phase + t[:, None]) % 64] + 3
+            rx = x + t[:, None] * v - px[:, :, None]
+            ry = center + fish * bob - py[:, :, None] + 2
+            cover = np.minimum(11 + hull - abs(rx), 5 + height - abs(ry))
+            danger = np.where(k == _DIVER, 0, np.maximum(0, 5 + cover))
+            risk = (danger * np.where(sunk, 0.2, 1.0)).max(2) * self._discount
+            cost += 32 * risk.max(1) - 24 * np.maximum(0, 1 - first / 32)
 
         choice = int(cost.argmin())
-        self._face = int(face[choice])
+        self._dy, self._face = int(_DY[choice, 0]), int(face[choice, 0])
         return _BUTTONS[choice]

@@ -27,7 +27,7 @@ At runtime the players receive just the observation and the episode step.
 We're checking how each strategy was developed as well. For example, the
 Enduro driver below was built with help from the ROM and emulator state.
 We've marked that result separately. We haven't finished this audit for
-the other games.
+the other games. Some earlier tests also read RAM to count milestones.
 
 ## Does changing the input help?
 
@@ -42,7 +42,7 @@ starts in the same game state.
 | [Enduro (ROM-assisted)](#how-much-of-enduro-do-you-need-to-see) | 2,415.37 ± 0.80 | 2,415.43 ± 0.76 | 2,414 | Reached day nine without a collision |
 | Qbert | 23,283 ± 334 | 32,050 | 32,050 | Painted seven pyramids |
 | Ms. Pac-Man | 5,516 ± 1,001 | 12,401 ± 6,756 | 12,531 | Cleared two mazes |
-| Seaquest | 5,335 ± 1,445 | 17,740 | 17,740 | Returned five full loads of divers |
+| Seaquest | 42,812 ± 29,726 | 243,570 | 243,570 | Returned 156 divers in 26 full loads |
 | Space Invaders | 68,874 ± 1,454 | 71,903 ± 13 | 71,890 | Cleared 87 waves and hit 84 saucers without losing a life |
 | Montezuma’s Revenge | 401,670 ± 8,625 | 426,867 ± 7,902 | 416,300 | Cleared 25 pyramids and finished with six lives |
 
@@ -102,6 +102,38 @@ Ms. Pac-Man's on-screen score can differ by one point from the
 In the bare game, eating a ghost at 9,990 brings the score to 10,390
 and earns an extra life. The game remembers the award with a bit in
 the ones digit. ALE reads that digit too and returns 401 for the bite.
+
+## Would you surface here in Seaquest?
+
+You have all six divers aboard and 9,910 points. The surface is
+eleven pixels above you. The patrol is coming from the right.
+The player steers **right, then down-right**. It passes under the
+patrol and surfaces behind it.
+
+Try going straight up instead. You'll get everyone ashore half a
+second sooner, with **60 more points**. Both routes earn an extra life.
+Pause at frame 9,692, just as the sixth diver steps out on the longer
+route. Look at your submarine. It's flashing white. The patrol just
+hit you while you were refilling. Once the explosion plays out you
+lose the extra life. [Steve Cartwright warns about this in the game
+manual.](https://atariage.com/manual_html_page.php?SoftwareLabelID=424)
+
+To try both routes, play `Seaquest-v5` with seed 8910612 on Linux
+x86-64 (two startup frames). On the second run, replace actions
+2366 and 2367 (counting from zero) with UP and FIRE held together.
+Let the same player take over again. It only sees the resulting images.
+
+You can measure its motion model by playing. Fire once and change
+depth. Even after you release the button, the torpedo follows your
+depth. Watch the fins of fish in adjacent lanes. They rise and
+fall together, repeating every 64 frames. We use the distant fish
+to help time a shot at a nearer one.
+
+That brought the default mean up from 5,335. There's still a wide
+range, from 14,680 to 85,330. After the first points are scored,
+there are just four distinct sequences of actions and rewards on
+the 30 default starts, and one on RGB. The mean weights them as
+often as they occur on reset.
 
 ## How much of Enduro do you need to see?
 
