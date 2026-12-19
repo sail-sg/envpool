@@ -14,7 +14,23 @@
 
 """Spatial filters for locating sprites in an Atari observation."""
 
+from collections.abc import Callable
+
 import numpy as np
+
+
+def phase_detector(
+    centers: np.ndarray, pitch: int
+) -> Callable[[np.ndarray], float]:
+    """Locate a repeating pattern from the indices of its lit pixels."""
+    # One turn spans one letter, alien column, etc. Even a partial row
+    # tells us where the grid lines up.
+    turns = np.exp(centers * (2j * np.pi / pitch))
+
+    def phase(indices: np.ndarray) -> float:
+        return float(np.angle(turns[indices].sum()) * (pitch / (2 * np.pi)))
+
+    return phase
 
 
 def window_reduce(

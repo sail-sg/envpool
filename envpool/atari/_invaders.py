@@ -28,6 +28,7 @@ from envpool.atari._controller import (
     RIGHT,
     Atari,
 )
+from envpool.atari._vision import phase_detector
 
 # Aliens march in larger, more frequent steps as the formation shrinks.
 # Express speed in pixels per 64 frames (one complete cadence).
@@ -60,8 +61,9 @@ class SpaceInvaders(Atari):
         sx, sy = self._sx, self._sy = (1.0, 1.0) if self.raw else (0.525, 0.4)
         self._xs = (np.arange(round(160 * sx)) + 0.5) / sx
         self._ys = (np.arange(round(210 * sy)) + 0.5) / sy
-        self._zx = np.exp(self._xs * (2j * np.pi / 16))
-        self._zy = np.exp(self._ys * (2j * np.pi / 18))
+        self._columns = phase_detector(self._xs, 16)
+        self._rows = phase_detector(self._ys, 18)
+        self._plan_at: int | None = None
         self._x = 38.0
         self._last = 0
         self._phase = (26.0 + 8) % 16 - 8
@@ -80,8 +82,7 @@ class SpaceInvaders(Atari):
         field[(self._ys < 30) | (self._ys >= 185)] = False
         j, i = np.nonzero(field)
         # Project the bright pixels onto the formation's rows and columns.
-        px = np.angle(self._zx[i].sum()) * (16 / (2 * np.pi))
-        py = np.angle(self._zy[j].sum()) * (18 / (2 * np.pi))
+        px, py = self._columns(i), self._rows(j)
         col = np.rint((self._xs[i] - px) / 16).astype(int)
         row = np.rint((self._ys[j] - py) / 18).astype(int)
         ids = col * 16 + row
@@ -111,7 +112,9 @@ class SpaceInvaders(Atari):
         speed = _SPEED[count]
         pause = 5 * speed + _STRIDE[count] * 0.5
         wall = 133 - x.max() if self._march == 1 else x.min() - 26
-        distance = (_LAUNCH + (182.0 - y) * 0.5) * speed
+        # Holding FIRE for four frames? Aim for the end of the press.
+        # The cannon may still be waiting for its last rocket to land.
+        distance = (_LAUNCH + (self.skip - 1) + (182.0 - y) * 0.5) * speed
         phase = span - wall + distance
         runs, across = np.divmod(phase, span + pause)
         displacement = np.where(
@@ -225,6 +228,14 @@ class SpaceInvaders(Atari):
     def move(self, obs: np.ndarray, step: int) -> int:
         """Time the next shot while moving toward a safe firing position."""
         f = obs[1 if self.raw else -1]
+        if self._plan_at is None:
+            # Watch the left column march from x=26 to x=27. Time
+            # our four-frame steering cadence from that first march,
+            # even when a different number of no-ops preceded it.
+            columns, _ = self._fleet(f, self._bunkers(obs))
+            if not columns.size or columns[0] < 26.5:
+                return NOOP
+            self._plan_at = step + 4 // self.skip - 1
         _, i = np.nonzero(f[185:195] == 132 if self.raw else f[74:78] >= 79)
         x = (
             self._xs[i].mean()
@@ -234,8 +245,10 @@ class SpaceInvaders(Atari):
         self._x = float(min(120, max(38, x)))
         at = self._x + self._last * 0.5
         self._track(f)
-        if step * self.skip % 4 == 0:
+        if step >= self._plan_at:
+            self._plan_at = step + 4 // self.skip
             self._aim(obs)
             self._last = self._plan(at)
-        shoot = self._fire[round(self._x) - 38]
+        launch = self._x + 0.5 * self._last * (self.skip - 1)
+        shoot = self._fire[min(120, max(38, round(launch))) - 38]
         return ((FIRE, RF, LF) if shoot else (NOOP, RIGHT, LEFT))[self._last]

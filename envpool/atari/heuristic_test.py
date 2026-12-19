@@ -16,7 +16,6 @@
 
 from collections.abc import Callable
 from contextlib import closing
-from itertools import pairwise
 from operator import itemgetter
 
 import numpy as np
@@ -43,6 +42,7 @@ from envpool.atari.heuristic import (
     Surround,
     TicTacToe3d,
     VideoCheckers,
+    WordZapper,
 )
 from envpool.heuristic import Episode, rollout
 from envpool.heuristic_test_utils import check_heuristic
@@ -150,7 +150,8 @@ class AtariHeuristicTest(parameterized.TestCase):
             (Qbert, 57, (1, 2), 6000, 8000),  # Paint two pyramids.
             (MsPacman, 119, (154, 0), 6200, 2000),  # Start a new maze.
             (Seaquest, 60, (0, 1), 2400, 800),  # Unload six divers.
-            (SpaceInvaders, 17, (0, 36), 3200, 630),  # See a fresh wave.
+            # On this opening the last invader used to land during wave 2.
+            (SpaceInvaders, 17, (0, 36), 5800, 1260, 2, 80),
         )
     )
     def test_next_round(
@@ -160,17 +161,21 @@ class AtariHeuristicTest(parameterized.TestCase):
         event: tuple[int, int],
         frames: int,
         score: int,
+        rounds: int = 1,
+        seed: int = 0,
     ) -> None:
         """Finish the objective and still be playing at the time limit."""
-        counts: list[int] = []
+        current: int | None = None
+        completed = 0
 
         def watch(info: InfoDict) -> None:
-            v = int(info["ram"][0, ram])
-            if not counts or v != counts[-1]:
-                counts.append(v)
+            nonlocal current, completed
+            previous, current = current, int(info["ram"][0, ram])
+            if (previous, current) == event:
+                completed += 1
 
-        (episode,) = play_for(policy, frames, watch)
-        self.assertIn(event, set(pairwise(counts)), episode)
+        (episode,) = play_for(policy, frames, watch, seed=seed)
+        self.assertGreaterEqual(completed, rounds, episode)
         self.assertGreaterEqual(episode.score, score)
         self.assertEqual(episode.outcome, "time_limit", episode)
 
@@ -190,6 +195,24 @@ class AtariHeuristicTest(parameterized.TestCase):
         for run in play_for(player, 2000, finish, seed=5, games=3):
             self.assertEqual((run.score, run.outcome), (1, "game_over"), run)
         self.assertEqual(lengths, {4, 5, 6})
+
+    @parameterized.named_parameters(_players((WordZapper,)))
+    def test_spell(self, player: WordZapper) -> None:
+        """Spell each word shown at the start of its round."""
+        solved: list[bytes] = []
+        prompts: dict[int, bytes] = {}
+
+        def watch(info: InfoDict) -> None:
+            tiles = bytes(info["ram"][0, 28:34]).rstrip(b"/")
+            if info["reward"][0]:
+                solved.append(tiles)
+            elif tiles.isalpha():
+                prompts.setdefault(len(tiles), tiles)
+
+        # This opening deals RANDOM, exercising both D and O.
+        (run,) = play_for(player, 6000, watch, seed=957)
+        self.assertEqual(solved, [prompts.get(n) for n in (4, 5, 6)], run)
+        self.assertEqual((run.score, run.outcome), (3, "game_over"), run)
 
     @parameterized.named_parameters(_players((MontezumaRevenge,)))
     def test_pyramids(self, player: MontezumaRevenge) -> None:

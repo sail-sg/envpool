@@ -37,11 +37,11 @@ starts in the same game state.
 |---|---:|---:|---:|---|
 | Pong | +21 | +21 | +21 | Won 21–0 |
 | Breakout | 864 | 864 | 864 | Cleared both walls |
-| Enduro | 731 ± 188 | 1,177 ± 183 | 1,398 | Met the passing quota four days running |
+| Enduro | 731 ± 188 | 1,177 ± 183 | 1,398 | Fell two cars short on day five |
 | Qbert | 23,283 ± 334 | 32,050 | 32,050 | Painted seven pyramids |
 | Ms. Pac-Man | 5,516 ± 1,001 | 12,401 ± 6,756 | 12,531 | Cleared two mazes |
 | Seaquest | 5,335 ± 1,445 | 17,740 | 17,740 | Returned five full loads of divers |
-| Space Invaders | 2,332 ± 820 | 16,363 ± 14,525 | 41,920 | Cleared 65 waves in 30 minutes |
+| Space Invaders | 3,818 ± 1,274 | 41,925 ± 11 | 41,920 | Cleared 65 waves without losing a life |
 | Montezuma’s Revenge | 401,670 ± 8,625 | 426,867 ± 7,902 | 416,300 | Cleared 25 pyramids and finished with six lives |
 
 We tried **every opening the default reset can deal on a fresh console**
@@ -56,11 +56,16 @@ Discrete and continuous controls reached the same scores and milestones
 on every opening. In total, that's 976 full games in native EnvPool
 on Linux x86-64. An independent ALE 0.12.1 matched every transition.
 
+In Space Invaders, try waiting one frame before you start the player.
+That used to make the difference between clearing 5 and 65 waves in
+RGB. Timing the steering from the first visible movement of the fleet
+lets it clear 65 on all 30 openings. Once the aliens start moving,
+all 30 have the same reward timeline. Five runs have just enough time
+left at the end to hit one more 30-point alien.
+
 Raw beat the default score on every matched opening in five games.
-In Space Invaders this meant at least three extra waves, even though
-just seven of the 30 made it to wave 65. In Ms. Pac-Man raw sometimes
-cleared six mazes, but got through the first only 22 times. The gray
-player cleared it all 30 times.
+In Ms. Pac-Man raw sometimes cleared six mazes, but got through
+the first only 22 times. The gray player cleared it all 30 times.
 
 These results measure color, resolution, time between actions and the
 player tuned for each setting together. To compare the two players
@@ -98,8 +103,9 @@ our table use the same emulator, time limit and openings.
 
 Ms. Pac-Man's on-screen score can differ by one point from the
 [ALE return](https://github.com/Farama-Foundation/Arcade-Learning-Environment/blob/v0.12.1/src/ale/games/supported/MsPacman.cpp#L42-L46).
-When the player earns a bonus life at 10,000, the ones digit in RAM
-becomes 1. The screen still shows a zero. We report the return.
+In the bare game, eating a ghost at 9,990 brings the score to 10,390
+and earns an extra life. The game remembers the award with a bit in
+the ones digit. ALE reads that digit too and returns 401 for the bite.
 
 ## Which paddle controller finishes sooner?
 
@@ -159,6 +165,7 @@ life against the shortcut and make sure the player earns lives back.
 | Othello | +64 | Ends with a white disc on every square |
 | Video Checkers | +1 | Takes every white piece |
 | Hangman | +1 | Fills in every blank |
+| Word Zapper | 3 | Correctly spells all three words from memory |
 | 3D Tic-Tac-Toe | +1 | Completes a line of four X's before the computer |
 
 In Basic Math, reset presses FIRE and submits a blank answer to the first
@@ -222,3 +229,14 @@ For instance, revealing an I in a six-letter word rules out O and U
 in Game 1. We used the console's RESET switch in ALE to deal all
 128 words. The player solved every one with both controls. In CI
 it plays three words of different lengths.
+
+In [Word Zapper](https://atariage.com/manual_html_page.php?SoftwareLabelID=599),
+try spelling RANDOM. Shooting O briefly stops the alphabet from
+scrolling. Move left during that pause and you can still catch M.
+We tried it with and without this move from the same flash of the
+word. It saved 432 frames, one trip through the alphabet.
+
+To check the reading, we played until we'd seen every prompt. We
+let the player take over when each word flashed on screen. It
+spelled all 31 five- and six-letter words correctly. In CI we check
+each completed word against what the game actually showed.
