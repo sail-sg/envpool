@@ -350,6 +350,14 @@ environment, seed, slot ID, oracle or hidden state to a policy. Use `info`
 only for routing in the shared evaluator. Keep task-specific measurements
 and oracle checks in the family tests.
 
+Develop and tune the policy from public rules and gameplay. You can build
+your own model, for example by measuring how far a player moves after
+each action. Check its predictions against observations, rewards and
+public outcomes such as lives remaining. Don't use environment source
+code, ROM disassembly or internal state, even offline to choose starting
+parameters. This includes internal state exposed through `info`, such
+as Atari RAM. Its use in simulator alignment tests is covered above.
+
 Where feasible, use the same episode for determinism, alignment and scoring.
 Run seeds `[a, a, b, c, ...]`, check the two copies of `a` step by step,
 and replay its actions in the oracle from a synchronized start. Count each

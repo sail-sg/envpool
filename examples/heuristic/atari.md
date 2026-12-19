@@ -23,9 +23,11 @@ frames. With `--raw`, you see each original 160 × 210 RGB frame and can
 act on it. You also get to choose the very first input. Both settings
 allow 108,000 game frames with unclipped rewards and no sticky actions.
 
-The players act on pixels from the public observation. In tests we
-also read the game's RAM to count things like how many times the
-sub surfaces and unloads all six divers.
+At runtime the players receive just the observation and the episode step.
+We're checking how each strategy was developed as well. For example, the
+Enduro driver below was built with help from the ROM and emulator state.
+We've marked that result separately. We haven't finished this audit for
+the other games.
 
 ## Does changing the input help?
 
@@ -37,7 +39,7 @@ starts in the same game state.
 |---|---:|---:|---:|---|
 | Pong | +21 | +21 | +21 | Won 21–0 |
 | Breakout | 864 | 864 | 864 | Cleared both walls |
-| Enduro | **2,415.37 ± 0.80** | **2,415.43 ± 0.76** | **2,414** | Reached the score ceiling without a collision |
+| [Enduro (ROM-assisted)](#how-much-of-enduro-do-you-need-to-see) | 2,415.37 ± 0.80 | 2,415.43 ± 0.76 | 2,414 | Reached day nine without a collision |
 | Qbert | 23,283 ± 334 | 32,050 | 32,050 | Painted seven pyramids |
 | Ms. Pac-Man | 5,516 ± 1,001 | 12,401 ± 6,756 | 12,531 | Cleared two mazes |
 | Seaquest | 5,335 ± 1,445 | 17,740 | 17,740 | Returned five full loads of divers |
