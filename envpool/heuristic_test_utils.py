@@ -79,9 +79,13 @@ def check_heuristic(
     *,
     reference: str | None = None,
     score_atol: float = 1e-4,
+    repeat_reset: bool = False,
     record_info: Callable[[InfoDict], None] | None = None,
 ) -> list[Episode]:
-    """Score at least two seeds, or a range of that size starting at zero."""
+    """Score at least two seeds, or a range of that size starting at zero.
+
+    With repeat_reset, play the duplicated seed from its second reset.
+    """
     a, b, *rest = range(seeds) if isinstance(seeds, int) else seeds
     batch = [a, a, b, *rest]
     short_limit = 8
@@ -109,6 +113,8 @@ def check_heuristic(
         ) as dm,
     ):
         space = pool.action_space
+        if repeat_reset:
+            check_pair(pool.reset(np.arange(2)))
         initial = pool.reset()
         obs, info = initial
         check_pair(initial)

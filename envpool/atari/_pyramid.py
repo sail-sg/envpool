@@ -23,11 +23,13 @@ Number the rooms from the top down, left to right::
 
 Spend the first key on the right door. Collect two more for the treasure
 doors in room 17. On the first pyramid they're in rooms 7 and 14. On the
-second they're in 14 and 21, and thereafter in 7 and 20.
+second they're in 14 and 21. From the third pyramid on, get one in
+room 7, take a sword from room 10, then go for the key in room 20.
 """
 
 from collections import deque
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from functools import cache
 from itertools import repeat
 
 import numpy as np
@@ -44,7 +46,126 @@ from envpool.atari._controller import (
     UP,
     Atari,
 )
+from envpool.atari._paths import Jump, crossing, reflect
 from envpool.atari._vision import window_reduce
+
+# Coordinates where each beam can hit the player (inclusive).
+_BEAMS = {
+    7: ((14, 21), (34, 49), (110, 125), (138, 145)),
+    12: ((34, 49), (58, 73), (86, 101), (110, 125)),
+}
+_BRIDGES = {10, 18, 20, 22}
+_PATROLS = {1: range(58, 109), 18: range(37, 126)}
+_RISE = (0, 0, 3, 6, 9, 11, 13, 15, 16, 17, 17)
+_JUMP = _RISE + (17,) + _RISE[:1:-1]
+
+
+def _span(a: int, b: int, left: bool = False) -> int:
+    if left:
+        a, b = 160 - b, 160 - a
+    return (1 << (b + 1)) - (1 << max(0, a))
+
+
+@cache
+def _patrol(bounds: range, speed: float) -> tuple[int, ...]:
+    # The guard stays an extra tick at each end while it turns.
+    length = len(bounds)
+    age = np.arange(2 * length / speed) * speed
+    x = bounds.start + reflect(np.floor(age) + 0.5, 0, length) - 0.5
+    return tuple(map(int, x))
+
+
+@cache
+def _expected(path: tuple[int, ...], pooled: bool) -> np.ndarray:
+    x = np.asarray(path)
+    return (x + np.roll(x, 1)) * 0.5 if pooled else x
+
+
+def _phase(
+    path: tuple[int, ...], samples: dict[int, float], now: int, pooled: bool
+) -> int:
+    """Locate the guard along its patrol using its recent positions."""
+    trail = _expected(path, pooled)
+    phases = np.arange(len(path))
+    error = np.zeros(len(path))
+    for t, x in samples.items():
+        error += np.minimum(5, abs(trail[(phases + t - now) % len(path)] - x))
+    best = phases[error == error.min()]
+    return int(best[len(best) // 2])
+
+
+def _leap(
+    clear: Callable[[int, int], int],
+    skip: int,
+    left: bool,
+    snakes: tuple[int, ...],
+) -> Jump:
+    # A jump advances a pixel every frame except at takeoff and landing.
+    padding = -len(_JUMP) % skip
+    arc = _JUMP + (0,) * padding
+    distance = [max(0, i - 1) - (i >= len(_JUMP)) for i in range(len(arc))]
+
+    starts = -1
+    for snake in snakes:
+        # Jump 10–13 pixels before a snake from the right, 8–11 from the left.
+        x = 160 - snake if left else snake
+        first = x - (13 if left else 11)
+        starts &= ~_span(x - 19, x - 1) | _span(first, first + 3)
+
+    def takeoffs(t: int) -> int:
+        ok = starts
+        for i, h in enumerate(arc):
+            ok &= clear(t + i, h) >> distance[i]
+        return ok
+
+    return Jump(takeoffs, len(arc) // skip, len(arc) - 2, LF if left else RF)
+
+
+def _floor_path(
+    room: int,
+    skip: int,
+    start: int,
+    goal: int,
+    age: int,
+    guard: tuple[int, ...],
+    snakes: tuple[int, ...],
+) -> list[int] | None:
+    """Stay clear of every hazard, including while waiting for a jump."""
+    left = goal < start
+    if left:
+        start, goal = 160 - start, 160 - goal
+    bridge = _span(33, 127) if room in _BRIDGES else 0
+    ground = sum(_span(x - 6, x + 6, left) for x in snakes)
+    gap = int(skip > 1)
+    beams = sum(_span(a - gap, b + gap, left) for a, b in _BEAMS.get(room, ()))
+
+    @cache
+    def clear(t: int, height: int = 0) -> int:
+        phase = age + t
+        # All beams are dark for 36 of every 128 frames. The bridges
+        # vanish a frame later. Account for uncertainty between observations.
+        bad = 0 if skip // 2 <= (phase + 1) % 128 < 36 - skip // 2 else beams
+        if not height:
+            bad |= ground
+            if bridge and (phase + skip) % 128 < 36 + 2 * skip:
+                bad |= bridge
+        if guard and height < 13:
+            radius = (7 if height <= 6 else 6 if height <= 9 else 5) + 1
+            x = guard[t % len(guard)]
+            bad |= _span(x - radius, x + radius, left)
+        return ~bad
+
+    jump = (
+        _leap(clear, skip, left, snakes) if bridge or guard or snakes else None
+    )
+    return crossing(
+        clear,
+        start,
+        goal,
+        LEFT if left else RIGHT,
+        range(0, 6 * 128, skip),
+        jump,
+    )
 
 
 class MontezumaRevenge(Atari):
@@ -60,6 +181,8 @@ class MontezumaRevenge(Atari):
         self._direction = 0
         self._takeoff_x = self._x
         self._level = 1
+        self._vanish: int | None = None
+        self._path: deque[int] = deque()
         self._enter(1)
         self._prev = NOOP
         self._stuck = False
@@ -105,14 +228,46 @@ class MontezumaRevenge(Atari):
             return None
         return float(xx[x]), float(yy[y])
 
+    def _mark(self, column: int, rows: slice, default: float) -> float:
+        """Center a hat or skull by its contrast with the tiles above it."""
+        u = min(80, max(3, column))
+        field = self._obs[-1, :, u - 3 : u + 4]
+        bg = field[rows.start - 2].astype(float)
+        ink = (np.maximum(field[rows] - bg, 0) / np.maximum(24, 236 - bg)).sum(
+            0
+        )
+        if not ink.any():
+            return default
+        # Favor the wide brim over the off-center crown.
+        ink = np.minimum(ink, 0.4 * ink.max())
+        offset = float(ink @ np.arange(-3, 4) / ink.sum())
+        return (u + 0.5 + offset) / 0.525
+
+    def _hat(self, floor: int) -> int:
+        if self.raw:
+            row = self._obs[:, floor - 15]
+            x = np.flatnonzero((row[0] == 200) & (row[1] == 72))
+            return round(float(x.mean()) + 0.5 if x.size else self._x)
+        y = int(0.4 * (floor - 16))
+        return round(self._mark(int(self._x * 0.525), slice(y, y + 2), self._x))
+
     def _skull(self, floor: int) -> float:
         if self.raw:
             i = np.nonzero(self._obs[1, floor - 15 : floor] > 233)[1]
-            return 0.5 + float(i.mean()) if i.size else -1
-        i = np.nonzero(
-            self._obs[-1, round(0.4 * (floor - 15)) : round(0.4 * floor)] > 190
-        )[1]
-        return (0.5 + float(i.mean())) / 0.525 if i.size else -1
+            return float(i.mean()) + 0.5 if i.size else -1
+        y = round(0.4 * floor)
+        band = slice(y - 6, y)
+        i = np.nonzero(self._obs[-1, band] > 190)[1]
+        return self._mark(round(float(i.mean())), band, -1) if i.size else -1
+
+    def _watch(self) -> None:
+        if self._patrol and len(self._sightings) < 8:
+            elapsed = self._time - max(self._sightings, default=-128)
+            if (
+                elapsed * self._enemy_speed >= 2
+                and (x := self._skull(self._floor)) >= 0
+            ):
+                self._sightings[self._time] = x
 
     def _lit(self, x: int, y: int) -> bool:
         w, h = (x, y) if self.raw else (int(x * 0.525), int(y * 0.4))
@@ -135,6 +290,9 @@ class MontezumaRevenge(Atari):
         """Jump for the item until its icon appears above the playfield."""
         while not self._item(slot):
             yield FIRE
+        # Picking up the key briefly stops the skull. Time it again
+        # while we descend the ladder on the way back.
+        self._sightings.clear()
 
     def _walk(self, x: float, tol: float = 2.0) -> Iterator[int]:
         direction = 1 if x > self._x else -1
@@ -251,32 +409,42 @@ class MontezumaRevenge(Atari):
             yield side
         yield RF if side == RIGHT else LF
 
-    def _bridge(self, side: int, *, guarded: bool = False) -> Iterator[int]:
-        """Jump as the bridge reappears and jump again before it vanishes."""
-        right = side == RIGHT
-        yield from self._walk(137 if guarded else 30 if right else 130)
+    def _cross(self, x: int, snakes: tuple[int, ...] = ()) -> Iterator[int]:
+        # Get a stationary view of the brim through the two-frame pool.
+        if self._prev != NOOP:
+            yield NOOP
         while True:
-            yield from self._lights_off(48, 94)
-            if not guarded:
-                yield from repeat(NOOP, 20 // self.skip)
-                yield RF if right else LF
-                yield from self._jump_from(side, 112 if right else 48)
+            guard: tuple[int, ...] = ()
+            if self._patrol:
+                while len(self._sightings) < 3:
+                    yield NOOP
+                i = _phase(
+                    self._patrol, self._sightings, self._time, not self.raw
+                )
+                guard = self._patrol[i:] + self._patrol[:i]
+            age = (self._time - (self._vanish or 0)) % 128
+            steps = _floor_path(
+                self._room,
+                self.skip,
+                self._hat(self._floor),
+                x,
+                age,
+                guard,
+                snakes,
+            )
+            if steps is not None:
+                if steps:
+                    self._path.extend(steps[1:])
+                    yield steps[0]
                 return
+            yield NOOP
 
-            # Predict where we'll meet on this leftward crossing. Include
-            # the turnaround at x=37 if the skull is moving away from us.
-            before = self._skull(93)
-            yield from repeat(NOOP, 25 // self.skip)
-            now = self._skull(93)
-            edge = 37 if now < before else now
-            speed = self._enemy_speed
-            player_when_approaching = self._x - (now - edge) / speed
-            meet = (edge + speed * player_when_approaching) / (1 + speed)
-            # Leave room to land the jump clear of the turnaround.
-            if 70 < meet < 125 - 12 * speed:
-                yield from self._cross_guard(54, 93)
-                yield LF
-                return
+    def _bridge(self, side: int) -> Iterator[int]:
+        """Cross from one bank to the other."""
+        while self._feet < 92:
+            yield NOOP
+        snakes = (33,) if self._room == 22 and self._level == 1 else ()
+        yield from self._cross(25 if side == LEFT else 135, snakes)
 
     def _treasure(self) -> Iterator[int]:
         target = 80.0
@@ -326,14 +494,16 @@ class MontezumaRevenge(Atari):
             while self._x < 131:
                 yield RIGHT
             yield from self._climb(136, 136, 180)
-            yield from self._cross_guard(29)
+            yield from self._walk(124)
+            yield from self._cross(29)
             yield from self._climb(24, 180, 136)
             yield from self._walk(16)
             yield from self._collect(0)
             while self._feet < 135:
                 yield RIGHT
             yield from self._climb(24, 136, 180)
-            yield from self._cross_guard(128)
+            yield from self._walk(36)
+            yield from self._cross(128)
             yield from self._climb(136, 180, 136)
             yield from self._walk(128)
             yield LF
@@ -373,17 +543,17 @@ class MontezumaRevenge(Atari):
                 yield from self._collect(0)
             yield from repeat(RIGHT)
         elif room == 7:
-            yield from self._lights_off(16, 60)
-            yield from self._walk(25)
-            yield from self._lights_off(36, 60)
-            yield from self._walk(104)
-            yield from self._lights_off(112, 60)
-            yield from self._walk(132)
+            if self._vanish is None:
+                yield from self._lights_off(16, 60)
+                self._vanish = self._time + (1 if self.raw else -1)
+            yield from self._cross(131)
             if self._level != 2:
                 yield from self._collect(1 if self._level == 1 else 0)
             else:
                 yield from repeat(FIRE, 12 // self.skip)
-            yield from self._lights_off(112, 60)
+            while self._feet < 92:
+                yield NOOP
+            yield from self._cross(86)
             yield from self._climb(80, 93, 210)
         elif room == 13:
             side = LEFT if self._feet > 168 or self._level >= 3 else RIGHT
@@ -394,22 +564,23 @@ class MontezumaRevenge(Atari):
             if self._level == 2:
                 yield from self._jump_from(side, 62 if side == LEFT else 98)
             yield from repeat(side)
-        elif room == 12:
-            for stage, beam in ((130, 120), (106, 96), (80, 68), (54, 44)):
-                while self._takeoff_x > stage + 2.8:
-                    yield LEFT
-                yield from self._lights_off(beam, 60)
-            yield from repeat(LEFT)
-        elif room == 20:
-            yield from self._bridge(RIGHT)
-            yield from self._walk(140)
-            yield from self._collect(1)
-            yield from self._bridge(LEFT)
-            yield from repeat(LEFT)
+        elif room in (10, 20):
+            # Fetch the sword, then the last key.
+            there, back, x, slot = (
+                (LEFT, RIGHT, 18, 1) if room == 10 else (RIGHT, LEFT, 140, 2)
+            )
+            yield from self._bridge(there)
+            yield from self._walk(x)
+            yield from self._collect(slot)
+            yield from self._bridge(back)
+            yield from repeat(back)
         elif room == 11:
             if self._level >= 3:
-                while self._bouncing_skulls() > 130:
+                seeking = self._x > 100
+                while self._bouncing_skulls() > 113:
                     yield NOOP
+                if seeking:
+                    yield from repeat(LEFT)
             elif self._level == 2:
                 # This amulet clears both bouncing skulls and the rolling
                 # skull in the next two rooms.
@@ -471,30 +642,34 @@ class MontezumaRevenge(Atari):
                 yield from self._cross_guard(64, 93, spider=True)
             yield from self._climb(80, 93, 25)
         elif room == 19:
-            if self._level >= 3:
-                if self._x > 136:
-                    yield from self._cross_guard(-5, 93, spider=True)
-                else:
-                    yield from self._dismount(RIGHT)
-                    yield from self._cross_guard(164, 93, spider=True)
-            yield from self._dismount(LEFT)
-            yield from repeat(LEFT)
-        elif room == 18:
-            yield from self._bridge(LEFT, guarded=self._level != 2)
-            yield from repeat(LEFT)
+            side = RIGHT if self._level >= 3 and self._x < 136 else LEFT
+            yield from self._dismount(side)
+            # With a sword, we can walk through the spider in either direction.
+            yield from repeat(side)
         elif room == 15:
             yield from self._treasure()
-        elif room in (16, 17):
+        elif room in (12, 16, 17, 18):
+            if room in (12, 18):
+                yield from self._cross(20)
             yield from repeat(LEFT)
         yield from repeat(NOOP)
 
     def move(self, obs: np.ndarray, step: int) -> int:
         """Resume navigation in the room where the player actually appeared."""
         self._obs = obs
-        pos = self._locate(obs)
-        if pos is None:
-            return self._prev
-        x, y = pos
+        self._time = step * self.skip
+        # While running a crossing, check often enough to see when we
+        # leave the room, even if the last jump takes us past our goal.
+        if not self._path or self._time % 32 == 0:
+            if (pos := self._locate(obs)) is not None:
+                self._track(*pos)
+                self._watch()
+            elif not self._path:
+                return self._prev
+        self._prev = self._path.popleft() if self._path else next(self._plan)
+        return self._prev
+
+    def _track(self, x: float, y: float) -> None:
         dx, dy = x - self._x, y - self._feet
         width = 3 + 2 * sum(self._room >= start for start in (3, 8, 15))
         if self._room == 15:
@@ -526,10 +701,16 @@ class MontezumaRevenge(Atari):
             0.6 * direction if not self.raw else 0
         )
         self._stuck = abs(dx) < 0.65 and abs(dy) < 1.1
-        self._x, self._feet = pos
-        self._prev = next(self._plan)
-        return self._prev
+        self._x, self._feet = x, y
 
     def _enter(self, room: int) -> None:
         self._room = room
         self._plan = self._route()
+        self._path.clear()
+        bounds = _PATROLS.get(room)
+        guarded = not (room == 18 and self._level == 2)
+        self._patrol = (
+            _patrol(bounds, self._enemy_speed) if bounds and guarded else ()
+        )
+        self._sightings: dict[int, float] = {}
+        self._floor = 180 if room == 1 else 93

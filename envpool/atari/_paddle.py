@@ -29,14 +29,9 @@ from envpool.atari._controller import (
     RIGHT,
     Atari,
 )
+from envpool.atari._paths import reflect
 
 _DIAL_LIMIT = 16.58
-
-
-def _reflect[T: (float, np.ndarray)](value: T, low: float, high: float) -> T:
-    """Fold an unobstructed trajectory at each wall it would have crossed."""
-    span = high - low
-    return high - abs((value - low) % (2 * span) - span)
 
 
 def _centroid(
@@ -155,7 +150,7 @@ class Pong(_Paddle):
                 lag = 0 if self.raw else 0.5
                 frames = ceil((140 - round(x + lag * speed)) / speed)
                 slope = round(dy)
-                intercept = _reflect(y + (frames + lag) * slope, 34, 195)
+                intercept = reflect(y + (frames + lag) * slope, 34, 195)
                 self._target = intercept + (
                     -self.edge if intercept < 114 else self.edge
                 )
@@ -220,7 +215,7 @@ class Breakout(_Paddle):
         delta = age[anchor] - age
         speeds = self._fast_speeds if self._fast else self._velocities
         rays = xs[anchor] + speeds[:, None] * delta
-        reflected = _reflect(rays, 8, 152)
+        reflected = reflect(rays, 8, 152)
         vx = float(speeds[np.argmin(((reflected - xs) ** 2).sum(axis=1))])
         slope = float((delta @ (ys - ys[anchor])) / (delta @ delta))
         vy = (
@@ -235,7 +230,7 @@ class Breakout(_Paddle):
         )
         frames = ceil((187.5 - yend) / vy - lag)
         estimate = xs[anchor] + vx * (age[anchor] + lag + frames)
-        hit = _reflect(float(estimate), 8, 152)
+        hit = reflect(float(estimate), 8, 152)
         return hit, frames, vy
 
     def _wall(self, obs: np.ndarray) -> np.ndarray:
@@ -279,7 +274,7 @@ class Breakout(_Paddle):
         ])
         velocities = np.array([-1.0, 1.0]) * min(2, vy)
         ray = x + velocities[:, None, None] * (distance / vy)
-        bounced = _reflect(ray, 8, 152)
+        bounced = reflect(ray, 8, 152)
         left, right = abs(bounced - self._columns[cols]).min(axis=(1, 2))
         sector = round(x / 4)
         tried = self._tried

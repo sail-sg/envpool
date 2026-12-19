@@ -23,6 +23,7 @@ from envpool.atari._cubes import Qbert
 from envpool.atari._diving import Seaquest
 from envpool.atari._freeway import Freeway
 from envpool.atari._invaders import SpaceInvaders
+from envpool.atari._letters import Hangman
 from envpool.atari._maze import MsPacman
 from envpool.atari._numbers import BasicMath, HumanCannonball
 from envpool.atari._othello import Othello
@@ -42,6 +43,7 @@ GAMES: tuple[type[Atari], ...] = (
     MontezumaRevenge,
     BasicMath,
     Bowling,
+    Hangman,
     HumanCannonball,
     TicTacToe3d,
     Freeway,

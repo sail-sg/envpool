@@ -126,10 +126,10 @@ Scores and outcomes can vary by platform.
 
 ### Atari
 
-In Montezuma's Revenge, both controllers cleared 23 pyramids. On the
-same starts, the one playing at 60 Hz picked up 11 extra jewels per
-game on average. See the [Atari comparison](atari.md) for all eight
-games, including times to full score in Pong and Breakout.
+Through 22 pyramids of Montezuma's Revenge, the player using raw
+frames saved an average of two minutes. It cleared a 23rd pyramid in
+every game. See [what changed across eight Atari games](atari.md),
+including which paddle controllers reached full score sooner.
 
 ### Gymnasium MuJoCo
 

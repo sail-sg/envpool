@@ -31,6 +31,7 @@ from envpool.atari.heuristic import (
     Breakout,
     Enduro,
     Freeway,
+    Hangman,
     HumanCannonball,
     MontezumaRevenge,
     MsPacman,
@@ -50,20 +51,28 @@ from envpool.registration import make_gymnasium
 
 
 def play_for(
-    policy: Atari, frames: int, observe: Callable[[InfoDict], None]
-) -> Episode:
-    """Play through a game objective that repeats until timeout or death."""
+    policy: Atari,
+    frames: int,
+    observe: Callable[[InfoDict], None],
+    *,
+    seed: int = 0,
+    games: int = 1,
+) -> list[Episode]:
+    """Play on one console and observe every reset and step."""
     options = dict(policy.env_options, max_episode_steps=frames // policy.skip)
-    with closing(make_gymnasium(policy.task, seed=0, **options)) as env:
-        initial = env.reset()
-        observe(initial[1])
+    runs = []
+    with closing(make_gymnasium(policy.task, seed=seed, **options)) as env:
 
         def step(action: np.ndarray, ids: np.ndarray) -> GymnasiumStepReturn:
             transition = env.step(action, ids)
             observe(transition[-1])
             return transition
 
-        return rollout(policy, [0], initial, step)[0]
+        for _ in range(games):
+            initial = env.reset()
+            observe(initial[1])
+            runs.extend(rollout(policy, [seed], initial, step))
+    return runs
 
 
 def _white_discs(ram: np.ndarray) -> int:
@@ -160,30 +169,50 @@ class AtariHeuristicTest(parameterized.TestCase):
             if not counts or v != counts[-1]:
                 counts.append(v)
 
-        episode = play_for(policy, frames, watch)
+        (episode,) = play_for(policy, frames, watch)
         self.assertIn(event, set(pairwise(counts)), episode)
         self.assertGreaterEqual(episode.score, score)
         self.assertEqual(episode.outcome, "time_limit", episode)
 
+    @parameterized.named_parameters(_players((Hangman,)))
+    def test_new_words(self, player: Hangman) -> None:
+        """Solve different puzzles. A fresh pool always gets the same word."""
+        lengths = set()
+
+        def finish(info: InfoDict) -> None:
+            if info["terminated"][0]:
+                ram = info["ram"][0]
+                # Six revealed cells, including trailing spaces (letter 26).
+                self.assertEqual(ram[0xFD - 128], 0b111111)
+                letters = ram[0xF3 - 128 : 0xF9 - 128]
+                lengths.add(int(np.count_nonzero(letters != 26)))
+
+        for run in play_for(player, 2000, finish, seed=5, games=3):
+            self.assertEqual((run.score, run.outcome), (1, "game_over"), run)
+        self.assertEqual(lengths, {4, 5, 6})
+
     @parameterized.named_parameters(_players((MontezumaRevenge,)))
     def test_pyramids(self, player: MontezumaRevenge) -> None:
         """Clear each distinct Montezuma's Revenge pyramid without dying."""
-        clears = room = lives = 0
+        clears = room = lives = spiders = 0
 
         def visit(info: InfoDict) -> None:
-            nonlocal clears, room, lives
+            nonlocal clears, room, lives, spiders
             previous, room = room, int(info["ram"][0, 3])
             # The level counter saturates after the second clear.
             # Count actual trips from the treasury back to the entrance.
             clears += previous == 15 and room == 1
+            if room == 19 and info["reward"][0] == 3000:
+                spiders += 1
             current = int(info["lives"][0])
             if current < lives:
                 self.fail(f"Lost a life in room {room} after {clears} clears")
             lives = current
 
-        episode = play_for(player, 15000, visit)
+        (episode,) = play_for(player, 15000, visit)
         self.assertEqual(clears, 3, episode)
-        self.assertGreaterEqual(episode.score, 50000)
+        self.assertEqual(spiders, 1)  # Used the sword on the third pyramid.
+        self.assertGreaterEqual(episode.score, 60000)
         self.assertEqual(episode.outcome, "time_limit")
 
     @parameterized.named_parameters(
@@ -215,7 +244,11 @@ class AtariHeuristicTest(parameterized.TestCase):
             done = info["terminated"].astype(bool)
             results.extend(map(read, info["ram"][done]))
 
-        runs = check_heuristic(policy, (0, second), record_info=finish)
+        # Play a fresh console and a reused one. In Surround, resetting
+        # twice puts the light cycle on a different course.
+        runs = check_heuristic(
+            policy, (31, second), record_info=finish, repeat_reset=True
+        )
         self.assertEqual(results, [final] * 3)
         self.assertEqual([r.score for r in runs], [score, score], runs)
 

@@ -1,9 +1,8 @@
 # What changes when you play Atari from raw frames?
 
-The biggest difference showed up in Space Invaders. The RGB player
-cleared 11–65 waves from the same six starts where the default player
-cleared 1–5. In Montezuma's Revenge, both cleared 23 pyramids. The
-difference there was how many jewels the player took out of each one.
+In Montezuma's Revenge, both players made it through 22 pyramids in
+every game. The player on raw frames always got there sooner. On
+average it saved two minutes, enough to clear a 23rd pyramid.
 
 Try either version with a wheel built from this branch.
 
@@ -32,31 +31,56 @@ starts in the same game state.
 |---|---:|---:|---:|---|
 | Pong | +21 | +21 | +21 | Won 21–0 |
 | Breakout | 864 | 864 | 864 | Cleared both walls |
-| Enduro | 653 ± 135 | 1,242 ± 123 | 1,398 | Met the passing quota four days running |
-| Qbert | 23,417 ± 330 | 32,050 ± 0 | 32,050 | Painted seven pyramids |
-| Ms. Pac-Man | 5,098 ± 978 | 12,434 ± 6,551 | 12,531 | Cleared two mazes |
-| Seaquest | 6,667 ± 1,324 | 17,740 ± 0 | 17,740 | Returned five full loads of divers |
-| Space Invaders | 2,585 ± 648 | 17,285 ± 11,185 | 41,920 | Cleared 65 waves in 30 minutes |
-| Montezuma’s Revenge | 297,057 ± 8,265 | 307,900 ± 7,953 | 289,400 | Cleared 23 pyramids without losing a life |
+| Enduro | 731 ± 188 | 1,177 ± 183 | 1,398 | Met the passing quota four days running |
+| Qbert | 23,283 ± 334 | 32,050 | 32,050 | Painted seven pyramids |
+| Ms. Pac-Man | 5,516 ± 1,001 | 12,401 ± 6,756 | 12,531 | Cleared two mazes |
+| Seaquest | 5,335 ± 1,445 | 17,740 | 17,740 | Returned five full loads of divers |
+| Space Invaders | 2,332 ± 820 | 16,363 ± 14,525 | 41,920 | Cleared 65 waves in 30 minutes |
+| Montezuma’s Revenge | 346,537 ± 10,448 | 374,800 ± 8,755 | 365,300 | Cleared 23 pyramids without losing a life |
 
-The first two score columns show the mean ± population standard
-deviation across starts, including every loss. The third column uses
-the single deterministic bare start. Discrete and continuous controls
-scored the same. For the paddle games they took different amounts of
-time to finish.
+We tried **every opening the default reset can deal on a fresh console**
+(1–30 startup frames). The last frame presses FIRE when the action
+set includes it. The first two columns show the mean ± population
+standard deviation over those 30 openings, including losses. We omit
+± when every return was the same. The third column is
+a single deterministic start on a fresh console. Resetting a console
+you've been playing can give you other starts.
 
-In Pong, Breakout and Montezuma we tested all 30 startup durations.
-For the five other games we used seeds 9,303,017–9,303,022. Each of the eight also ran in native EnvPool on Linux x86-64 with an
-independent ALE 0.12.1 matching every transition.
+Discrete and continuous controls reached the same scores and milestones
+on every opening. In total, that's 976 full games in native EnvPool
+on Linux x86-64. An independent ALE 0.12.1 matched every transition.
 
-In Ms. Pac-Man, gray cleared the first maze every time. With the same
-starts, RGB twice fell short of the first clear and once cleared six
-mazes. In Space Invaders, every matched RGB game went further. Only
-one of the six made it to 65 waves. In Enduro, Qbert and Seaquest the scores
-also reflect tuning the player to each input.
+Raw beat the default score on every matched opening in five games.
+In Space Invaders this meant at least three extra waves, even though
+just seven of the 30 made it to wave 65. In Ms. Pac-Man raw sometimes
+cleared six mazes, but got through the first only 22 times. The gray
+player cleared it all 30 times.
 
-Beyond the two paddle games, the score search is still open. Published returns with a
-30-minute budget give us stronger targets for default play.
+These results measure color, resolution, time between actions and the
+player tuned for each setting together. To compare the two players
+from the same opening, make a fresh environment for each.
+
+```python
+from contextlib import closing
+
+import envpool
+from envpool.atari.heuristic import MontezumaRevenge
+from envpool.heuristic import rollout
+
+seed = 8_910_633
+for raw in (False, True):
+    player = MontezumaRevenge(raw=raw)
+    options = dict(player.env_options, noop_max=30, use_fire_reset=True)
+    env = envpool.make_gymnasium(player.task, seed=seed, **options)
+    with closing(env):
+        print(rollout(player, [seed], env.reset(), env.step)[0])
+```
+
+A seed can pick a different opening on a different C++ standard library.
+The two players will still get the same opening on your machine.
+
+Beyond the two paddle games, the score search is still open. Published
+returns with a 30-minute budget give us stronger targets for default play.
 [The MuZero preprint's no-op evaluation](https://arxiv.org/pdf/1911.08265#page=17)
 includes about 2,382 in Enduro, 243,401 in Ms. Pac-Man and 74,335 in
 Space Invaders. In the
@@ -99,14 +123,16 @@ or use `agent.start()` to get a player for a single unbatched stream.
 
 ## Where do the extra points in Montezuma come from?
 
-The two players cleared 23 pyramids in every game. Across matched
-starts, the RGB player collected an extra 11.3 jewels per game on
-average. Each jewel is worth a thousand points.
+When each player leaves its 22nd treasury, raw is ahead by an
+average of 5,133 points, all from picking up more jewels. Most of
+its advantage comes later. It clears another pyramid in the time
+it saved getting between treasure rooms. By the end of the half
+hour the lead has grown to 28,263 points. Neither player lost a
+life in any of the 122 games.
 
-After the third pyramid the layout repeats. To keep CI short, the
-regular test plays through the three distinct layouts. Within 15,000
-frames it must leave all three treasure rooms, earn at least 50,000
-points and keep every life.
+After the third pyramid the layout repeats. In CI the player must
+clear the three distinct layouts, use the sword to kill the spider
+and earn at least 60,000 points within 15,000 frames, without dying.
 
 ## Other games
 
@@ -120,6 +146,7 @@ points and keep every life.
 | Surround | +10 | Wins all ten rounds |
 | Othello | +64 | Ends with a white disc on every square |
 | Video Checkers | +1 | Takes every white piece |
+| Hangman | +1 | Fills in every blank |
 | 3D Tic-Tac-Toe | +1 | Completes a line of four X's before the computer |
 
 In Basic Math, reset presses FIRE and submits a blank answer to the first
@@ -158,10 +185,13 @@ pause (28 frames), crossing 34 finishes no earlier than frame 8,043 of
 8,192. Another crossing would take at least 200 more frames.
 
 In Boxing, watch the opponent after he gets hit. He travels across our
-body, right into the path of our other glove. In Surround, drawing a
-long line between the two players can win the round. To pick which side
-to keep, the player tries following each wall and counts how many
-squares it can visit without hitting its own trail.
+body, right into the path of our other glove.
+
+In Surround, drawing a line from wall to wall puts the players
+on separate sides. We take one more step into the opponent's
+territory whenever we can still get to the end of that line
+first. The regular test includes a second reset where our
+previous strategy boxed itself in and conceded a point.
 
 The Othello player looks one move ahead. For each place it could put
 a white disc, it counts the legal replies. It penalizes moves that
@@ -173,3 +203,10 @@ In Video Checkers, the computer has to take a jump if it's offered.
 Once ahead, the player offers trades. It looks three moves ahead early
 on and five in the endgame, playing out forced captures from there.
 It took between 117 and 187 seconds to capture the last white piece.
+
+All fresh starts in Hangman give you BROWN. Try playing again
+on the same console to see the policy narrow down a different word.
+For instance, revealing an I in a six-letter word rules out O and U
+in Game 1. We used the console's RESET switch in ALE to deal all
+128 words. The player solved every one with both controls. In CI
+it plays three words of different lengths.

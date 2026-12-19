@@ -114,6 +114,7 @@ py_library(
         "_diving.py",
         "_freeway.py",
         "_invaders.py",
+        "_letters.py",
         "_maze.py",
         "_numbers.py",
         "_othello.py",

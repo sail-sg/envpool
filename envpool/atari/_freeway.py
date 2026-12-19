@@ -21,6 +21,7 @@ from functools import lru_cache
 import numpy as np
 
 from envpool.atari._controller import DOWN, NOOP, UP, JoystickSequence
+from envpool.atari._paths import crossing
 
 
 @lru_cache(maxsize=8192)
@@ -43,31 +44,6 @@ def _road(t: int) -> int:
     return ~traffic
 
 
-def _crossing(t: int, height: int) -> Iterator[int]:
-    """Expand all reachable heights, then trace the earliest path back."""
-    reachable = 1 << height
-    advanced = []
-    while reachable and reachable.bit_length() <= 178:
-        stay = up = reachable
-        for _ in range(4):
-            safe = _road(t)
-            stay &= safe
-            up = (up & safe) << 1
-            t += 1
-        reachable = stay | up
-        advanced.append(up)
-    if reachable:
-        path = []
-        bird = 1 << (reachable.bit_length() - 1)
-        for up in reversed(advanced):
-            if bird & up:
-                path.append(UP)
-                bird >>= 4
-            else:
-                path.append(NOOP)
-        yield from reversed(path)
-
-
 class Freeway(JoystickSequence):
     """Start each crossing when the chicken steps off the curb."""
 
@@ -88,5 +64,8 @@ class Freeway(JoystickSequence):
             light = int(self.obs[-1, 74:76, 23:26].sum())
             y = 6 + round((light - 876) / 64)
             if 6 < y <= 10:
-                yield from _crossing(start + self.skip * self.step, y)
+                t = start + self.skip * self.step
+                path = crossing(_road, y, 178, UP, range(t, 8192, self.skip))
+                if path:
+                    yield from path
             yield UP
