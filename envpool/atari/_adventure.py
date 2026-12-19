@@ -28,6 +28,7 @@ from itertools import product
 import numpy as np
 
 from envpool.atari._controller import FIRE, LEFT, JoystickSequence, direction
+from envpool.atari._vision import coverage
 
 type _Point = tuple[int, int]
 
@@ -37,15 +38,9 @@ _GOLD, _BLACK, _TREASURE = 192, 0, 110  # The bridge is also purple.
 _ROSE = 109  # Both the black key's room and the magnet's room.
 
 
-def _coverage(starts: np.ndarray, width: int, screen: int) -> np.ndarray:
-    """Fraction of each output pixel painted by a given interval."""
-    edges = np.linspace(0, screen, 85, dtype=np.float32) - starts[:, None]
-    return np.diff(edges.clip(0, width)).astype(np.float32) * (84 / screen)
-
-
 # Sample four rows and a column entirely inside each 4 × 8 masonry block.
-_BRICKS_X = _coverage(np.arange(0, 160, 4), 4, 160)
-_BRICKS_Y = _coverage(np.arange(14, 110, 8), 8, 125)
+_BRICKS_X = coverage(np.arange(0, 160, 4), 4, 160)
+_BRICKS_Y = coverage(np.arange(14, 110, 8), 8, 125)
 _FIRST = (_BRICKS_Y > 0.999).argmax(axis=1)
 _LAST = 83 - (_BRICKS_Y[:, ::-1] > 0.999).argmax(axis=1)
 _ROWS = np.stack((_FIRST, _FIRST + 1, _LAST - 1, _LAST))
@@ -55,8 +50,8 @@ _Y, _X = np.ogrid[:96, :160]
 
 @cache
 def _stamp(w: int, h: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    u = _coverage(_X[0] - w // 2, w, 160)
-    v = _coverage(14 + _Y[:, 0] - h / 2, h, 125)
+    u = coverage(_X[0] - w // 2, w, 160)
+    v = coverage(14 + _Y[:, 0] - h / 2, h, 125)
     norm = (v**2).sum(1)[:, None] * (u**2).sum(1)
     return u, v, norm
 

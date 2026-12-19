@@ -22,6 +22,7 @@ from envpool.atari._checkers import VideoCheckers
 from envpool.atari._controller import Atari
 from envpool.atari._cubes import Qbert
 from envpool.atari._diving import Seaquest
+from envpool.atari._flags import FlagCapture
 from envpool.atari._freeway import Freeway
 from envpool.atari._invaders import SpaceInvaders
 from envpool.atari._letters import Hangman, WordZapper
@@ -54,4 +55,5 @@ GAMES: tuple[type[Atari], ...] = (
     VideoCheckers,
     WordZapper,
     Adventure,
+    FlagCapture,
 )

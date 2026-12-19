@@ -19,6 +19,12 @@ from collections.abc import Callable
 import numpy as np
 
 
+def coverage(starts: np.ndarray, width: int, screen: int) -> np.ndarray:
+    """Fraction of each of the 84 output pixels painted by a sprite."""
+    edges = np.linspace(0, screen, 85, dtype=np.float32) - starts[..., None]
+    return np.diff(edges.clip(0, width)).astype(np.float32) * (84 / screen)
+
+
 def phase_detector(
     centers: np.ndarray, pitch: int
 ) -> Callable[[np.ndarray], float]:

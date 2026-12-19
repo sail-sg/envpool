@@ -297,6 +297,41 @@ ALE matched the images, rewards, lives and end flags, including the
 final transition. It took 1,633–1,725 game frames from the first input.
 There may be faster routes.
 
+## Can you find the flag on the other 60 squares?
+
+In a 35-point game we first found a flag four squares east and two
+south of home. We found every subsequent flag **one step** from
+home, alternately south and north. The board wraps. Each was a
+new round and a new capture under the [75-second game rules](https://www.atariage.com/manual_html_page.php?SoftwareLabelID=183).
+That score relies on learning where flags tend to recur at a
+particular walking pace. Take longer on a hunt and this prediction
+can fail, so the player checks each guess and reads the new clue.
+
+You can use [the player's chart](../../envpool/atari/_flags.py)
+to find a flag **anywhere on the board in at most four digs**.
+Start in the top left. If you get a 4, dig at the square marked 4.
+If that square shows a ↙, dig at 4↙. There, a bomb would send
+you back to the start. Walk to 4↙# and dig up your flag.
+
+```sh
+python examples/heuristic FlagCapture-v5 --episodes 1
+```
+
+We learned the clues from pictures and confirmed the flag locations
+by going there and scoring. Watch for a ghost image right as you
+dig. You can see the **previous** clue at your **new** square,
+even in one frame of the raw game. Hold the button down for a
+second look.
+
+With the default gray observations, both joysticks earned 35 points
+in each of the 30 fresh openings. Independent ALE matched each step.
+We also handed the same player 126 games in progress, just after a
+score. Its next flag was on each of the 63 squares once per joystick.
+It found them all in one to four digs (96–460 frames to score).
+The [Atari Compendium](https://www.ataricompendium.com/game_library/high_scores/high_scores_vcs.html)
+lists a score of 16 for Game 8 on difficulty B. Hardware and controls
+differ. We don't know the game's maximum.
+
 ## Other games
 
 | Game | Return | Outcome across all 30 openings in each action mode |

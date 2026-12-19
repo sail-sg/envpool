@@ -113,6 +113,7 @@ py_library(
         "_controller.py",
         "_cubes.py",
         "_diving.py",
+        "_flags.py",
         "_freeway.py",
         "_invaders.py",
         "_letters.py",

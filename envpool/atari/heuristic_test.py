@@ -30,6 +30,7 @@ from envpool.atari.heuristic import (
     Boxing,
     Breakout,
     Enduro,
+    FlagCapture,
     Freeway,
     Hangman,
     HumanCannonball,
@@ -112,6 +113,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             (Pong, 2, {(21, "win")}, 15000),
             (Breakout, 2, {(864, "empty_wall")}, 36000),
             (Adventure, 2, {(1, "chalice_home")}, 2000),
+            (FlagCapture, 8, {(35, "game_over")}, 4648),
             # Default reset submits a blank answer to problem one.
             (BasicMath, 2, {(9, "game_over")}, 3500),
             # With seed 1590, FIRE is the first input after reset.
@@ -125,14 +127,14 @@ class AtariHeuristicTest(parameterized.TestCase):
             (Bowling, 1590, {(267, "game_over"), (257, "game_over")}, 6500),
         )
     )
-    def test_full_score(
+    def test_scored_game(
         self,
         policy: Atari,
         second: int,
         results: set[tuple[float, str]],
         frame_limit: int,
     ) -> None:
-        """Reach each game's best attainable score and finish in time."""
+        """Finish the game and collect the expected return."""
         # The raw games have a single deterministic opening.
         runs = (
             policy.evaluate([0])
