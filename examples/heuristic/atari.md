@@ -37,7 +37,7 @@ starts in the same game state.
 |---|---:|---:|---:|---|
 | Pong | +21 | +21 | +21 | Won 21–0 |
 | Breakout | 864 | 864 | 864 | Cleared both walls |
-| Enduro | 731 ± 188 | 1,177 ± 183 | 1,398 | Fell two cars short on day five |
+| Enduro | **2,415.37 ± 0.80** | **2,415.43 ± 0.76** | **2,414** | Reached the score ceiling without a collision |
 | Qbert | 23,283 ± 334 | 32,050 | 32,050 | Painted seven pyramids |
 | Ms. Pac-Man | 5,516 ± 1,001 | 12,401 ± 6,756 | 12,531 | Cleared two mazes |
 | Seaquest | 5,335 ± 1,445 | 17,740 | 17,740 | Returned five full loads of divers |
@@ -56,7 +56,7 @@ Discrete and continuous controls reached the same scores and milestones
 on every opening. In total, that's 976 full games in native EnvPool
 on Linux x86-64. An independent ALE 0.12.1 matched every transition.
 
-Raw beat the default score on every matched opening in five games.
+Raw beat the default score on every matched opening in four games.
 In Ms. Pac-Man raw sometimes cleared six mazes, but got through
 the first only 22 times. The gray player cleared it all 30 times.
 
@@ -83,11 +83,12 @@ for raw in (False, True):
 A seed can pick a different opening on a different C++ standard library.
 The two players will still get the same opening on your machine.
 
-Beyond the two paddle games, the score search is still open. Published
+Pong, Breakout and Enduro attain their score ceilings. The other five remain open. Published
 returns with a 30-minute budget give us stronger targets for default play.
 [The MuZero preprint's no-op evaluation](https://arxiv.org/pdf/1911.08265#page=17)
 includes about 2,382 in Enduro, 243,401 in Ms. Pac-Man and 74,335 in
-Space Invaders. In the
+Space Invaders. The [original Nature evaluation data](https://static-content.springer.com/esm/art%3A10.1038%2Fs41586-020-03051-4/MediaObjects/41586_2020_3051_MOESM2_ESM.zip)
+include a higher peak mean of 75,995 in Space Invaders. In the
 [Agent57 results](https://proceedings.mlr.press/v119/badia20a/badia20a-supp.pdf#page=16),
 R2D2 (Bandit) scores about 788,781 in Qbert and 999,999 in Seaquest.
 Observation histories, action sets and reset procedures differ across
@@ -99,6 +100,44 @@ Ms. Pac-Man's on-screen score can differ by one point from the
 In the bare game, eating a ghost at 9,990 brings the score to 10,390
 and earns an extra life. The game remembers the award with a bit in
 the ones digit. ALE reads that digit too and returns 401 for the bite.
+
+## How much of Enduro do you need to see?
+
+Try `python examples/heuristic Enduro-v5 --raw --episodes 1`. Keep an
+eye on the last car. We earn point 2,414 on frame 108,000.
+
+For the table above we covered the screen except for one horizontal
+line across the road. Within nine seconds we covered that too. Across
+all 122 half-hour races we never hit a car or the shoulder.
+
+The driver knows Enduro's rules, including how steering affects
+future traffic. It infers the race clock and traffic sequence by
+watching cars cross that line. Then it plans its steering so every
+new car appears in an outside lane, leaving room to pass on either side.
+
+You earn 2,300 for meeting the quotas on days one through eight.
+You'll have about 25 seconds of day nine to pass the last few cars.
+Once the previous day's quota is met, the driver eases off to arrive
+with four cars ready to count. A one-tick brake on day nine can also
+delay a scenery scroll, giving traffic one more frame to move.
+
+How many cars could you possibly pass in the time left? Even if you
+could drive right through them, you’d still have to wait for them to
+scroll to the rear. [Calculate the upper bound](enduro_limit.py) with
+just NumPy. Here's the result for every fresh opening.
+
+| Startup frames | Most default can score | Most RGB can score |
+|---|---:|---:|
+| 0 | | 2,414 |
+| 1–5 | 2,414 | 2,414 |
+| 6 | 2,414 | 2,415 |
+| 7–12 | 2,415 | 2,415 |
+| 13 | 2,415 | 2,416 |
+| 14–30 | 2,416 | 2,416 |
+
+Both sticks attain every entry. The [previous player](https://github.com/sail-sg/envpool/blob/159ccea1/envpool/atari/_road.py)
+gained 446 points on average from switching to RGB on matched starts.
+Now the two players differ by one car on just two starts.
 
 ## When should you hold fire in Space Invaders?
 

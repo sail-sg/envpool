@@ -146,7 +146,6 @@ class AtariHeuristicTest(parameterized.TestCase):
     @parameterized.named_parameters(
         _players(
             # Game, counter, transition, frame budget, minimum score.
-            (Enduro, 45, (1, 2), 13312, 200),  # Pass 200 cars. See day 2.
             (Qbert, 57, (1, 2), 6000, 8000),  # Paint two pyramids.
             (MsPacman, 119, (154, 0), 6200, 2000),  # Start a new maze.
             (Seaquest, 60, (0, 1), 2400, 800),  # Unload six divers.
@@ -174,6 +173,31 @@ class AtariHeuristicTest(parameterized.TestCase):
         self.assertTrue(completed, episode)
         self.assertGreaterEqual(episode.score, score)
         self.assertEqual(episode.outcome, "time_limit", episode)
+
+    @parameterized.named_parameters(_players((Enduro,)))
+    def test_clear_lane(self, player: Enduro) -> None:
+        """Make the passing quota without a skid, then score to the limit."""
+        # Drive to the last frame once to cover the photo finish. In the
+        # other modes check the quota by halfway through the first day.
+        full = not player.raw and not player.continuous
+        target = 200
+        day = 0
+
+        def watch(info: InfoDict) -> None:
+            nonlocal target, day
+            ram = info["ram"][0]
+            if full and not day:
+                startup = 255 - int(ram[48])
+                target = 2414 + (startup >= 7) + (startup >= 14)
+            day = int(ram[45])
+            self.assertEqual(ram[35], 0)  # Car or shoulder contact.
+
+        frames = 108000 if full else 6656
+        (run,) = play_for(player, frames, watch)
+        self.assertEqual(day, 9 if full else 1, run)
+        self.assertEqual(run.score, target, run)
+        self.assertEqual(run.steps, frames // player.skip, run)
+        self.assertEqual(run.outcome, "time_limit", run)
 
     @parameterized.named_parameters(_players((SpaceInvaders,)))
     def test_victory_shot(self, player: SpaceInvaders) -> None:
