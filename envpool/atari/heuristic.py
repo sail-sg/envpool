@@ -14,6 +14,7 @@
 
 """Play single-player Atari from public screen observations."""
 
+from envpool.atari._adventure import Adventure
 from envpool.atari._board import TicTacToe3d
 from envpool.atari._bowling import Bowling
 from envpool.atari._boxing import Boxing
@@ -52,4 +53,5 @@ GAMES: tuple[type[Atari], ...] = (
     Othello,
     VideoCheckers,
     WordZapper,
+    Adventure,
 )

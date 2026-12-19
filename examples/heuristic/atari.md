@@ -261,6 +261,42 @@ We check the side prizes separately so a lucky haul in the treasury
 can't hide a missed jewel in the dark room. We also check each lost
 life against the shortcut and make sure the player earns lives back.
 
+## How do you get through Adventure's blue maze?
+
+Come in from below carrying the black key. Of the five doorways you can reach,
+take the first on your right as you enter. Do the same in the next
+room, even as the screen wraps back on itself. Use the other hand
+in the room with the bridge. On the way home, reverse those rules.
+
+You'll come to a solid blue wall with a rail on either side of you.
+Go up between the rails. **You'll disappear.** The wall and your
+square are the same shade of blue. Keep walking. Watch the black key
+in your hand go through first.
+
+The player counts steps until it can see itself again. To measure how
+often Adventure reads the joystick, try pressing left for just one game
+frame at different times. Two times out of three, nothing happens. On
+default settings you hold each input for four frames, so every three
+presses give you four steps. You can even tell which press will give
+you two steps. Walk left as you start. Find the gray image with two
+adjacent squares where your character should be. Count two presses
+forward from there.
+
+Try this on a wheel containing the [screen height fix](../../docs/env/atari.rst#env-wrappers).
+
+```sh
+python examples/heuristic Adventure-v5 --episodes 1
+```
+
+We mapped the rooms and measured movement from public images and
+joystick presses. We used the [cartridge instructions](https://www.atariage.com/2600/manuals_old/adventure.html)
+for the rules. This player knows how to solve the first kingdom on
+default settings. It brought the chalice home and got the maximum
+return (+1) on all 30 fresh openings with either stick. Independent
+ALE matched the images, rewards, lives and end flags, including the
+final transition. It took 1,633–1,725 game frames from the first input.
+There may be faster routes.
+
 ## Other games
 
 | Game | Return | Outcome across all 30 openings in each action mode |

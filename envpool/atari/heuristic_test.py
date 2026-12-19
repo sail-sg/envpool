@@ -23,6 +23,7 @@ from absl.testing import absltest, parameterized
 
 import envpool.atari.registration  # noqa: F401
 from envpool.atari.heuristic import (
+    Adventure,
     Atari,
     BasicMath,
     Bowling,
@@ -110,6 +111,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             # history when the first slot retires.
             (Pong, 2, {(21, "win")}, 15000),
             (Breakout, 2, {(864, "empty_wall")}, 36000),
+            (Adventure, 2, {(1, "chalice_home")}, 2000),
             # Default reset submits a blank answer to problem one.
             (BasicMath, 2, {(9, "game_over")}, 3500),
             # With seed 1590, FIRE is the first input after reset.
