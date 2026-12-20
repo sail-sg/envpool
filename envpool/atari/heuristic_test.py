@@ -623,11 +623,13 @@ class AtariHeuristicTest(parameterized.TestCase):
             # In the treasury the whole room is lit as we fall.
             if pay >= 1000 and _patch(obs, 10, 88, 140, 102).any(axis=0).all():
                 vault = True
-            else:
-                if vault and home:
-                    clears.append(points)
-                    points, vault = 0, False
+            if not vault:
                 points += pay
+            elif home:
+                # With action repeat, the final treasury payout and the
+                # return to the entrance can happen on the same step.
+                clears.append(points)
+                points, vault = 0, False
             current = int(info["lives"][0])
             if not initial_lives:
                 initial_lives = current
