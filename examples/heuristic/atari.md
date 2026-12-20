@@ -1007,3 +1007,26 @@ position, including piece types and colors. Starting from each observed
 board, we enumerated legal move pairs with python-chess and looked for
 the resulting boards in the gray observations. This recovered the game
 above, right through checkmate, without consulting the player's book.
+
+## Hit the same color twice in Carnival
+
+Watch the wheel above the targets as the score changes. Two hits on the
+same color pay an extra 600. The color when you press fire can be quite
+different. Animals shot between pipe hits don't break the chain.
+
+[The player](../../envpool/atari/_carnival.py) uses the moving shelf as
+a clock. A double image of an animal tells it the shelf moved between
+the two frames in an observation. It aims at the end of a spoke and
+predicts the color that will be on screen when it scores. We checked
+these predictions against 1,949 real shots.
+
+Both joysticks averaged **9,654** (SD 92, range 9,430–9,730) across
+the 30 starts. In every game the gallery emptied, the eight pipes paid
+the full 5,800, the sign paid 500 and the remaining bullets paid 1,950.
+ALE 0.12.1 ended every game during that payout. We saw no second rack.
+
+Those were our goals for a clear. Among strategies that met them we
+optimized score on ten development starts. After the last improvement
+we tried 116 more distinct shot sequences in qualifying without a gain.
+Leaving a rack uncleared can bring out more animals. These scores don't
+establish an upper bound.

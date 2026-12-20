@@ -14,6 +14,7 @@
 
 """Check scores and milestones in real games from reset."""
 
+import itertools
 from collections import Counter
 from collections.abc import Callable
 from contextlib import closing
@@ -32,6 +33,7 @@ from envpool.atari.heuristic import (
     Bowling,
     Boxing,
     Breakout,
+    Carnival,
     Enduro,
     FlagCapture,
     Freeway,
@@ -436,6 +438,24 @@ class AtariHeuristicTest(parameterized.TestCase):
             else:
                 self.assertGreaterEqual(run.score, target, run)
                 self.assertEqual(run.outcome, "time_limit", run)
+
+    @parameterized.named_parameters(_players((Carnival,)))
+    def test_clear_gallery(self, player: Carnival) -> None:
+        """Collect all seven same-color pipe bonuses and cash out."""
+        prizes = []
+
+        def watch(info: InfoDict) -> None:
+            if delta := info["reward"][0]:
+                prizes.append(delta)
+
+        (run,) = play_for(player, 6000, watch)
+        self.assertEqual(prizes.count(800), 7)
+        self.assertIn(500, prizes)
+        # After the very last target, pay out for the unused bullets.
+        payout = itertools.takewhile(lambda p: p in (50, 100), reversed(prizes))
+        self.assertEqual(sum(payout), 39 * 50)
+        self.assertGreaterEqual(run.score, 9400)
+        self.assertEqual(run.outcome, "game_over")
 
     @parameterized.named_parameters(_players((Hangman,)))
     def test_new_words(self, player: Hangman) -> None:
