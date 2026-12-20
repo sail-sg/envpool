@@ -570,6 +570,82 @@ We played through the end on all 30 openings with both controls.
 Try `use_fire_reset=False` and `noop_max=0`. You get to aim that
 first shot yourself. The same policy then wins 8–0.
 
+## Would you leave a catch to the other worker in Lost Luggage?
+
+The orange bag is about to fall straight into the left worker's hands.
+There's another bag. What would you press?
+
+| Horizontal position | 76 | 92 | 108 |
+|---|---|---|---|
+| A little way above you | | Orange | |
+| At head height | Blue | Left worker | Right worker |
+
+You have two moves to get both bags. Try it in EnvPool (Linux x86-64).
+
+```python
+import envpool
+import numpy as np
+
+from envpool.atari.heuristic import LostLuggage
+
+player = LostLuggage()
+env = envpool.make_gymnasium(player.task, seed=32140124, render_mode="rgb_array")
+obs, _ = env.reset()
+act = player.start()
+for step in range(5650):
+    obs = env.step(np.array([act(obs[0], step)]))[0]
+
+photo = env.render()[0]  # See the two bags.
+button = 4  # ALE joystick. Try 4 (left), 3 (right) or 0 (let go).
+first = env.step(np.array([player.actions.index(button)]))[1]
+second = env.step(np.array([0]))[1]  # Let go.
+print(first + second)
+env.close()
+```
+
+<details>
+<summary>What happened over those eight frames?</summary>
+
+| First move | Blue bag | Orange bag | Points paid |
+|---|---|---|---:|
+| Let go | Still falling | Caught | 43 |
+| Right | Still falling | Still falling | 0 |
+| Left | Caught by the left worker | Caught by the right worker | 86 |
+
+One tap left moves both workers 16 pixels. The right worker ends up
+where the left worker was. The game pays out on frames five and eight.
+The player presses up-left here, which also gets both bags.
+
+</details>
+
+The player recognizes a moving bag from what's left of its handle and
+body after two video frames have been pooled. From the last two sightings
+it estimates how fast the bag is falling and whether it's headed left or
+right. Say we press left now. How soon could **either worker** get a
+hand to that bag? The player works this out for each of the nine buttons
+and gives the lowest bag priority. Accounting for the gap between workers
+made a big difference. The early player would sometimes run right up to
+a bag and let it fall between them.
+
+We used [the game's objective](https://atariage.com/manual_html_page.php?SoftwareID=1122)
+and aimed to collect every suitcase intact. A damaged suitcase can lead
+to a repeat wave and a higher score. Keep an eye on the spare suitcases
+in the bottom left when comparing returns.
+
+* Caught **2,125 bags every game** across all 30 fresh openings on
+  each joystick. Verified each of 85 flights paid for exactly 25 bags.
+  The reserve grew from three to six and never went down.
+* **95,625 points** on screen and in episode return. Here the first
+  flight pays three points per bag and the last pays 87. The manual
+  gives four as the initial value.
+* The last catch was at step 10,649–11,514. No new bags arrived over
+  the rest of the 108,000-frame time limit. We didn't find a higher
+  score with undamaged luggage. A maximum is unknown.
+* Once we could catch every bag, we tuned to unload the last flight
+  sooner. Mean decision count to the last catch fell from 11,640 to
+  11,030 (about 41 seconds saved at 60 Hz). Compared timings on the
+  same openings. Tried 100 more generations after the last speed gain.
+
 ## Other games
 
 | Game | Return | Outcome across all 30 openings in each action mode |

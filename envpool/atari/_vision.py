@@ -15,7 +15,8 @@
 """Spatial filters for locating sprites in an Atari observation."""
 
 from collections.abc import Callable
-from itertools import groupby
+from itertools import groupby, product
+from math import gcd
 
 import numpy as np
 
@@ -60,6 +61,16 @@ def coverage(starts: np.ndarray, width: int, screen: int) -> np.ndarray:
     return np.diff(edges.clip(0, width)).astype(np.float32) * (84 / screen)
 
 
+def _print_axis(
+    edge: np.ndarray, n: int, pitch: int, screen: int
+) -> tuple[np.ndarray, np.ndarray]:
+    lo = (edge * 84 + screen - 1) // screen
+    hi = (edge + pitch * n) * 84 // screen
+    sample = lo[:, None] + np.arange((hi - lo).min())
+    ink = coverage(edge[:, None] + pitch * np.arange(n), pitch, screen)
+    return sample, np.take_along_axis(ink, sample[:, None], axis=2)
+
+
 def print_glyphs(
     glyphs: bytes, left: np.ndarray, top: np.ndarray, row_height: int = 1
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -68,21 +79,110 @@ def print_glyphs(
     Return y and x indices entirely inside each box, and the fraction
     of each pixel covered by ink. Ignore pixels shared with other glyphs.
     """
-
-    def axis(
-        edge: np.ndarray, pitch: int, screen: int
-    ) -> tuple[np.ndarray, np.ndarray]:
-        lo = (edge * 84 + screen - 1) // screen
-        hi = (edge + pitch * 8) * 84 // screen
-        sample = lo[:, None] + np.arange((hi - lo).min())
-        ink = coverage(edge[:, None] + pitch * np.arange(8), pitch, screen)
-        return sample, np.take_along_axis(ink, sample[:, None], axis=2)
-
-    x, u = axis(left, 1, 160)
-    y, v = axis(top, row_height, 210)
+    x, u = _print_axis(left, 8, 1, 160)
+    y, v = _print_axis(top, 8, row_height, 210)
     bits = np.unpackbits(np.frombuffer(glyphs, np.uint8)).reshape(-1, 8, 8)
     stamps = v[:, None].swapaxes(2, 3) @ bits @ u[:, None]
     return y[:, :, None], x[:, None, :], stamps
+
+
+def _alignments(size: int, n: int) -> tuple[np.ndarray, np.ndarray]:
+    # E.g. moving a sprite 40 native pixels across the screen moves
+    # its picture exactly 21 pixels in the observation.
+    edge = np.arange(min(size // gcd(size, 84), size - n + 1))
+    sample, weights = _print_axis(edge, n, 1, size)
+    if not sample.shape[1]:
+        raise ValueError("Include more background around this tiny sprite.")
+    return weights, edge * 84 - size * sample[:, 0]
+
+
+def _pair(high: np.ndarray, low: np.ndarray) -> np.ndarray:
+    return (high.astype(np.int64) << 8) | low
+
+
+# Half a gray level for rounding to uint8. Allow a further 0.03 for
+# roundoff when calculating areas from float32 pixel boundaries.
+_ROUNDING = 0.53
+
+
+class SpriteLocator:
+    """Find a small photographed sprite anywhere in an 84 × 84 image.
+
+    Useful for games where one native pixel can decide a catch. Looks
+    for clear sightings, so expect to miss some poses, occlusions, etc.
+    """
+
+    def __init__(self, photos: np.ndarray, height: int = 210) -> None:
+        """Print each grayscale photo at each possible pixel alignment.
+
+        Photos include a little background. For moving objects, photograph
+        what would survive pooling two consecutive game frames.
+        """
+        rows, self.dy = _alignments(height, photos.shape[1])
+        cols, self.dx = _alignments(160, photos.shape[2])
+        atlas = (
+            rows.swapaxes(1, 2)[:, None, None] @ photos @ cols[None, :, None]
+        )
+        self.layout = atlas.shape[:3]
+        h, w = atlas.shape[-2:]
+        self.stamps = atlas.reshape(-1, h * w)
+        self.offsets = (84 * np.arange(h)[:, None] + np.arange(w)).ravel()
+        self.height = height
+
+        # Index the atlas by four pixels. Pick each to look as
+        # different as possible from those we've already chosen.
+        chosen = [int(self.stamps.var(axis=0).argmax())]
+        nearest = np.full(h * w, np.inf)
+        for _ in range(3):
+            diff = self.stamps - self.stamps[:, [chosen[-1]]]
+            np.minimum(nearest, np.mean(diff**2, axis=0), out=nearest)
+            chosen.append(int(nearest.argmax()))
+        self.probes = [
+            (slice(y, y + 85 - h), slice(x, x + 85 - w))
+            for y, x in (divmod(i, w) for i in chosen)
+        ]
+
+        pixels = self.stamps[:, None, chosen]
+        probes = np.where(
+            list(product((True, False), repeat=4)),
+            np.ceil(pixels - _ROUNDING),
+            np.floor(pixels + _ROUNDING),
+        ).clip(0, 255)
+        codes = probes.astype(np.int64) @ (256 ** np.arange(3, -1, -1))
+        n = len(self.stamps)
+        entries = codes * n + np.arange(n)[:, None]
+        varied = np.ptp(probes, axis=-1) > 0
+        self.keys, self.ids = divmod(np.unique(entries[varied]), n)
+        self.starts = np.zeros(65536, bool)
+        self.starts[self.keys >> 16] = True
+
+    def __call__(
+        self, image: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Return native top, left and photo index of every match."""
+        a, b, c, d = (image[pixel] for pixel in self.probes)
+        first = _pair(a, b)
+        y, x = np.nonzero(self.starts[first] & ((a != b) | (a != c) | (a != d)))
+        code = (first[y, x] << 16) | _pair(c[y, x], d[y, x])
+
+        # One row per (image site, matching atlas entry).
+        end = self.keys.searchsorted(code, "right")
+        count = end - self.keys.searchsorted(code)
+        site = np.repeat(np.arange(len(code)), count)
+        if not site.size:
+            return site, site, site
+        stamp = self.ids[(end - count.cumsum())[site] + np.arange(len(site))]
+
+        # Require a whole-pixel native position and verify the printed patch.
+        row, col, pose = np.unravel_index(stamp, self.layout)
+        top, dy = divmod(self.height * y[site] + self.dy[row], 84)
+        left, dx = divmod(160 * x[site] + self.dx[col], 84)
+        aligned = np.flatnonzero((dy == 0) & (dx == 0))
+        start = (84 * y + x)[site[aligned]]
+        observed = image.ravel()[start[:, None] + self.offsets]
+        error = np.abs(observed - self.stamps[stamp[aligned]])
+        hit = aligned[np.all(error <= _ROUNDING, axis=1)]
+        return top[hit], left[hit], pose[hit]
 
 
 def phase_detector(

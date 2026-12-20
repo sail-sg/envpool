@@ -34,6 +34,7 @@ from envpool.atari.heuristic import (
     Freeway,
     Hangman,
     HumanCannonball,
+    LostLuggage,
     MontezumaRevenge,
     MsPacman,
     Othello,
@@ -119,6 +120,18 @@ def _won_space_war(first: np.ndarray, last: np.ndarray) -> bool:
     return np.array_equal(points, seven) and np.array_equal(
         first[enemy], last[enemy]
     )
+
+
+def _unloaded(first: np.ndarray, last: np.ndarray) -> tuple[str, int]:
+    """Read the airport's score and remaining suitcases."""
+    ink = np.all(last == first[177, 30], axis=-1)
+    score = read_display(
+        ink,
+        186,
+        *range(88, 129, 8),
+        extra={"78fc0c18180cfc78": "3", "78fcccccccccfc78": "0"},
+    )
+    return score.strip(), int(ink[177, 30:77:8].sum())
 
 
 def _players(
@@ -451,6 +464,9 @@ class AtariHeuristicTest(parameterized.TestCase):
             # After the last missile, all that remains is to let the
             # ten-minute match clock run out.
             (SpaceWar, 2, 7, True, _won_space_war, 270),
+            # Three flights. Collect 25 bags each at 3, 4 and 5
+            # points and keep all the spares.
+            (LostLuggage, 2, 300, ("300", 3), _unloaded, 975),
         )
     )
     def test_final_result(
