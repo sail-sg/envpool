@@ -127,8 +127,8 @@ Scores and outcomes can vary by platform.
 ### Atari
 
 In Montezuma's Revenge, the raw player cleared one more pyramid in
-all 30 paired games. In continuous Breakout both players reached full
-score, and the default player finished sooner on average.
+all 30 paired games. To clear both walls of Breakout on the first
+ball, try the continuous stick and RGB images.
 [Compare the two settings across nine games.](atari.md)
 
 ### Gymnasium MuJoCo

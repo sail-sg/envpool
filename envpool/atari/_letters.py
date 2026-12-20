@@ -80,7 +80,7 @@ class Hangman(JoystickSequence):
 
     def play(self) -> Iterator[int]:
         """Use the ink above the dashes to tell if a guess worked."""
-        yield NOOP  # The opening FIRE submits A.
+        yield FIRE  # Submit A, which may already have been guessed at reset.
         # Three- and four-letter words use the same groups.
         length = max(4, self.revealed(self.obs).size)
         order, groups = _GROUPS[length]

@@ -307,8 +307,8 @@ class Earthworld(JoystickSequence):
         self._sign = _ZODIAC.index("Virgo")
         self._focus = 12
         self._bag = {"dagger": 18, "hook": 19, "rope": 20}
-        while self._page != "room":
-            yield UP
+        while (page := self._page) != "room":
+            yield FIRE if page == "title" else UP
         yield from self._walk(_ZODIAC.index("Aries"))
         for sign, *goods in (
             line.split() for line in _ROUTE.splitlines() if line

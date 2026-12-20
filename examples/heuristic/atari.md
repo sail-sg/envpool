@@ -253,8 +253,8 @@ rocket before it gets its next observation.
 |---|---|---:|---:|---:|
 | Pong | Discrete | +21 | +21 | 178.8 → 152.3 s |
 | Pong | Continuous | +21 | +21 | 161.9 → 152.3 s |
-| Breakout | Discrete | 864 | 864 | 382.6 → 324.7 s |
-| Breakout | Continuous | 864 | 864 | 292.3 → 320.8 s |
+| Breakout | Discrete | 864 | 864 | 414.0 → 324.5 s |
+| Breakout | Continuous | 864 | 864 | 295.6 → 289.6 s |
 
 The policies reach both score ceilings.
 [Pong](https://github.com/Farama-Foundation/Arcade-Learning-Environment/blob/v0.12.1/src/ale/games/supported/Pong.cpp#L28-L38)
@@ -268,6 +268,19 @@ opening (0–29 no-ops followed by FIRE) once per controller. The last
 column measures game time from the end of that opening. Every run,
 including the bare starts with no startup actions, earned the full score.
 
+**Try serving for yourself.** Set `use_fire_reset=False`. We also
+served after each of [MuZero's 0–30 frame waits](https://arxiv.org/pdf/1911.08265#page=16).
+In discrete Breakout some returns kept missing the last few bricks.
+The player now works its way across the paddle when the same shot
+comes back without scoring. On gray images it cleared both walls
+after all 31 waits, up from 15.
+
+Want to see **864 on your first ball**? Use the continuous RGB player.
+It got there with five lives left after every wait. Our quickest game
+started with three NOOPs. From the serve it took 14,255 game frames
+to full score (3 min 57.6 s). We count up to the end of the step that
+pays the last points.
+
 Use `Pong().evaluate(seeds)` to play a batch. Each episode has its own
 paddle history, even when games finish on different steps. To write your
 own loop, call `agent(obs, step)` with a fixed batch order from step zero,
@@ -275,8 +288,9 @@ or use `agent.start()` to get a player for a single unbatched stream.
 
 ### Why let go just before the ball lands?
 
-Here's one actual shot. You can follow it in
-[`Breakout.move`](../../envpool/atari/_paddle.py). Use discrete
+We recorded this shot with
+[this version of Breakout](https://github.com/sail-sg/envpool/blob/08ed3a43/envpool/atari/_paddle.py).
+To see it in the same game, check out that version. Use discrete
 controls, `noop_max=1` for a fixed opening, and count from step zero.
 
 Look at the last of the four gray images in the observation.

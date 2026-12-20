@@ -16,7 +16,7 @@
 
 import itertools
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from contextlib import closing
 
 import numpy as np
@@ -223,29 +223,36 @@ def _four_rows(obs: np.ndarray) -> bool:
 
 def _players(
     *cases: tuple[type[Atari], *tuple[object, ...]],
-) -> list[tuple[str, Atari, *tuple[object, ...]]]:
-    """Test each game with all of its controls and observation settings."""
-    return [
-        (
-            f"{game.__name__}_{stick}" + ("_raw" if raw else ""),
-            game(continuous=continuous, raw=raw),
-            *checks,
-        )
-        for game, *checks in cases
-        for stick, continuous in (("discrete", False), ("continuous", True))
-        for raw in ((False, True) if game.supports_raw else (False,))
-    ]
+    noop_max: int | None = None,
+) -> Iterator[tuple[str, Atari, *tuple[object, ...]]]:
+    """Run both sticks. Set noop_max to test playing the first move.
+
+    Use the discrete gray game for that start. The continuous stick
+    still covers the default reset, including FIRE where available.
+    """
+    for game, *checks in cases:
+        for stick, analog in (("discrete", False), ("continuous", True)):
+            for raw in (False, True) if game.supports_raw else (False,):
+                name = f"{game.__name__}_{stick}" + ("_raw" if raw else "")
+                player = game(continuous=analog, raw=raw)
+                if noop_max is not None and not (analog or raw):
+                    player.env_options = dict(
+                        player.env_options,
+                        use_fire_reset=False,
+                        noop_max=noop_max,
+                    )
+                    name += "_manual_start"
+                yield name, player, *checks
 
 
 class AtariHeuristicTest(parameterized.TestCase):
     """Check game outcomes and returns under each control scheme."""
 
     @parameterized.named_parameters(
-        _players(
+        *_players(
             # The paddle tests exercise keeping the second player's
             # history when the first slot retires.
             (Pong, 2, {(21, "win")}, 15000),
-            (Breakout, 2, {(864, "empty_wall")}, 36000),
             (Adventure, 2, {(1, "chalice_home")}, 2000),
             (PrivateEye, 2, {(100800, "case_closed")}, 9500),
             (FlagCapture, 8, {(35, "game_over")}, 4648),
@@ -253,15 +260,18 @@ class AtariHeuristicTest(parameterized.TestCase):
             # Default reset submits a blank answer to problem one.
             (BasicMath, 2, {(9, "game_over")}, 3500),
             # With seed 1590, FIRE is the first input after reset.
-            # Also cover the forced miss / spare with a longer start.
+            # Also cover the forced miss with a longer start.
             (
                 HumanCannonball,
                 1590,
                 {(7, "hit_7_of_7"), (7, "hit_7_of_8")},
                 5000,
             ),
+        ),
+        *_players(
             (Bowling, 1590, {(267, "game_over"), (257, "game_over")}, 6500),
-        )
+            noop_max=30,
+        ),
     )
     def test_scored_game(
         self,
@@ -282,6 +292,45 @@ class AtariHeuristicTest(parameterized.TestCase):
         )
         for run in runs:
             self.assertLessEqual(run.steps * policy.skip, frame_limit, run)
+
+    @parameterized.named_parameters(_players((Breakout,), noop_max=30))
+    def test_both_walls(self, player: Breakout) -> None:
+        """Collect the last brick even when it pays at the deadline."""
+        if player.raw:
+            lives = []
+
+            def watch(info: InfoDict) -> None:
+                if info["reward"][0]:
+                    lives.append(int(info["lives"][0]))
+
+            runs = play_for(player, 26000, watch)
+            self.assertGreaterEqual(
+                min(lives, default=0), 5 if player.continuous else 4
+            )
+        else:
+
+            def cleared(run: Episode, _: np.ndarray, last: np.ndarray) -> None:
+                # Both rails are visible. Any light left in the brick
+                # rows between them must fit in the two-pixel-wide ball.
+                lit = last[57:93].any(axis=(0, 2))
+                self.assertTrue(lit[7] and lit[152], run)
+                self.assertLessEqual(lit[8:152].sum(), 2, run)
+
+            # With discrete controls the 27-frame wait finishes first.
+            # The old player stalled at 424 and 407 after waits of 16
+            # and 1. After that 1-frame wait we now get +4 on step 7334.
+            runs = check_heuristic(
+                player,
+                (92, 80, 48),
+                max_episode_steps=7334,
+                check_render=cleared,
+            )
+            if not player.continuous:
+                self.assertEqual(
+                    runs.pop(), Episode(48, 864, 7334, "time_limit")
+                )
+        for run in runs:
+            self.assertEqual((run.score, run.outcome), (864, "empty_wall"), run)
 
     @parameterized.named_parameters(
         _players(
@@ -370,7 +419,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             player, (31, 1590), repeat_reset=True, check_render=judge
         )
 
-    @parameterized.named_parameters(_players((Earthworld,)))
+    @parameterized.named_parameters(_players((Earthworld,), noop_max=0))
     def test_warriors_sword(self, player: Earthworld) -> None:
         """Read every clue, then look in the bag for the prize."""
         # Page and panel in the comic. One clue pictures food and
@@ -406,9 +455,9 @@ class AtariHeuristicTest(parameterized.TestCase):
                 held = np.packbits(ink, axis=1).tobytes()
                 claimed = held == b"\x20" * 8 + b"\x70\xf8\x20\x20"
 
-        # The discrete seed hides the cursor on Linux x64.
+        # The continuous seed hides the cursor on Linux x64.
         (run,) = play_for(
-            player, 60000, read, seed=31 if player.continuous else 32140115
+            player, 60000, read, seed=32140115 if player.continuous else 31
         )
         self.assertEmpty(missing, run)
         self.assertTrue(claimed, run)
@@ -584,7 +633,7 @@ class AtariHeuristicTest(parameterized.TestCase):
                 self.assertEqual((run.score, run.outcome), (score, "urn_home"))
                 self.assertEqual(player.read_result(photo), (1, 9), str(run))
 
-    @parameterized.named_parameters(_players((Hangman,)))
+    @parameterized.named_parameters(_players((Hangman,), noop_max=30))
     def test_new_words(self, player: Hangman) -> None:
         """Solve different puzzles. A fresh pool always gets the same word."""
         lengths = set()
@@ -684,7 +733,7 @@ class AtariHeuristicTest(parameterized.TestCase):
         self.assertEqual(episode.outcome, "time_limit")
 
     @parameterized.named_parameters(
-        _players(
+        *_players(
             # Game, second seed, return, expected finish. For some games
             # we can read this directly from the final observation. For
             # others (e.g., the K in KO) use the native render.
@@ -700,19 +749,22 @@ class AtariHeuristicTest(parameterized.TestCase):
             (Boxing, 2, 100, (" 0", "K0"), _boxing_result),
             (Freeway, 1590, 34, 34, _crossings),
             (Othello, 2, 64, "all_white"),
-            (VideoCheckers, 1216, 1, "captured_all"),
             # After the last missile, all that remains is to let the
             # ten-minute match clock run out.
             (SpaceWar, 2, 7, True, _won_space_war, 270),
             # Two days. Ten fighters, then eleven and a bandit.
             # Each dusk the city pays 500 per surviving building.
             (Atlantis, 2, 13200, 7, _buildings, 950),
-            (Asterix, 2, 400, 8, _prizes, 26),
             # Three flights. Collect 25 bags each at 3, 4 and 5
             # points and keep all the spares.
             (LostLuggage, 2, 300, ("300", 3), _unloaded, 975),
             (MiniatureGolf, 2, 26, True, _ten_strokes),
-        )
+        ),
+        *_players(
+            (VideoCheckers, 1216, 1, "captured_all"),
+            (Asterix, 2, 400, 8, _prizes, 26),
+            noop_max=0,
+        ),
     )
     def test_final_result(
         self,

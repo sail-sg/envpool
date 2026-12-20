@@ -174,10 +174,8 @@ class Breakout(_Paddle):
     center, gain, decay = 107.0, 5.72, 0.5
     limits = (16.0, 152.0)
 
-    edge = 2.5
     safe = 7
     rephase = 3
-    spread = 0.5
     _rows = np.arange(60, 93, 6)
     _columns = np.arange(12, 152, 8)
     _velocities = np.r_[np.arange(-2.0, 0.0, 0.5), np.arange(0.5, 2.1, 0.5)]
@@ -282,7 +280,10 @@ class Breakout(_Paddle):
         side = -1 if left + 9 * left_tries <= right + 9 * right_tries else 1
         tries = left_tries if side < 0 else right_tries
         tried[sector, side] = tries + 1
-        self._offset = self.edge + self.spread * ((tries + 2) % 5 - 2)
+        # Try five contacts a quarter pixel apart. If no brick falls,
+        # try the next strip of the paddle, working back across center.
+        strip, cut = divmod(tries + 2, 5)
+        self._offset = 2 - 1.25 * strip + 0.25 * cut
         return side
 
     def _outcome(self, obs: np.ndarray, reward: float, terminated: bool) -> str:

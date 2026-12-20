@@ -42,6 +42,7 @@ class Bowling(JoystickSequence):
 
     def play(self) -> Iterator[int]:
         """Use the opening roll to time the remaining deliveries."""
+        yield FIRE
         release = None
         hook, turn = True, 67
         while True:

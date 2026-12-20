@@ -165,12 +165,12 @@ existing ID and request one full-color frame per step.
     env.close()
 
 You can also use these settings with ``Pong-v5``, ``Breakout-v5``,
-``Enduro-v5``, ``Qbert-v5``, ``MsPacman-v5``, ``Seaquest-v5`` and
-``SpaceInvaders-v5``. These eight games all have a 210 × 160 screen.
+``Enduro-v5``, ``Qbert-v5``, ``MsPacman-v5``, ``Seaquest-v5``,
+``SpaceInvaders-v5`` and ``HauntedHouse-v5``. These games all have a 210 × 160 screen.
 You choose the very first action. The step limit keeps the same 30 minutes
 of game time at one frame per step.
 
-`See how this affects scores and level progress in the eight games
+`See how this affects scores and level progress
 <https://github.com/sail-sg/envpool/blob/main/examples/heuristic/atari.md>`_.
 To run the RGB player, try
 ``python examples/heuristic MontezumaRevenge-v5 --raw --episodes 1``.

@@ -139,7 +139,7 @@ def _score(
 def _choose(board: bytes, opening: bool) -> tuple[bytes, _Path] | None:
     options = _turns(board, True)
     if opening:
-        # Reset has already picked up the man at row 6, column 3.
+        # The opening FIRE picks up the man at row 6, column 3.
         options = {b: m for b, m in options.items() if m[0] == 63}
     if len(options) <= 1:
         return next(iter(options.items()), None)
@@ -164,7 +164,7 @@ def _diagonal(i: int, j: int) -> int:
 
 
 class VideoCheckers(JoystickSequence):
-    """Play the piece selected by reset, then follow the blinking cursor."""
+    """Play the piece under the cursor, then follow the blinking cursor."""
 
     task = "VideoCheckers-v5"
     actions = (FIRE, UR, UL, DR, DL)
@@ -192,6 +192,7 @@ class VideoCheckers(JoystickSequence):
         opening = True
         move = UL
         board = self._read(self.obs)
+        yield FIRE
         while (turn := _choose(board, opening)) is not None:
             board, path = turn
             if not opening:

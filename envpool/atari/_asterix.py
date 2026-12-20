@@ -188,6 +188,7 @@ class Asterix(Atari):
 
     def _reset(self) -> None:
         self.x, self.y, self.pace = 76, 3, 1
+        self.beat: int | None = None
         self.banner = False
         self.receipts = np.full(8, -100, dtype=np.int16)
         self.places = np.full(8, -100.0)
@@ -238,13 +239,12 @@ class Asterix(Atari):
         self.lyres = danger
         return loot & ~danger, danger
 
-    def _cross(
-        self, pulse: np.ndarray, loot: np.ndarray, danger: np.ndarray
-    ) -> int:
+    def _cross(self, beat: int, loot: np.ndarray, danger: np.ndarray) -> int:
         # One bit per native frame. A horizontal path meets a prize if
         # we're close at the same time as the vertical path is in its lane.
         pace = self.pace
         x = _across(self.x, pace)
+        pulse = (beat + _TIMES - 1) % 127 % 4 == 0
         y, visits = _lanes(self.y, pulse.tobytes())
         way = _WAY[:, None]
         start = np.rint(self.places).astype(np.int16)
@@ -298,7 +298,7 @@ class Asterix(Atari):
 
         def count(deadline: int) -> np.ndarray:
             return _reachable(
-                prizes, self.beat - 4, pace, deadline, finish_x, finish_y, bags
+                prizes, beat, pace, deadline, finish_x, finish_y, bags
             )
 
         costs = (
@@ -323,16 +323,18 @@ class Asterix(Atari):
     def move(self, obs: np.ndarray, step: int) -> int:
         """Time lane changes from the first cauldron to enter."""
         gray = obs[-1]
-        if step == 0:
+        beat = self.beat
+        if beat is None:
             stripe = gray[10:14].sum(axis=0)
-            self.beat = round(float(stripe @ _COLS / stripe.sum()) - 11)
+            if not (light := stripe.sum()):
+                return NOOP
+            beat = round(float(stripe @ _COLS / light) - 11)
         banner = bool(gray[15, 21] == 0)
         if banner and not self.banner:
             # OBELIX WAVE holds the screen for 256 frames.
-            self.beat -= 256
+            beat -= 256
             self.lyres.fill(False)
             self.receipts.fill(-100)
         self.banner = banner
-        pulse = (self.beat + _TIMES - 1) % 127 % 4 == 0
-        self.beat = (self.beat + 4) % 127
-        return NOOP if banner else self._cross(pulse, *self._observe(gray))
+        self.beat = (beat + 4) % 127
+        return NOOP if banner else self._cross(beat, *self._observe(gray))
