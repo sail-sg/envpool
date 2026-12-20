@@ -25,6 +25,7 @@ from envpool.atari._checkers import VideoCheckers
 from envpool.atari._chess import VideoChess
 from envpool.atari._controller import Atari
 from envpool.atari._cubes import Qbert
+from envpool.atari._detective import PrivateEye
 from envpool.atari._diving import Seaquest
 from envpool.atari._earthworld import Earthworld
 from envpool.atari._flags import FlagCapture
@@ -82,4 +83,5 @@ GAMES: tuple[type[Atari], ...] = (
     Earthworld,
     Tennis,
     Turmoil,
+    PrivateEye,
 )

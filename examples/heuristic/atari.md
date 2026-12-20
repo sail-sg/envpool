@@ -1149,12 +1149,88 @@ Our pilot lets it pass again and plans where to be for the next shot.
 bazel test //envpool/atari:heuristic_test --test_filter='*bank_prize*'
 ```
 
+## Would you turn the car around?
+
+Look at the hat in the last column. Would you head for the precinct
+in both games?
+
+![In the second game, the hat was missing one step ago.](yellow-hat.png)
+
+In the bottom row, we skipped a single jump. The dagger hit, the
+prisoner escaped and the hat started blinking. **−25,000**. Watch for
+the blink across all four frames and you can make one turn to the left
+and catch him again for **+25,000**. We also tried this with just the
+latest frame. That player got him back too, after changing direction on
+the stick 17 times.
+
+Here’s how to earn all **100,800** on a [Case 1](https://www.atariage.com/2600/manuals_old/private_eye.html)
+patrol. Start at the precinct. Each dot or symbol between barricades
+is one block. At A or B, press ↑ to come out at the same letter on the
+other street. Jump at all eight ? windows for 100 each.
+
+```text
+        6 Precinct      4 Bank         1 Gun
+           +25k          +20k           +5k
+             │             │             │
+     ║ A─?─·─●─B─?─·─?─·─?─●─?─·─?─·─?─·─● ║
+
+  5 Le Fiend    2 Gun store 3 Cash
+     +25k          +10k      +15k
+       │             │         │
+     ║ ●─·─·─B─·─·─·─●─?─A─·─·─● ║
+```
+
+Try the first ? just past B on the top street. Jump the pothole at
+full speed. As soon as your wheels touch down, jump again and release
+the stick. You’ll reach the window before you drive past it.
+
+**Check the last step.** The screen still reads 76,800 as the booking
+reward comes in. Add that 25,000 to get **101,800** including your
+starting 1,000. That matches the human world record listed in
+[GDI’s table](https://easychair.org/publications/preprint/w8wP/open#page=60).
+
+[PrivateEye](../../envpool/atari/_detective.py) closed the case for full
+points on [all 30 openings](#replay-the-same-opening), on both sticks.
+The final clock reads 0:35. Skip the first → + FIRE on the way back
+with the prisoner (the bottom row) and you finish with 0:30 and the
+same score. Both sets of games matched ALE at every step.
+
+<details>
+<summary>Reproduce the two decisions in the picture</summary>
+
+On Linux x86-64 this prints the brightest pixel in each of the four
+hat images, the player's decision and the final result.
+
+```python
+from envpool.atari.heuristic import PrivateEye
+from envpool.atari._controller import RIGHT
+
+
+class TakeTwo(PrivateEye):
+    miss = False
+
+    def move(self, obs, step):
+        key = super().move(obs, step)
+        if step == 2075:
+            hat = obs[:, 15:19, 73:79].max((1, 2))
+            print(hat, "right" if key == RIGHT else "left")
+        return RIGHT if self.miss and step == 2066 else key
+
+
+player = TakeTwo()
+print(*player.evaluate([32140124]))
+player.miss = True
+print(*player.evaluate([32140124]))
+```
+
+</details>
+
 ## Replay the same opening
 
 On Linux x86-64 the seeds below give default opening waits of
 1 through 30 frames, in order. We used them for Space War, Video
 Chess, Lost Luggage, Miniature Golf, Tetris, Asterix, Atlantis,
-Carnival, Earthworld, Tennis and Turmoil.
+Carnival, Earthworld, Tennis, Turmoil and Private Eye.
 
 Play the two [Turmoil games](#which-stick-won-in-turmoil).
 This plays half an hour of game time on each stick. Use `seeds` in

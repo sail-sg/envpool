@@ -46,6 +46,7 @@ from envpool.atari.heuristic import (
     MsPacman,
     Othello,
     Pong,
+    PrivateEye,
     Qbert,
     Seaquest,
     Skiing,
@@ -245,6 +246,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             (Pong, 2, {(21, "win")}, 15000),
             (Breakout, 2, {(864, "empty_wall")}, 36000),
             (Adventure, 2, {(1, "chalice_home")}, 2000),
+            (PrivateEye, 2, {(100800, "case_closed")}, 9500),
             (FlagCapture, 8, {(35, "game_over")}, 4648),
             (VideoCube, 2, {(6, "solved_in_158")}, 4500),
             # Default reset submits a blank answer to problem one.
