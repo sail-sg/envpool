@@ -61,6 +61,7 @@ starts in the same game state.
 |---|---:|---:|---:|---|
 | Pong | +21 | +21 | +21 | Won 21–0 |
 | Breakout | 864 | 864 | 864 | Cleared both walls |
+| [Bowling](#would-you-take-the-last-pin) | 261.67 ± 4.99 | 261.67 ± 4.99 | 267 | Nine strikes, then left one pin |
 | [Enduro](#can-you-score-enduro-from-the-finish-photo) | 2,373.10 ± 17.20 | 2,340.23 ± 30.01 | 2,341 | Day nine, trophy on the dashboard |
 | Qbert | 23,283 ± 334 | 32,050 | 32,050 | Painted seven pyramids |
 | Ms. Pac-Man | 5,516 ± 1,001 | 12,401 ± 6,756 | 12,531 | Cleared two mazes |
@@ -78,7 +79,7 @@ a single deterministic start on a fresh console. Resetting a console
 you've been playing can give you other starts.
 
 Discrete and continuous controls reached the same scores and milestones
-on every opening. In total, that's 1,098 full games in native EnvPool
+on every opening. In total, that's 1,220 full games in native EnvPool
 on Linux x86-64. An independent ALE 0.12.1 matched every transition.
 
 Raw beat the default score on every matched opening in four games.
@@ -900,13 +901,53 @@ It lists 3,837,300. At 100,000 game frames our best was
 950,500. We haven't seen a pattern of attacks that could pay that
 quickly.
 
+## Would you take the last pin?
+
+You've just bowled nine strikes. You need **262** to beat both
+[MEME's gray score](https://arxiv.org/pdf/2209.07550#page=33)
+and [MuZero's best 30-minute RGB mean](https://static-content.springer.com/esm/art%3A10.1038%2Fs41586-020-03051-4/MediaObjects/41586_2020_3051_MOESM2_ESM.zip).
+Here are three ways you can finish.
+
+| How we played the tenth | Terminal reward | Return |
+|---|---:|---:|
+| Rolled another strike | +30 | 240 |
+| Knocked down nine and took the spare | +20 | 259 |
+| Knocked down nine and missed | **+28** | **267** |
+
+Once you've knocked down nine, the screen says **239**. Want
+those last 28 points? Leave the pin standing.
+[Normally you'd get bonus rolls for a spare or strike](https://www.digitpress.com/library/manuals/atari2600/bowling.pdf).
+Here ALE ends the game before they happen. The miss pays 19 for the
+pending strike and nine for the last frame. A spare pays 20 for
+the pending strike and leaves the last frame unscored.
+
+You can account for all 267 points. Frames 1–7 are worth at most
+210. With an open tenth, the last three can pay at most 29, 19
+and 9. Clearing the rack leaves the tenth unscored. Frames eight
+and nine then cap at 30 and 20, and can't both max out. A 30 would
+take three final strikes and leave the ninth unscored too.
+So **259** is the best you can do if you want all the pins.
+
+Here's how to repeat a strike. Move up for 24 game frames, serve,
+then press up as the ball crosses column 94 (column 49 in gray).
+Throw every eight seconds. For nine pins, stand two pixels lower,
+release 16 frames later and use the very same aiming mark.
+
+With the default reset, the first ball is already in play.
+I tried both hooks on each individual game frame of its
+flight, as well as straight. After 9–24 startup frames you're
+stuck with a spare at best. That costs ten points up front.
+
+Set `use_fire_reset=False` and you can get 267 on **all 31**
+openings with 0–30 startup frames, in gray and on raw frames.
+Try `python examples/heuristic Bowling-v5 --raw --episodes 1`.
+
 ## Other games
 
 | Game | Return | Outcome across all 30 openings in each action mode |
 |---|---:|---|
 | Basic Math | 9 | Answers every problem it gets to play |
 | Human Cannonball | 7 | Hits every shot it gets to aim |
-| Bowling | 257 or 267 | Reaches the highest return for each opening roll |
 | Freeway | 34 | Gets the chicken across 34 times without a collision |
 | Boxing | +100 | Scores a 100–0 knockout in under 16 seconds |
 | Surround | +10 | Wins all ten rounds |
@@ -925,13 +966,6 @@ and adjusts the cannon one or ten degrees at a time. It wins 7–0 when
 FIRE is the first input after reset. With any preceding no-ops, reset
 fires the opening shot at 43 mph and 30°. It flies past the tank, and
 the policy hits all seven remaining shots for 7–1.
-
-Why aim for nine pins in the tenth frame of Bowling?
-[ALE ends the game](https://github.com/Farama-Foundation/Arcade-Learning-Environment/blob/v0.12.1/src/ale/games/supported/Bowling.cpp)
-before any bonus rolls. Ten strikes return 240. With nine strikes, then an
-open frame of nine, both pending bonuses count and the return is 267.
-The reset also releases the first ball. In 16 of the 30 openings a spare
-is the best possible first frame, lowering the ceiling by ten.
 
 In 3D Tic-Tac-Toe, the player looks for a square that threatens to
 complete two lines at once. The test checks both the game's winner

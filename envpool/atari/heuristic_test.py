@@ -267,11 +267,7 @@ class AtariHeuristicTest(parameterized.TestCase):
                 {(7, "hit_7_of_7"), (7, "hit_7_of_8")},
                 5000,
             ),
-        ),
-        *_players(
-            (Bowling, 1590, {(267, "game_over"), (257, "game_over")}, 6500),
-            noop_max=30,
-        ),
+        )
     )
     def test_scored_game(
         self,
@@ -292,6 +288,35 @@ class AtariHeuristicTest(parameterized.TestCase):
         )
         for run in runs:
             self.assertLessEqual(run.steps * policy.skip, frame_limit, run)
+
+    @parameterized.named_parameters(_players((Bowling,)))
+    def test_last_pin(self, player: Bowling) -> None:
+        """Leave one pin in the tenth to collect both strike bonuses."""
+
+        def judge(run: Episode, first: np.ndarray, last: np.ndarray) -> None:
+            rack, standing = (
+                photo[115:160, 120:136, 0] < 95 for photo in (first, last)
+            )
+            # Each pin occupies eight pixels.
+            self.assertEqual((rack.sum(), standing.sum()), (80, 8), run)
+            self.assertTrue(rack[standing].all(), run)
+            self.assertEqual(run.outcome, "game_over", run)
+
+        serve = player.continuous
+        player.env_options = dict(
+            player.env_options, noop_max=30, use_fire_reset=serve
+        )
+        # Waits of 1, 8 and 12 frames. If reset serves for us, the first
+        # two need different hook timings in gray. The third needs a spare.
+        runs = check_heuristic(
+            player,
+            (20896, 37813, 38088),
+            check_render=judge,
+            max_episode_steps=6000 // player.skip,
+        )
+        self.assertEqual(
+            [r.score for r in runs], [267, 267, 257 if serve else 267]
+        )
 
     @parameterized.named_parameters(_players((Breakout,), noop_max=30))
     def test_both_walls(self, player: Breakout) -> None:

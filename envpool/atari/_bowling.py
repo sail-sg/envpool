@@ -31,46 +31,46 @@ from envpool.atari._controller import (
 
 
 class Bowling(JoystickSequence):
-    """Repeat a strike by timing the release to the 80-frame pin cycle."""
+    """Repeat a strike every eight seconds. Collect the bonuses on frame ten."""
 
     task = "Bowling-v5"
     actions = (NOOP, FIRE, UP, DOWN, UF, DF)
+    supports_raw = True
 
-    def _ball_x(self) -> float:
-        _, i = np.nonzero(self.obs[-1, 43:68, 24:59] < 108)
-        return float((i.mean() + 24.5) / 0.525 - 2) if i.size else 0
+    def _ink(self, x: int, top: int = 135, bottom: int = 170) -> bool:
+        """Look down a column for a ball, a pin or a digit."""
+        if self.raw:
+            column = self.obs[0, top:bottom, x]
+        else:
+            column = self.obs[
+                -1, top * 84 // 210 : bottom * 84 // 210, x * 84 // 160
+            ]
+        return bool(np.any(column < 108))
 
     def play(self) -> Iterator[int]:
-        """Use the opening roll to time the remaining deliveries."""
-        yield FIRE
-        release = None
-        hook, turn = True, 67
-        while True:
-            while self._ball_x() < turn:
-                yield NOOP
-            if release is None:
-                release = self.step + 11
-            while self._ball_x():
-                yield UP if hook else NOOP
-
-            # Wait for the ball to return and the next rack to appear.
-            while not np.any(self.obs[-1, 48:68, 12] < 95):
-                yield NOOP
-            yield from repeat(NOOP, 8)
-            hook = np.count_nonzero(self.obs[-1, 46:65, 62:72] < 118) >= 20
-            tenth = np.any(self.obs[-1, 3:6, 12:15] < 100)
-            if not hook and not tenth:
-                # Line up the single pin. Shift the phase so subsequent
-                # throws strike from the new stance.
-                yield UP
-                yield UP
-                release -= 4
-
-            # ALE ends the game before any bonus rolls. Finish with nine
-            # pins in the tenth to collect the two pending strike bonuses.
-            turn = 71 if tenth else 67
-            serve = release - 4 if tenth else release
+        """Hook the ball when it crosses the aiming mark."""
+        turn = 160 // self.skip
+        while self.step < turn and not self._ink(70):
             yield NOOP
-            while (self.step - serve) % 20:
-                yield NOOP
-            yield FIRE
+        while True:
+            tenth = self._ink(26, 7, 17)  # Tens digit of the frame number.
+            if self._ink(121):  # Head pin still standing.
+                if self.step < turn:
+                    # Reset released this ball from the initial stance.
+                    yield from repeat(NOOP, 4 // self.skip)
+                else:
+                    if tenth:
+                        # Stand a little lower and serve later for nine pins.
+                        yield from repeat(NOOP, 20 // self.skip)
+                    yield from repeat(UP, (20 if tenth else 24) // self.skip)
+                    while not self._ink(94):
+                        yield FIRE
+                yield from repeat(UP, 12 // self.skip)
+            else:
+                # Take the spare. In the tenth, a spare costs eight points.
+                if not tenth:
+                    yield from repeat(UP, 8 // self.skip)
+                yield from repeat(FIRE, 4 // self.skip)
+
+            turn += 480 // self.skip
+            yield from repeat(NOOP, turn - self.step)
