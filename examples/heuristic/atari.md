@@ -1030,3 +1030,48 @@ optimized score on ten development starts. After the last improvement
 we tried 116 more distinct shot sequences in qualifying without a gain.
 Leaving a rack uncleared can bring out more animals. These scores don't
 establish an upper bound.
+
+## I've earned every point. Have I found the sword?
+
+Look in the bottom left of the last inventory screen. The green strip in
+the photo is your bag. The Warrior's Sword is in it.
+
+![Ten photographed clues with their payouts, followed by the two
+endings. Releasing the stick leaves the 15-4 clue on screen. Three
+minutes and eleven seconds later, the player who continued has
+crossed the river, found 47-5 and picked up the sword.](last-page.png)
+
+You can get the entire 26-point return and miss the ending. Try this
+with two fresh copies of `Earthworld-v5` at seed 32,140,124 on Linux
+x86-64. Give both the policy's inputs up to and including the last
++10. From then on, give the second copy NOOP.
+
+The two games agree on **every reward, life count and end flag**,
+right up to the time limit. The last river crossing, clue and prize
+are all unscored. The console may show its title if left idle long
+enough. Press FIRE to resume with the sword still in the bag.
+
+To play along, start with the [clue placements](https://www.ataricompendium.com/archives/articles/swordquest_archive_of_adventure/swordquest_earthworld_solution.html)
+and the [itinerary](../../envpool/atari/_earthworld.py).
+The ring makes quite a trip. You pick it up in Cancer, use it for
+a clue in Aquarius, carry it to Virgo, then Taurus, then Libra.
+Leave your armor in Aquarius and take the cloak with you. You'll
+need protection the next time you visit Taurus.
+
+At the rapids, look for the first raft after a long stretch of water.
+You can measure its speed even if the rest of the fleet splits up.
+For each possible foothold on the next raft, the policy asks how
+early it could land there and which raft it could catch next. It's an
+estimate. The player sometimes falls in, then plans again from shore.
+
+The [quest](https://gamefaqs.gamespot.com/atari2600/585196-swordquest-earthworld/faqs/8428)
+was complete on all 30 openings with both sticks. We photographed
+all eleven clues and the prize changing hands. Each game scored 26
+and took 10,361–14,035 decisions to claim the sword. The full
+episodes ran to timeout. The shorter CI run reads **what was printed
+on each clue**, including the picture of food and a dagger, then
+looks for the blade and crossguard in your bag.
+
+```sh
+bazel test //envpool/atari:heuristic_test --test_filter='*warriors_sword*'
+```

@@ -26,6 +26,7 @@ from envpool.atari._chess import VideoChess
 from envpool.atari._controller import Atari
 from envpool.atari._cubes import Qbert
 from envpool.atari._diving import Seaquest
+from envpool.atari._earthworld import Earthworld
 from envpool.atari._flags import FlagCapture
 from envpool.atari._freeway import Freeway
 from envpool.atari._golf import MiniatureGolf
@@ -76,4 +77,5 @@ GAMES: tuple[type[Atari], ...] = (
     Asterix,
     Atlantis,
     Carnival,
+    Earthworld,
 )

@@ -34,6 +34,7 @@ from envpool.atari.heuristic import (
     Boxing,
     Breakout,
     Carnival,
+    Earthworld,
     Enduro,
     FlagCapture,
     Freeway,
@@ -72,19 +73,31 @@ def play_for(
     seed: int = 0,
     games: int = 1,
 ) -> list[Episode]:
-    """Give the observer each info dict with the current unbatched screen."""
-    options = dict(policy.env_options, max_episode_steps=frames // policy.skip)
+    """Inspect the observations and request native photos when needed."""
+    options = dict(
+        policy.env_options,
+        max_episode_steps=frames // policy.skip,
+        render_mode="rgb_array",
+    )
     runs = []
     with closing(make_gymnasium(policy.task, seed=seed, **options)) as env:
 
+        def photo() -> np.ndarray:
+            batch = env.render()
+            assert batch is not None
+            return batch[0]
+
+        def report(screen: np.ndarray, info: InfoDict) -> None:
+            observe({**info, "screen": screen[0], "photo": photo})
+
         def step(action: np.ndarray, ids: np.ndarray) -> GymnasiumStepReturn:
             transition = env.step(action, ids)
-            observe({**transition[-1], "screen": transition[0][0]})
+            report(transition[0], transition[-1])
             return transition
 
         for _ in range(games):
             initial = env.reset()
-            observe({**initial[1], "screen": initial[0][0]})
+            report(*initial)
             runs.extend(rollout(policy, [seed], initial, step))
     return runs
 
@@ -344,6 +357,50 @@ class AtariHeuristicTest(parameterized.TestCase):
             player, (31, 1590), repeat_reset=True, check_render=judge
         )
 
+    @parameterized.named_parameters(_players((Earthworld,)))
+    def test_warriors_sword(self, player: Earthworld) -> None:
+        """Read every clue, then look in the bag for the prize."""
+        # Page and panel in the comic. One clue pictures food and
+        # a dagger. Three clues (53, 272 and 475) pay no reward.
+        missing = set("164 84 256 133 53 272 fd 173 375 154 475".split())
+        glyphs = {
+            "7e62020408181800": "7",
+            "0705052555a75700": "f",
+            "f840000000000000": "d",
+        }
+        claimed = False
+
+        def read(info: InfoDict) -> None:
+            nonlocal claimed
+            if claimed:
+                return
+            p = info["screen"][-1]
+            if missing:
+                if p[4, 4] != p[5, 4]:
+                    top = 87  # Read the panel between the rainbow stripes.
+                elif not p[77, 4]:
+                    top = 187  # The final clue is below the sword.
+                else:
+                    return
+                strip = info["photo"]()[top : top + 8]
+                ink = np.any(strip != strip[:, 15:16], axis=2)
+                words = read_display(ink, 0, 55, 63, 95, extra=glyphs)
+                missing.discard(words.replace(" ", ""))
+            else:
+                # Eight rows of blade, the crossguard, then the grip.
+                bag = info["photo"]()[180:192]
+                ink = np.any(bag[:, 38:43] != bag[:, 15:16], axis=2)
+                held = np.packbits(ink, axis=1).tobytes()
+                claimed = held == b"\x20" * 8 + b"\x70\xf8\x20\x20"
+
+        # The discrete seed hides the cursor on Linux x64.
+        (run,) = play_for(
+            player, 60000, read, seed=31 if player.continuous else 32140115
+        )
+        self.assertEmpty(missing, run)
+        self.assertTrue(claimed, run)
+        self.assertEqual((run.score, run.outcome), (26, "time_limit"), run)
+
     @parameterized.named_parameters(_players((Enduro,)))
     def test_enduro(self, player: Enduro) -> None:
         """Earn the first day's flags. In the long race, earn the trophy."""
@@ -511,7 +568,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             obs = info["screen"]
             # At mid-height we can see the entrance's central ladder,
             # rope and outer walls, even when the next pyramid changes color.
-            deck = _patch(obs, 0, 118, 160, 8).any(axis=0)
+            deck = np.any(_patch(obs, 0, 118, 160, 8), axis=0)
             pay = int(info["reward"][0])
             if entrance is None:
                 entrance = deck

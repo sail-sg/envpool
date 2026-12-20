@@ -42,14 +42,21 @@ def direction(dx: int, dy: int) -> int:
 
 
 def move_wrapped_cursor(
-    here: int, there: int, width: int, height: int
+    here: int,
+    there: int,
+    width: int,
+    height: int,
+    *,
+    diagonal: bool = True,
+    steps: int = 4,
 ) -> Iterator[int]:
-    """Move a wrapping board cursor that advances every sixteen frames."""
+    """Move a wrapping cursor, holding each direction for one cell."""
     dy = (there // width - here // width + height // 2) % height - height // 2
     dx = (there - here + width // 2) % width - width // 2
     while dx or dy:
-        yield from repeat(direction(dx, dy), 4)
-        dx -= int(np.sign(dx))
+        horizontal = dx if diagonal or not dy else 0
+        yield from repeat(direction(horizontal, dy), steps)
+        dx -= int(np.sign(horizontal))
         dy -= int(np.sign(dy))
 
 
