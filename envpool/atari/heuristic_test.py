@@ -46,6 +46,7 @@ from envpool.atari.heuristic import (
     Surround,
     TicTacToe3d,
     VideoCheckers,
+    VideoChess,
     VideoCube,
     WordZapper,
 )
@@ -325,6 +326,30 @@ class AtariHeuristicTest(parameterized.TestCase):
         self.assertTrue(bonus, run)
         self.assertEqual(run.outcome, "time_limit", run)
         self.assertGreaterEqual(run.score, 4 * 630 + 200)
+
+    @parameterized.named_parameters(_players((VideoChess,)))
+    def test_mate(self, player: VideoChess) -> None:
+        """Look for the mating position before the screen goes blank."""
+        # Qe6 is protected by the knight on c7. The cursor occupies
+        # the queen's previous square (x).
+        ranks = (
+            ".r.q.bnr p.N..kpp p...Q... ........"
+            " ....x... P....... .PP..PPP R.B.K.NR"
+        )
+        finish = np.array(list(ranks.replace(" ", ""))) != "."
+        seen = False
+
+        def board(
+            _oracle: object, _action: object, transition: GymnasiumStepReturn
+        ) -> float:
+            nonlocal seen
+            obs, ended = transition[0], transition[2]
+            seen |= np.array_equal(player.occupied(obs[0]), finish)
+            return float(seen and ended[0])
+
+        runs = check_heuristic(player, 2, check_step=board, repeat_reset=True)
+        for run in runs:
+            self.assertEqual((run.score, run.outcome), (1, "game_over"), run)
 
     @parameterized.named_parameters(_players((Hangman,)))
     def test_new_words(self, player: Hangman) -> None:

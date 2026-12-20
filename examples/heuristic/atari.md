@@ -658,3 +658,53 @@ To check the reading, we played until we'd seen every prompt. We
 let the player take over when each word flashed on screen. It
 spelled all 31 five- and six-letter words correctly. In CI we check
 each completed word against what the game actually showed.
+
+## Can you find mate in the Video Chess game?
+
+Here's the board from one of our games. It's White's turn (capitals).
+There's mate in one.
+
+```text
+8   . r . q . b n r
+7   p . N . . k p p
+6   p . . . . . . .
+5   . . . . . . . .
+4   . . . . Q . . .
+3   P . . . . . . .
+2   . P P . . P P P
+1   R . B . K . N R
+    a b c d e f g h
+```
+
+<details>
+<summary>Solution and full game</summary>
+
+**15. Qe6#**. The c7 knight protects her. The three friendly pieces
+around the king block its way out.
+
+```text
+1. d4 d5 2. Nc3 Nc6 3. e4 dxe4 4. d5 Nb4 5. a3 Na6 6. Bb5+ Bd7
+7. Bxa6 bxa6 8. Qe2 e5 9. dxe6 Bc6 10. exf7+ Kxf7 11. Qc4+ Bd5
+12. Nxd5 Rb8 13. Nxc7+ Kg6 14. Qxe4+ Kf7 15. Qe6#
+```
+
+Watch the e-pawn vanish on move nine. We move diagonally to an *empty*
+square and take it en passant.
+
+</details>
+
+[VideoChess](../../envpool/atari/_chess.py) uses an opening book for the
+default opponent and level. It watches the piece blink after each reply,
+then carries its own piece across the board. With this book it achieved
+the objective of the game, checkmate, for a return of **+1 on all 30
+starts**, in 2,132–2,141 steps on either joystick. It expects these
+replies and will wait if you hand it a different game. There are many
+winning lines. We used Stockfish 16 to try openings against the console
+during development.
+
+The CI test checks for the occupied squares of the mating position
+before the board goes blank. For all 60 games we also verified the full
+position, including piece types and colors. Starting from each observed
+board, we enumerated legal move pairs with python-chess and looked for
+the resulting boards in the gray observations. This recovered the game
+above, right through checkmate, without consulting the player's book.
