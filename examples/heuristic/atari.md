@@ -774,6 +774,47 @@ the same score in the actual game. The optimum is open. For context,
 scored 137.50 ± 40.30. We haven't established that its game settings
 match ours.
 
+## What happens at 999,500 in Asterix?
+
+Watch the **next** catch. It's worth 500. You still have all your
+lives, the score now reads zero and you get a **negative** reward.
+Keep playing.
+
+```sh
+python examples/heuristic Asterix-v5 --seed 32140124 --episodes 1
+```
+
+On Linux, with either joystick, look for these milestones.
+
+| After decision | What you can see | Episode return so far |
+|---|---|---:|
+| 35 | Eight little “50”s, one in each lane | 400 |
+| 12,935 | First 999,500 | 999,500 |
+| 12,944 | First rollover | 0 |
+| 27,000 | Time limit after two rollovers | 397,500 |
+
+How close was that to collecting everything? We counted the offers
+in each lane, including ones that were visible for just one game
+frame. The player collected 4,940 for **2,397,500 points**. Another
+238 slid off and three were still in play. Even at
+[500 points apiece](https://atariage.com/manual_html_page.php?SoftwareID=2344),
+that leaves at most 120,500 points on the table. So we got over
+95% of the value we saw. Playing differently changes what appears.
+We don't know the highest achievable score.
+
+You can also compare the time to 999,500 (51,740 frames in this game).
+If you're comparing to [GDI's reported 999,999 in 100,000
+frames](https://easychair.org/publications/preprint/w8wP/open#page=62),
+check how the scores are counted. At that cutoff we had earned
+2,194,000 and the return was 194,000.
+
+To get all eight cauldrons, try planning backward. Find the last
+place you could reach one before it leaves. Which other cauldrons
+can you visit on the way there? Our player does this at each move,
+also checking that the next three button presses take it safely past
+the lyres. If it thinks it caught something, it remembers where.
+A price should stay put. If the prize moves on, you can still chase it.
+
 ## Other games
 
 | Game | Return | Outcome across all 30 openings in each action mode |

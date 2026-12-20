@@ -112,11 +112,18 @@ class SpriteLocator:
     for clear sightings, so expect to miss some poses, occlusions, etc.
     """
 
-    def __init__(self, photos: np.ndarray, height: int = 210) -> None:
+    def __init__(
+        self,
+        photos: np.ndarray,
+        height: int = 210,
+        *,
+        tops: np.ndarray | None = None,
+    ) -> None:
         """Print each grayscale photo at each possible pixel alignment.
 
         Photos include a little background. For moving objects, photograph
         what would survive pooling two consecutive game frames.
+        For objects on lanes you can scan just those native rows.
         """
         rows, self.dy = _alignments(height, photos.shape[1])
         cols, self.dx = _alignments(160, photos.shape[2])
@@ -137,8 +144,17 @@ class SpriteLocator:
             diff = self.stamps - self.stamps[:, [chosen[-1]]]
             np.minimum(nearest, np.mean(diff**2, axis=0), out=nearest)
             chosen.append(int(nearest.argmax()))
+        self.tops = None if tops is None else np.unique(tops)
+        self.scan = None
+        if self.tops is not None:
+            if np.any((self.tops < 0) | (self.tops + photos.shape[1] > height)):
+                raise ValueError("Keep the entire photo on screen.")
+            self.scan = (self.tops * 84 + height - 1) // height
         self.probes = [
-            (slice(y, y + 85 - h), slice(x, x + 85 - w))
+            (
+                slice(y, y + 85 - h) if self.scan is None else self.scan + y,
+                slice(x, x + 85 - w),
+            )
             for y, x in (divmod(i, w) for i in chosen)
         ]
 
@@ -162,8 +178,8 @@ class SpriteLocator:
         """Return native top, left and photo index of every match."""
         a, b, c, d = (image[pixel] for pixel in self.probes)
         first = _pair(a, b)
-        y, x = np.nonzero(self.starts[first] & ((a != b) | (a != c) | (a != d)))
-        code = (first[y, x] << 16) | _pair(c[y, x], d[y, x])
+        j, x = np.nonzero(self.starts[first] & ((a != b) | (a != c) | (a != d)))
+        code = (first[j, x] << 16) | _pair(c[j, x], d[j, x])
 
         # One row per (image site, matching atlas entry).
         end = self.keys.searchsorted(code, "right")
@@ -175,9 +191,13 @@ class SpriteLocator:
 
         # Require a whole-pixel native position and verify the printed patch.
         row, col, pose = np.unravel_index(stamp, self.layout)
+        y = j if self.scan is None else self.scan[j]
         top, dy = divmod(self.height * y[site] + self.dy[row], 84)
         left, dx = divmod(160 * x[site] + self.dx[col], 84)
-        aligned = np.flatnonzero((dy == 0) & (dx == 0))
+        fits = (dy == 0) & (dx == 0)
+        if self.tops is not None:
+            fits &= top == self.tops[j[site]]
+        aligned = np.flatnonzero(fits)
         start = (84 * y + x)[site[aligned]]
         observed = image.ravel()[start[:, None] + self.offsets]
         error = np.abs(observed - self.stamps[stamp[aligned]])

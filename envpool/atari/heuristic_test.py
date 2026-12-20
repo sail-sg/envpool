@@ -25,6 +25,7 @@ import envpool.atari.registration  # noqa: F401
 from envpool.atari._vision import read_display
 from envpool.atari.heuristic import (
     Adventure,
+    Asterix,
     Atari,
     BasicMath,
     Bowling,
@@ -125,6 +126,15 @@ def _crossings(first: np.ndarray, last: np.ndarray) -> int:
     return int(read_display(_ink(last), 5, 40, 48)) - int(
         read_display(_ink(first), 5, 40, 48)
     )
+
+
+def _prizes(first: np.ndarray, last: np.ndarray) -> int:
+    # Each cauldron leaves its price between two purple marks.
+    def receipts(frame: np.ndarray) -> int:
+        purple = (frame[24:152] == (198, 89, 179)).all(axis=-1)
+        return int(purple.reshape(8, -1).any(axis=1).sum())
+
+    return receipts(last) - receipts(first)
 
 
 def _won_space_war(first: np.ndarray, last: np.ndarray) -> bool:
@@ -536,6 +546,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             # After the last missile, all that remains is to let the
             # ten-minute match clock run out.
             (SpaceWar, 2, 7, True, _won_space_war, 270),
+            (Asterix, 2, 400, 8, _prizes, 35),
             # Three flights. Collect 25 bags each at 3, 4 and 5
             # points and keep all the spares.
             (LostLuggage, 2, 300, ("300", 3), _unloaded, 975),
