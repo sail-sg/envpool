@@ -29,8 +29,9 @@ allow 108,000 game frames with unclipped rewards and no sticky actions.
 
 At runtime the players receive just the observation and the episode step.
 You can check their scores and milestones from the screens, rewards, lives
-and end flags. We're still checking how some of the early strategies
-themselves were developed.
+and end flags. Try [playing a matched pair](#replay-the-same-opening).
+We're still checking how some of the early strategies themselves
+were developed.
 
 ## How do I know I cleared the maze?
 
@@ -1103,7 +1104,7 @@ Here are two games from seed 32140124. You can try them with
 | Stick | EnvPool return | Times the counter rolled | Points on the board |
 |---|---:|---:|---:|
 | Discrete | 68,430 | 4 | 468,430 |
-| Continuous | 50,670 | 5 | **550,670** |
+| Continuous | 62,210 | 5 | **561,580** |
 
 Ranking by return picks the wrong winner in **all 30 pairs**.
 
@@ -1115,21 +1116,29 @@ awarded points across rollovers, add `(r + 50000) % 100000 - 50000`
 for each unclipped reward `r`. This keeps small, real losses negative.
 
 These results use the photographed counter, including its last reading
-at timeout. Up to 780 points were still being counted then.
+at timeout. In the continuous game above, 630 points were still
+being counted. That's why adding 500,000 to the return overshoots.
 
 | Stick | Mean ± SD | Lowest | Highest | Mean EnvPool return |
 |---|---:|---:|---:|---:|
 | Discrete | 470,029 ± 2,428 | 467,070 | 473,140 | 70,039 |
-| Continuous | 552,937 ± 2,678 | 549,750 | 555,910 | 53,164 |
+| Continuous | 555,124 ± 4,135 | 551,530 | 561,860 | 55,362 |
 
 All 60 games reached six ships and ran the full 27,000 decisions.
 [Atari Compendium](https://www.ataricompendium.com/game_library/high_scores/high_scores_vcs.html)
 lists a console high score of 153,090. The conditions differ and the
-best possible score here is unknown. After the last improvement with
-the discrete stick, we tried 105 policy changes that produced new play.
-None raised the mean while maintaining the minimum on both the four
-development starts and the full set of 30. Continuous-stick tuning is
-still underway.
+best possible score here is unknown.
+
+We tuned for awarded points. To keep a change, the average had to
+rise without the minimum falling, first on four development starts
+and then across all 30. After the last gain on each stick, we tried
+105 more changes that produced new play. None passed that test. The [evaluation seeds](#replay-the-same-opening) cover
+the same 30 opening delays used in development.
+
+We also tried delaying the return trip by up to five steps after
+pickups 1, 13, 36 and 90. The policy took over again after each
+delay. All 18 games reached the time limit. The lowest awarded
+scores were 461,290 (discrete) and 546,630 (continuous).
 
 Watch for a tank just about to reach the wall. You have a clear shot at
 [its unarmored rear](https://atariage.com/manual_html_page.php?SoftwareID=1420).
@@ -1139,3 +1148,33 @@ Our pilot lets it pass again and plans where to be for the next shot.
 ```sh
 bazel test //envpool/atari:heuristic_test --test_filter='*bank_prize*'
 ```
+
+## Replay the same opening
+
+On Linux x86-64 the seeds below give default opening waits of
+1 through 30 frames, in order. We used them for Space War, Video
+Chess, Lost Luggage, Miniature Golf, Tetris, Asterix, Atlantis,
+Carnival, Earthworld, Tennis and Turmoil.
+
+Play the two [Turmoil games](#which-stick-won-in-turmoil).
+This plays half an hour of game time on each stick. Use `seeds` in
+full to run all 30 pairs.
+
+```python
+from envpool.atari.heuristic import Turmoil
+
+offsets = (
+    23, 7, 42, 14, 0, 16, 58, 1, 187, 4,
+    9, 6, 2, 153, 18, 82, 3, 68, 10, 36,
+    35, 64, 8, 12, 26, 115, 5, 11, 17, 49,
+)
+seeds = [32140101 + i for i in offsets]
+
+for continuous in (False, True):
+    for episode in Turmoil(continuous=continuous).evaluate(seeds[:1]):
+        print(episode)
+```
+
+Each seed starts on a fresh console. If you’re comparing two moves
+in a rematch, play the same preceding match on each console too.
+For example, the letters you’ll need in Hangman can depend on it.
