@@ -182,6 +182,21 @@ ask you to pass 200 cars on day one and 300 on each subsequent day.
 So the return should be `200 + 8*300 - 217 = 2383`. We got 2383.
 The family test also checks for the trophy earned by surviving day five.
 
+**Which score should you compare with MuZero?** Average your returns
+over starts, stopping at game over or
+[30 minutes](https://arxiv.org/pdf/1911.08265#page=17).
+These two photos are from the same race. How many more cars have we passed
+toward our quotas in the photo on the right?
+
+![At frame 108,000 we're on day 9 with 215 cars left. At frame
+119,809 we're starting day 10 with 300 left.](two-finishes.png)
+
+**215 more.** But the return went up by 2,015. In ALE 0.12.1
+we also saw this extra 1,800 when we reached day 20.
+Use `Enduro.read_result(photo).net_passes` to grade your own RGB
+render. It reads **2,385** on the left, at the benchmark limit,
+and **2,600** on the right.
+
 A last-frame pass needs one more picture. In one race the last point
 arrived on frame 108000. The car counter still read 258. Replay the
 same actions and take a photo on frame 108001. It reads 257, confirming

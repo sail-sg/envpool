@@ -426,27 +426,17 @@ class AtariHeuristicTest(parameterized.TestCase):
             photo = race.render()
             assert photo is not None
         self.assertEqual(run.outcome, "time_limit")
-        # Once the quota is met, flags replace the counter for the
-        # rest of the day. We can read them even as they flutter.
-        icons = (72,) if full else (72, 80, 88, 96)
-        dashboard = read_display(
-            photo[0, :, :, 0] == 0,
-            180,
-            56,
-            *icons,
-            extra={
-                "1838181818183c00": "1",
-                "7d7d7d7e38103800": " trophy",
-                "f7c7878787b7f7f7": "F",
-                "f7f1f0f0f0f6f7f7": "F",
-            },
-        )
+        finish = Enduro.read_result(photo[0])
         if full:
-            # The car counter can lag a last-frame pass by one frame.
-            self.assertEqual(dashboard, "9 trophy")
+            self.assertEqual(finish.day, 9)
+            self.assertTrue(finish.trophy)
             self.assertGreaterEqual(run.score, 2300)
+            # An overtake on the very last game frame counts. You'll
+            # see it on the dashboard one game frame later.
+            self.assertAlmostEqual(finish.net_passes, run.score, delta=1)
         else:
-            self.assertEqual(dashboard, "1FFFF")
+            self.assertTrue(finish.flags)
+            self.assertEqual((finish.day, finish.net_passes), (1, 200))
             self.assertEqual(run.score, 200)
 
     @parameterized.named_parameters(_players((SpaceInvaders,)))

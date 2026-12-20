@@ -21,6 +21,7 @@ spotted far away can be tracked in its lane even as you round a bend.
 """
 
 from functools import cache
+from typing import NamedTuple
 
 import numpy as np
 
@@ -36,7 +37,7 @@ from envpool.atari._controller import (
     RIGHT,
     Atari,
 )
-from envpool.atari._vision import window_reduce
+from envpool.atari._vision import read_display, window_reduce
 
 _TURNS = np.array([0, -1, 1])
 _THROTTLE = FIRE, LF, RF
@@ -98,12 +99,49 @@ def _steer(
     return int((best[:, now] + _SWITCH[turning]).argmin())
 
 
+class RaceResult(NamedTuple):
+    """Count passes toward the daily quotas and report the icons visible now."""
+
+    day: int
+    net_passes: int
+    flags: bool
+    trophy: bool
+
+
 class Enduro(Atari):
     """Read the road, estimate closing speed and steer through the gaps."""
 
     task = "Enduro-v5"
     actions = NOOP, FIRE, RIGHT, LEFT, DOWN, DR, DL, RF, LF
     supports_raw = True
+
+    @staticmethod
+    def read_result(photo: np.ndarray) -> RaceResult:
+        """Score the race from its dashboard.
+
+        Use a native RGB render. The dashboard updates one game frame
+        after a scoring event, so a last-frame pass may not show yet.
+        """
+        board = read_display(
+            photo[:, :, 0] == 0,
+            180,
+            *range(56, 104, 8),
+            extra={
+                "1838181818183c00": "1",
+                "3c46063c60607e00": "2",
+                "3c460c0c06463c00": "3",
+                "7d7d7d7e38103800": "T",
+                # Fluttering flags mean we've met today's quota.
+                "f7c7878787b7f7f7": "F",
+                "f7f1f0f0f0f6f7f7": "F",
+            },
+        )
+        day = int(board[:2])
+        flags = board[3:] == "FFF"
+        remaining = 0 if flags else int(board[3:])
+        return RaceResult(
+            day, 200 + (day - 1) * 300 - remaining, flags, board[2] == "T"
+        )
 
     def _reset(self) -> None:
         """Set up the road coordinates and forget previous traffic."""
