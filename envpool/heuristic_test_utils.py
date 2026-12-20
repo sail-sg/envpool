@@ -27,6 +27,7 @@ from envpool.python.protocol import (
     GymnasiumStepReturn,
     InfoDict,
 )
+from envpool.python.render_test_utils import render_array
 from envpool.registration import make_dm, make_gymnasium
 
 
@@ -81,14 +82,20 @@ def check_heuristic(
     score_atol: float = 1e-4,
     repeat_reset: bool = False,
     record_info: Callable[[InfoDict], None] | None = None,
+    check_render: Callable[[Episode, np.ndarray, np.ndarray], None]
+    | None = None,
 ) -> list[Episode]:
     """Score at least two seeds, or a range of that size starting at zero.
 
     With repeat_reset, play the duplicated seed from its second reset.
+    Optionally check a pair of RGB frames (reset and finish) per episode.
     """
     a, b, *rest = range(seeds) if isinstance(seeds, int) else seeds
     batch = [a, a, b, *rest]
     short_limit = 8
+    options = dict(policy.env_options)
+    if check_render is not None:
+        options["render_mode"] = "rgb_array"
     with (
         closing(
             make_gymnasium(
@@ -96,7 +103,7 @@ def check_heuristic(
                 num_envs=len(batch),
                 num_threads=4,
                 seed=batch,
-                **policy.env_options,
+                **options,
             )
         ) as pool,
         (
@@ -163,7 +170,16 @@ def check_heuristic(
                 assert ts.discount[0] == 1 - int(terminated[row])
             return native
 
+        if check_render is not None:
+            slots = np.arange(len(batch))
+            before = render_array(pool, slots).copy()
         episodes = rollout(policy, batch, initial, advance)
+        if check_render is not None:
+            # Finished slots haven't been stepped or reset again.
+            for run, first, last in zip(
+                episodes, before, render_array(pool, slots), strict=True
+            ):
+                check_render(run, first, last)
         assert episodes[0] == episodes[1]
         # Native per-step rewards are float32, even for float64 physics.
         if check_step is not None:

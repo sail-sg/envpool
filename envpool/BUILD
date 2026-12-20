@@ -45,6 +45,7 @@ py_library(
         ":heuristic",
         ":registration",
         "//envpool/python:protocol",
+        "//envpool/python:render_test_utils",
         requirement("gymnasium"),
         requirement("numpy"),
     ],

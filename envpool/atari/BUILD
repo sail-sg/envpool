@@ -124,6 +124,7 @@ py_library(
         "_paths.py",
         "_pyramid.py",
         "_road.py",
+        "_skiing.py",
         "_surround.py",
         "_video_cube.py",
         "_vision.py",

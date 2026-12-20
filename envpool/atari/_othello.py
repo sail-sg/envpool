@@ -100,17 +100,31 @@ class Othello(JoystickSequence):
     task = "Othello-v5"
     actions = (NOOP, FIRE, *EIGHT_WAY)
 
-    def _read(self) -> bytes:
-        tiles = self.obs[-1][_CENTERS]
+    @staticmethod
+    def _read(obs: np.ndarray) -> bytes:
+        # Empty squares have the background color. Black also paints
+        # the grid. Use both swatches from the same image as the discs
+        # since the colors cycle once the board is full.
+        frame = obs[-1]
+        tiles = frame[_CENTERS]
         board = np.full((10, 10), _RIM, np.uint8)
-        board[1:-1, 1:-1] = _WHITE * (tiles > 154) + _BLACK * (tiles < 50)
+        board[1:-1, 1:-1] = np.where(
+            tiles == frame[10, 7], _BLACK, _WHITE * (tiles != frame[0, 0])
+        )
         return board.tobytes()
+
+    def _outcome(self, obs: np.ndarray, reward: float, terminated: bool) -> str:
+        if terminated:
+            board = self._read(obs)
+            if board.count(_WHITE) == 64:
+                return "all_white"
+        return super()._outcome(obs, reward, terminated)
 
     def play(self) -> Iterator[int]:
         """Follow the shared cursor from each player's last move."""
         yield FIRE  # Hide the cursor in the bottom right.
         cursor = 63
-        board = self._read()
+        board = self._read(self.obs)
         while True:
             options = _turns(board, _WHITE)
             if options:
@@ -122,11 +136,11 @@ class Othello(JoystickSequence):
 
             replies = _turns(board, _BLACK)
             if replies:
-                while (seen := self._read()) not in replies:
+                while (seen := self._read(self.obs)) not in replies:
                     yield FIRE
                 cursor, board = replies[seen], seen
             else:
-                while self._read() != board:
+                while self._read(self.obs) != board:
                     yield FIRE
                 # It takes one frame per square to determine a pass.
                 yield from repeat(NOOP, 17)

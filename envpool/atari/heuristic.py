@@ -32,6 +32,7 @@ from envpool.atari._othello import Othello
 from envpool.atari._paddle import Breakout, Pong
 from envpool.atari._pyramid import MontezumaRevenge
 from envpool.atari._road import Enduro
+from envpool.atari._skiing import Skiing
 from envpool.atari._surround import Surround
 from envpool.atari._video_cube import VideoCube
 
@@ -58,4 +59,5 @@ GAMES: tuple[type[Atari], ...] = (
     Adventure,
     FlagCapture,
     VideoCube,
+    Skiing,
 )

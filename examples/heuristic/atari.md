@@ -1,4 +1,8 @@
-# What changes when you play Atari from raw frames?
+# Playing Atari from the screen
+
+Try [Skiing](#did-my-agent-just-beat-the-skiing-record) first. You can
+time a race, see which gates the skier turned for, and grade your own
+agent from its finish photo.
 
 In the last minute of one game of Montezuma's Revenge, the default
 player took the lead in the 24th treasury. The player on raw frames
@@ -331,6 +335,64 @@ It found them all in one to four digs (96–460 frames to score).
 The [Atari Compendium](https://www.ataricompendium.com/game_library/high_scores/high_scores_vcs.html)
 lists a score of 16 for Game 8 on difficulty B. Hardware and controls
 differ. We don't know the game's maximum.
+
+## Did my agent just beat the Skiing record?
+
+```sh
+python examples/heuristic Skiing-v5 --episodes 30
+```
+
+If you got −3223, check the clock. Here are two runs through all 20
+gates on Slalom 1, both on default settings.
+
+| What you can measure | Faster run | Slower run |
+|---|---:|---:|
+| Finish photo | **0:32.72** | 0:32.73 |
+| Time charged during reset | 0.02 s | 0.50 s |
+| Episode return | −3270 | **−3223** |
+
+For a fair comparison with another player, give it the same start. For a
+comparison with a skier's time, read the clock at game over. It includes
+[miss penalties](https://atariage.com/manual_html_page.php?SoftwareID=1280).
+During reset the race is already running. Also, in default observations,
+the digits from two successive frames can overlap.
+
+You can use the same check as CI on your own agent. Create your pool
+with `render_mode="rgb_array"` and keep the native render size. Read a
+finished slot before stepping it again.
+
+```python
+import numpy as np
+
+from envpool.atari.heuristic import Skiing
+
+(photo,) = pool.render(env_ids=np.array([slot]))
+missed, centiseconds = Skiing.read_result(photo)
+print(f"{centiseconds / 100:.2f} s, {missed} missed")
+```
+
+To find the racing line, watch a run straight down the hill, even if it
+misses most of the gates. See that sharp right at the end? Coming out of
+gate 17 you need to reach the finish on a single long traverse. But if
+you start too early, you'll hit the right post of gate 18. The skier
+watches for those two flags to rise to the right height. It checks
+where its skis are and sets its edge accordingly. Only six gates require
+it to change direction.
+
+You can measure what a turn costs using a flag in the background. At
+full speed it rises nine rows every eight frames. Look for the frame
+where it moves *two* rows. That lets you measure the fall in downhill
+speed through a turn to an eighth of a scanline. For example, a
+60-frame traverse to the right gained 10¼ pixels sideways and lost
+9⅜ rows downhill. That gets us just inside the left post of gate 3.
+
+[Agent57](https://proceedings.mlr.press/v119/badia20a/badia20a.pdf#page=6)
+and [human record submissions](https://www.twingalaxies.com/records/voting-performances/316670)
+give the same target on the NTSC course. With either joystick, starts
+1–14 reached 32.72 s. Starts 15–30 reached 32.73 s. We saw all 20
+gates count down in every game, with mean return −3246.70 (standard
+deviation 13.99 across starts). We don't have a proof that you can't
+recover that last hundredth on a late start.
 
 ## Did we win if the last picture shows an unfinished cube?
 

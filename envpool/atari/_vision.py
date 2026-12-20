@@ -15,8 +15,43 @@
 """Spatial filters for locating sprites in an Atari observation."""
 
 from collections.abc import Callable
+from itertools import groupby
 
 import numpy as np
+
+# 0–9 and space, photographed on the Skiing timer.
+ACTIVISION_DIGITS = bytes.fromhex(
+    "3c66666666663c00 3878181818187e00 7c46063c60607e00"
+    "3c46060c06463c00 0c1c2c4c7e0c0c00 7e60607c06467c00"
+    "3c62607c66663c00 7e42060c18181800 3c66663c66663c00"
+    "3c66663e06463c00 0000000000000000"
+)
+
+
+def _strokes(glyph: bytes) -> bytes:
+    # A stroke can be doubled vertically (e.g., on Freeway's scoreboard).
+    return bytes(row for row, _ in groupby(glyph)).strip(b"\0")
+
+
+_DIGITS = {
+    _strokes(ACTIVISION_DIGITS[8 * i : 8 * i + 8]): ch
+    for i, ch in enumerate("0123456789 ")
+}
+
+
+def read_display(
+    ink: np.ndarray, top: int, *left: int, extra: dict[str, str] | None = None
+) -> str:
+    """Read 8 × 8 digits at native resolution, using '?' for unknown glyphs.
+
+    For game-specific symbols, map the eight packed hex rows to a character.
+    """
+    text = []
+    for x in left:
+        glyph = np.packbits(ink[top : top + 8, x : x + 8]).tobytes()
+        digit = _DIGITS.get(_strokes(glyph), "?")
+        text.append(extra.get(glyph.hex(), digit) if extra else digit)
+    return "".join(text)
 
 
 def coverage(starts: np.ndarray, width: int, screen: int) -> np.ndarray:

@@ -16,12 +16,12 @@
 
 from collections.abc import Callable
 from contextlib import closing
-from operator import itemgetter
 
 import numpy as np
 from absl.testing import absltest, parameterized
 
 import envpool.atari.registration  # noqa: F401
+from envpool.atari._vision import read_display
 from envpool.atari.heuristic import (
     Adventure,
     Atari,
@@ -40,6 +40,7 @@ from envpool.atari.heuristic import (
     Pong,
     Qbert,
     Seaquest,
+    Skiing,
     SpaceInvaders,
     Surround,
     TicTacToe3d,
@@ -78,14 +79,33 @@ def play_for(
     return runs
 
 
-def _white_discs(ram: np.ndarray) -> int:
-    return int(np.count_nonzero(ram[:64] == 255))
+def _ink(frame: np.ndarray) -> np.ndarray:
+    # Column 72 is between the scores in Boxing, Surround and Freeway.
+    # The colors can change when the game ends.
+    return np.any(frame != frame[:, 72:73], axis=2)
 
 
-def _white_checkers(ram: np.ndarray) -> int:
-    # Each pair of rows occupies eight bytes followed by a separator.
-    squares = ram[:36].reshape(4, 9)[:, :8]
-    return int(np.count_nonzero((squares == 144) | (squares == 160)))
+def _ten_to_zero(first: np.ndarray, last: np.ndarray) -> bool:
+    # Both units still show the zeros from reset. A vertical stroke
+    # has appeared in the winner's tens column.
+    want = _ink(first)[6:21]
+    want[:, 104:108] = True
+    return np.array_equal(want, _ink(last)[6:21])
+
+
+def _boxing_result(first: np.ndarray, last: np.ndarray) -> tuple[str, str]:
+    def read(frame: np.ndarray) -> str:
+        return read_display(
+            _ink(frame), 5, 37, 46, extra={"63666c786c666300": "K"}
+        )
+
+    return read(first), read(last)
+
+
+def _crossings(first: np.ndarray, last: np.ndarray) -> int:
+    return int(read_display(_ink(last), 5, 40, 48)) - int(
+        read_display(_ink(first), 5, 40, 48)
+    )
 
 
 def _players(
@@ -208,6 +228,31 @@ class AtariHeuristicTest(parameterized.TestCase):
         self.assertTrue(back_at_sea, episode)
         self.assertGreaterEqual(episode.score, score, episode)
         self.assertEqual(episode.outcome, "time_limit", episode)
+
+    @parameterized.named_parameters(_players((Skiing,)))
+    def test_slalom(self, player: Skiing) -> None:
+        """Time the whole descent, including the part skied during reset."""
+
+        def judge(run: Episode, first: np.ndarray, last: np.ndarray) -> None:
+            gates, start = player.read_result(first)
+            missed, finish = player.read_result(last)
+            self.assertEqual(
+                (gates, missed, run.outcome), (20, 0, "all_gates"), str(run)
+            )
+            self.assertLessEqual(run.steps, 492, str(run))
+            # If we caught the first pole in time to turn entirely
+            # during acceleration, expect the published optimum.
+            self.assertLessEqual(
+                finish, 3272 if start <= 22 else 3273, str(run)
+            )
+            # In the first half second the clock prints 0, 2, 3, 5,
+            # 7, 8, ... ALE has already charged the next tick.
+            already_paid = start + (1 if start % 5 == 2 else 2)
+            self.assertEqual(run.score, already_paid - finish, str(run))
+
+        check_heuristic(
+            player, (31, 1590), repeat_reset=True, check_render=judge
+        )
 
     @parameterized.named_parameters(_players((Enduro,)))
     def test_clear_lane(self, player: Enduro) -> None:
@@ -341,40 +386,48 @@ class AtariHeuristicTest(parameterized.TestCase):
 
     @parameterized.named_parameters(
         _players(
-            # Game, second seed, how to read the result, result, ALE return.
-            # DD holds the winner even while the four X's blink off.
-            # ALE 0.12.1 computes reward from the blinking marks at E1.
-            (TicTacToe3d, 32, itemgetter(0xDD - 128), 8, 1),
-            (Surround, 2, itemgetter(119), 0x10, 10),  # First to ten.
-            (Boxing, 2, itemgetter(18), 0xC0, 100),  # Knockout symbol.
-            (Othello, 2, _white_discs, 64, 64),
-            # With the latest opening, it's easy to repeat a position forever.
-            (VideoCheckers, 1216, _white_checkers, 0, 1),
-            (Freeway, 1590, itemgetter(103), 0x34, 34),  # BCD crossing count.
+            # Game, second seed, return, expected finish. For some games
+            # we can read this directly from the final observation. For
+            # others (e.g., the K in KO) use the native render.
+            (
+                TicTacToe3d,
+                32,
+                1,
+                True,
+                lambda _, last: TicTacToe3d.shows_four_x(last),
+            ),
+            (Surround, 2, 10, True, _ten_to_zero),
+            (Boxing, 2, 100, (" 0", "K0"), _boxing_result),
+            (Freeway, 1590, 34, 34, _crossings),
+            (Othello, 2, 64, "all_white"),
+            (VideoCheckers, 1216, 1, "captured_all"),
         )
     )
     def test_final_result(
         self,
         policy: Atari,
         second: int,
-        read: Callable[[np.ndarray], int],
-        final: int,
         score: int,
+        expected: object,
+        read: Callable[[np.ndarray, np.ndarray], object] | None = None,
     ) -> None:
         """Check the game's own result at termination as well as its return."""
-        results: list[int] = []
 
-        def finish(info: InfoDict) -> None:
-            done = info["terminated"].astype(bool)
-            results.extend(map(read, info["ram"][done]))
+        def judge(run: Episode, first: np.ndarray, last: np.ndarray) -> None:
+            assert read is not None
+            self.assertEqual(read(first, last), expected, str(run))
 
-        # Play a fresh console and a reused one. In Surround, resetting
-        # twice puts the light cycle on a different course.
         runs = check_heuristic(
-            policy, (31, second), record_info=finish, repeat_reset=True
+            policy,
+            (31, second),
+            repeat_reset=True,
+            check_render=judge if read else None,
         )
-        self.assertEqual(results, [final] * 3)
-        self.assertEqual([r.score for r in runs], [score, score], runs)
+        for run in runs:
+            self.assertEqual(run.score, score, str(run))
+            self.assertEqual(
+                run.outcome, "game_over" if read else expected, str(run)
+            )
 
 
 if __name__ == "__main__":

@@ -69,6 +69,16 @@ class TicTacToe3d(JoystickSequence):
             value += fork * (np.bincount(pairs.ravel(), minlength=64) >= 2)
         return int(np.where(ours | theirs, -1.0, value).argmax())
 
+    @staticmethod
+    def shows_four_x(frame: np.ndarray) -> bool:
+        """Look for a line of Xs in a native render.
+
+        While a game is in progress one of them can be the cursor.
+        To count a win, also check for game over and the point.
+        """
+        crosses = frame[_TOP + 5, _LEFT + 7, 0] > frame[_TOP + 5, 16, 0]
+        return bool(crosses[_LINES].all(1).any())
+
     def play(self) -> Iterator[int]:
         """Read the opponent's turn, including marks that blink."""
         ours = np.zeros(64, bool)

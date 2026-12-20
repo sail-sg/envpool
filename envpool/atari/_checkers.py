@@ -169,34 +169,44 @@ class VideoCheckers(JoystickSequence):
     task = "VideoCheckers-v5"
     actions = (FIRE, UR, UL, DR, DL)
 
-    def _read(self) -> bytes:
+    @staticmethod
+    def _read(obs: np.ndarray) -> bytes:
         # Brightness distinguishes the hollow kings, solid men and X cursors.
-        ink = self.obs[-1][_TILES].sum((1, 2))
+        ink = obs[-1][_TILES].sum((1, 2))
         index = np.searchsorted([500, 1300, 1760, 2300, 2880, 3900], ink)
         board = np.full(100, _RIM, np.uint8)
         board[_DARK] = _SHAPES[index]
         return board.tobytes()
 
+    def _outcome(self, obs: np.ndarray, reward: float, terminated: bool) -> str:
+        # During the computer's turn the board can disappear a row at
+        # a time. The light corner squares must both be visible.
+        if terminated and 0 < obs[-1, 11, 17] == obs[-1, 72, 75]:
+            board = self._read(obs)
+            if _THEM.isdisjoint(board) and _US.intersection(board):
+                return "captured_all"
+        return super()._outcome(obs, reward, terminated)
+
     def play(self) -> Iterator[int]:
         """Watch the piece land after each jump and the board after each turn."""
         opening = True
         move = UL
-        board = self._read()
+        board = self._read(self.obs)
         while (turn := _choose(board, opening)) is not None:
             board, path = turn
             if not opening:
-                while (seen := self._read())[path[0]] != _CURSOR:
+                while (seen := self._read(self.obs))[path[0]] != _CURSOR:
                     if _CURSOR in seen:
                         move = _diagonal(seen.index(_CURSOR), path[0])
                     yield move
                 yield FIRE
             for i, j in pairwise(path):
                 move = _diagonal(i, j)
-                while self._read()[j] not in _US:
+                while self._read(self.obs)[j] not in _US:
                     yield move
                 yield FIRE
             replies = _turns(board, False)
-            while (board := self._read()) not in replies:
+            while (board := self._read(self.obs)) not in replies:
                 yield move
             opening = False
         yield from repeat(move)
