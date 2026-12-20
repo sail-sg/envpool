@@ -1094,3 +1094,48 @@ Every rally won, every set 6–0, return +24. That takes the fewest
 points possible to win a set (four per game, six games). We also
 played five consecutive sets on each of 30 consoles, resetting
 without reseeding. All 150 of those sets finished 6–0 with +24.
+
+## Which stick won in Turmoil?
+
+Here are two games from seed 32140124. You can try them with
+[the same player as the test](../../envpool/atari/_turmoil.py).
+
+| Stick | EnvPool return | Times the counter rolled | Points on the board |
+|---|---:|---:|---:|
+| Discrete | 68,430 | 4 | 468,430 |
+| Continuous | 50,670 | 5 | **550,670** |
+
+Ranking by return picks the wrong winner in **all 30 pairs**.
+
+There's a second accounting wrinkle. Pause after decision 93 on the
+continuous stick. The environment has awarded all 800 points for
+touching a prize. It takes another 20 decisions for the counter to
+catch up. You can still lose the unpaid part if you die. To count
+awarded points across rollovers, add `(r + 50000) % 100000 - 50000`
+for each unclipped reward `r`. This keeps small, real losses negative.
+
+These results use the photographed counter, including its last reading
+at timeout. Up to 780 points were still being counted then.
+
+| Stick | Mean ± SD | Lowest | Highest | Mean EnvPool return |
+|---|---:|---:|---:|---:|
+| Discrete | 470,029 ± 2,428 | 467,070 | 473,140 | 70,039 |
+| Continuous | 552,937 ± 2,678 | 549,750 | 555,910 | 53,164 |
+
+All 60 games reached six ships and ran the full 27,000 decisions.
+[Atari Compendium](https://www.ataricompendium.com/game_library/high_scores/high_scores_vcs.html)
+lists a console high score of 153,090. The conditions differ and the
+best possible score here is unknown. After the last improvement with
+the discrete stick, we tried 105 policy changes that produced new play.
+None raised the mean while maintaining the minimum on both the four
+development starts and the full set of 30. Continuous-stick tuning is
+still underway.
+
+Watch for a tank just about to reach the wall. You have a clear shot at
+[its unarmored rear](https://atariage.com/manual_html_page.php?SoftwareID=1420).
+By the time your bullet arrives, you'll be firing into its front.
+Our pilot lets it pass again and plans where to be for the next shot.
+
+```sh
+bazel test //envpool/atari:heuristic_test --test_filter='*bank_prize*'
+```

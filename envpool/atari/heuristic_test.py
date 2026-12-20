@@ -55,6 +55,7 @@ from envpool.atari.heuristic import (
     Tennis,
     Tetris,
     TicTacToe3d,
+    Turmoil,
     VideoCheckers,
     VideoChess,
     VideoCube,
@@ -504,6 +505,41 @@ class AtariHeuristicTest(parameterized.TestCase):
             else:
                 self.assertGreaterEqual(run.score, target, run)
                 self.assertEqual(run.outcome, "time_limit", run)
+
+    @parameterized.named_parameters(_players((Turmoil,)))
+    def test_bank_prize(self, player: Turmoil) -> None:
+        """Allow time for the 800-point prize to reach the scoreboard."""
+        digits = {
+            "3e6363636363633e": "0",
+            "0c1c0c0c0c0c0c1e": "1",
+            "3e4303033e60607f": "2",
+            "3e43031e0303433e": "3",
+            "060e16267f060606": "4",
+            "7f60607e0303433e": "5",
+            "3e60607e6363633e": "6",
+            "7f41020408103030": "7",
+            "3e63633e6363633e": "8",
+            "3e6363633f03433e": "9",
+        }
+        earned = first_prize = bank = 0
+
+        def watch(info: InfoDict) -> None:
+            nonlocal earned, first_prize, bank
+            delta = int(info["reward"][0])
+            earned += delta
+            if not first_prize and delta >= 800:
+                first_prize = earned
+            if info["elapsed_step"][0] == 200:
+                ink = (info["photo"]() > 0).any(axis=2)
+                bank = int(
+                    read_display(ink, 20, *range(60, 100, 8), extra=digits)
+                )
+
+        (run,) = play_for(player, 800, watch)
+        self.assertGreaterEqual(first_prize, 800)
+        self.assertGreaterEqual(bank, first_prize)
+        self.assertGreaterEqual(run.score, 1200)
+        self.assertEqual(run.outcome, "time_limit")
 
     @parameterized.named_parameters(_players((Carnival,)))
     def test_clear_gallery(self, player: Carnival) -> None:
