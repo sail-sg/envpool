@@ -88,8 +88,11 @@ _FRAMES = 12
 _TIMES = np.arange(1, _FRAMES + 1, dtype=np.int16)
 _TICKS = 1 << (_TIMES - 1)
 _SOON = 12
-_REACH = 5
+# When planning, aim a little closer than what we'd count as contact.
+_TOUCH = 6
+_REACH = _TOUCH - 1
 _MARGIN = 7
+_SLACK = 3
 
 
 @cache
@@ -112,7 +115,7 @@ def _reachable(
 
     Work backward from each prize's last catchable position. To add
     a stop before it, allow enough frames to cover both the horizontal
-    gap and the lane changes, plus two spare frames. For each set of
+    gap and the lane changes, plus three spare frames. For each set of
     prizes and choice of first stop keep the latest feasible arrival.
     Ignore lyres beyond the current 12-frame forecast.
     """
@@ -129,7 +132,7 @@ def _reachable(
             lane, start, speed, _ = prizes[i]
             target = start + speed * deadline
             turns = _departures((beat + deadline - 1) % 127)
-            budget = max(0, deadline - _FRAMES - 2)
+            budget = max(0, deadline - _FRAMES - _SLACK)
             width = 2 * pace * budget + _REACH
             height = bisect_right(turns, budget) - 1
             regions.append((mask, target, lane, width, height))
@@ -140,7 +143,7 @@ def _reachable(
                 dx = target - (x + v * deadline)
                 closing = 2 * pace - v * (1 if dx > 0 else -1)
                 walk = (abs(dx) - 2 + closing - 1) // closing
-                cost = 2 + max(turns[abs(lane - other)], walk)
+                cost = _SLACK + max(turns[abs(lane - other)], walk)
                 key = mask | (1 << other), k
                 latest = min(expires, deadline - cost)
                 if latest >= _FRAMES and latest > longer.get(key, 0):
@@ -220,7 +223,7 @@ class Asterix(Atari):
         moving = abs(x_at - projected) < 2.5
         entering = np.where(_WAY > 0, x_at - 5, 144 - x_at) < 4 * self.pace + 1
         # If we actually missed, we'll see it move away from here.
-        receipt = abs(x_at - self.receipts) <= 10
+        receipt = abs(x_at - self.receipts) <= 8
         loot = (mass > 60) & (entering | moving) & ~receipt
         self.receipts[loot] = -100
 
@@ -245,6 +248,11 @@ class Asterix(Atari):
         y, visits = _lanes(self.y, pulse.tobytes())
         way = _WAY[:, None]
         start = np.rint(self.places).astype(np.int16)
+        # We may already be on top of a prize in the current picture.
+        lane = self.y
+        if loot[lane] and abs(self.x - start[lane]) <= _TOUCH:
+            self.receipts[lane] = start[lane]
+            loot[lane] = False
         passes = start[:, None] + way * pace * _TIMES
         miss = abs(x - passes[:, None])
         catch = (miss <= _REACH) @ _TICKS
@@ -304,9 +312,9 @@ class Asterix(Atari):
         )
         best = np.lexsort([cost.ravel() for cost in reversed(costs)])[0]
         v, h = divmod(int(best), len(x))
-        for lane, ticks in enumerate((touch[:, v, h] & 15).tolist()):
-            if ticks:
-                self.receipts[lane] = passes[lane, ticks.bit_length() - 1]
+        for t, lane in enumerate(y[v, :4]):
+            if loot[lane] and miss[lane, h, t] <= _TOUCH:
+                self.receipts[lane] = passes[lane, t]
         self.trail = int(y[v, 2]), int(x[h, 2])
         self.y, self.x = int(y[v, 3]), int(x[h, 3])
         moves = _gestures()

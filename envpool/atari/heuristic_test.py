@@ -546,7 +546,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             # After the last missile, all that remains is to let the
             # ten-minute match clock run out.
             (SpaceWar, 2, 7, True, _won_space_war, 270),
-            (Asterix, 2, 400, 8, _prizes, 35),
+            (Asterix, 2, 400, 8, _prizes, 26),
             # Three flights. Collect 25 bags each at 3, 4 and 5
             # points and keep all the spares.
             (LostLuggage, 2, 300, ("300", 3), _unloaded, 975),

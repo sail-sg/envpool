@@ -788,25 +788,26 @@ On Linux, with either joystick, look for these milestones.
 
 | After decision | What you can see | Episode return so far |
 |---|---|---:|
-| 35 | Eight little “50”s, one in each lane | 400 |
-| 12,935 | First 999,500 | 999,500 |
-| 12,944 | First rollover | 0 |
-| 27,000 | Time limit after two rollovers | 397,500 |
+| 25 | Eight little “50”s, one in each lane | 400 |
+| 12,912 | First 999,500 | 999,500 |
+| 12,920 | First rollover | 0 |
+| 27,000 | Time limit after two rollovers | 398,500 |
 
 How close was that to collecting everything? We counted the offers
 in each lane, including ones that were visible for just one game
-frame. The player collected 4,940 for **2,397,500 points**. Another
-238 slid off and three were still in play. Even at
+frame. The player collected 4,942 for **2,398,500 points**. Another
+245 slid off, six disappeared when the title came up, and one was
+still in play. Even at
 [500 points apiece](https://atariage.com/manual_html_page.php?SoftwareID=2344),
-that leaves at most 120,500 points on the table. So we got over
+that leaves at most 126,000 points on the table. So we got at least
 95% of the value we saw. Playing differently changes what appears.
 We don't know the highest achievable score.
 
-You can also compare the time to 999,500 (51,740 frames in this game).
+You can also compare the time to 999,500 (51,648 frames here).
 If you're comparing to [GDI's reported 999,999 in 100,000
 frames](https://easychair.org/publications/preprint/w8wP/open#page=62),
 check how the scores are counted. At that cutoff we had earned
-2,194,000 and the return was 194,000.
+2,195,500 and the return was 195,500.
 
 To get all eight cauldrons, try planning backward. Find the last
 place you could reach one before it leaves. Which other cauldrons
