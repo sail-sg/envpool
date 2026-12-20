@@ -28,10 +28,10 @@ act on it. You also get to choose the very first input. Both settings
 allow 108,000 game frames with unclipped rewards and no sticky actions.
 
 At runtime the players receive just the observation and the episode step.
-We're checking how each strategy was developed as well. For example, the
-Enduro driver below was built with help from the ROM and emulator state.
-We've marked that result separately. We haven't finished this audit for
-the other games. Some earlier tests also read RAM to count milestones.
+We've also checked how several strategies were developed, including
+replacing Enduro with a driver built from watching its races. The
+development audit is still open for other early players. Some earlier
+tests still use RAM to count milestones.
 
 ## Does changing the input help?
 
@@ -43,7 +43,7 @@ starts in the same game state.
 |---|---:|---:|---:|---|
 | Pong | +21 | +21 | +21 | Won 21–0 |
 | Breakout | 864 | 864 | 864 | Cleared both walls |
-| [Enduro (ROM-assisted)](#how-much-of-enduro-do-you-need-to-see) | 2,415.37 ± 0.80 | 2,415.43 ± 0.76 | 2,414 | Reached day nine without a collision |
+| [Enduro](#can-you-score-enduro-from-the-finish-photo) | 2,373.10 ± 17.20 | 2,340.23 ± 30.01 | 2,341 | Day nine, trophy on the dashboard |
 | Qbert | 23,283 ± 334 | 32,050 | 32,050 | Painted seven pyramids |
 | Ms. Pac-Man | 5,516 ± 1,001 | 12,401 ± 6,756 | 12,531 | Cleared two mazes |
 | Seaquest | 42,812 ± 29,726 | 243,570 | 243,570 | Returned 156 divers in 26 full loads |
@@ -89,8 +89,8 @@ for raw in (False, True):
 A seed can pick a different opening on a different C++ standard library.
 The two players will still get the same opening on your machine.
 
-Pong, Breakout and Enduro attain their score ceilings. The other five remain open. Published
-returns with a 30-minute budget give us stronger targets for default play.
+Pong and Breakout attain their score ceilings. Published returns with a
+30-minute budget give us stronger targets for the other games.
 [The MuZero preprint's no-op evaluation](https://arxiv.org/pdf/1911.08265#page=17)
 includes about 2,382 in Enduro, 243,401 in Ms. Pac-Man and 74,335 in
 Space Invaders. The [original Nature evaluation data](https://static-content.springer.com/esm/art%3A10.1038%2Fs41586-020-03051-4/MediaObjects/41586_2020_3051_MOESM2_ESM.zip)
@@ -155,43 +155,36 @@ there are just four distinct sequences of actions and rewards on
 the 30 default starts, and one on RGB. The mean weights them as
 often as they occur on reset.
 
-## How much of Enduro do you need to see?
+## Can you score Enduro from the finish photo?
 
-Try `python examples/heuristic Enduro-v5 --raw --episodes 1`. Keep an
-eye on the last car. We earn point 2,414 on frame 108,000.
+In one default run (Linux, seed 0) the dashboard reads **day 9,
+trophy, 217**. The [race rules](https://atariage.com/manual_html_page.php?SoftwareLabelID=163)
+ask you to pass 200 cars on day one and 300 on each subsequent day.
+So the return should be `200 + 8*300 - 217 = 2383`. We got 2383.
+The family test also checks for the trophy earned by surviving day five.
 
-For the table above we covered the screen except for one horizontal
-line across the road. Within nine seconds we covered that too. Across
-all 122 half-hour races we never hit a car or the shoulder.
+A last-frame pass needs one more picture. In one race the last point
+arrived on frame 108000. The car counter still read 258. Replay the
+same actions and take a photo on frame 108001. It reads 257, confirming
+the return of 2343. We don't count any reward from that extra frame.
 
-The driver knows Enduro's rules, including how steering affects
-future traffic. It infers the race clock and traffic sequence by
-watching cars cross that line. Then it plans its steering so every
-new car appears in an outside lane, leaving room to pass on either side.
+To see how the driver steers, pause on a bend and pick a car.
+What fraction of the way across the road is it? Measure between the
+edges **on the same row as that car**. Even far up the road, the
+cars still fall into three lanes. The driver watches how quickly
+they come down the screen and plans a route through the next few gaps.
+It can still crash. On snow, for instance, a car can disappear from
+the grayscale observation as the bright road takes its place between
+the two frames used in max-pooling.
 
-You earn 2,300 for meeting the quotas on days one through eight.
-You'll have about 25 seconds of day nine to pass the last few cars.
-Once the previous day's quota is met, the driver eases off to arrive
-with four cars ready to count. A one-tick brake on day nine can also
-delay a scenery scroll, giving traffic one more frame to move.
-
-How many cars could you possibly pass in the time left? Even if you
-could drive right through them, you’d still have to wait for them to
-scroll to the rear. [Calculate the upper bound](enduro_limit.py) with
-just NumPy. Here's the result for every fresh opening.
-
-| Startup frames | Most default can score | Most RGB can score |
-|---|---:|---:|
-| 0 | | 2,414 |
-| 1–5 | 2,414 | 2,414 |
-| 6 | 2,414 | 2,415 |
-| 7–12 | 2,415 | 2,415 |
-| 13 | 2,415 | 2,416 |
-| 14–30 | 2,416 | 2,416 |
-
-Both sticks attain every entry. The [previous player](https://github.com/sail-sg/envpool/blob/159ccea1/envpool/atari/_road.py)
-gained 446 points on average from switching to RGB on matched starts.
-Now the two players differ by one car on just two starts.
+This replaces a driver I developed with help from game internals.
+I built this one from ordinary play, including steering experiments
+and a search over such choices as passing clearance and speed on ice.
+On six default starts the last confirmed gain was at generation 174
+of 274. On all 30, the implementation here averages about 9 points
+below MuZero and 42 below the old driver. The RGB player currently
+uses the same parameters and steers at the same rate. It hasn't had
+a separate 100-generation search.
 
 ## When should you hold fire in Space Invaders?
 
@@ -245,6 +238,46 @@ Use `Pong().evaluate(seeds)` to play a batch. Each episode has its own
 paddle history, even when games finish on different steps. To write your
 own loop, call `agent(obs, step)` with a fixed batch order from step zero,
 or use `agent.start()` to get a player for a single unbatched stream.
+
+### Why let go just before the ball lands?
+
+Here's one actual shot. You can follow it in
+[`Breakout.move`](../../envpool/atari/_paddle.py). Use discrete
+controls, `noop_max=1` for a fixed opening, and count from step zero.
+
+Look at the last of the four gray images in the observation.
+The bright spot below the bricks gives you the ball's position.
+To see which bricks remain, check the center pixel of each brick.
+
+* **Step 2738.** The last three sightings put the ball near x = 139,
+  147 and 149, in original screen pixels. Follow that line down,
+  reflecting it off the right wall. The player's prediction is x ≈ 38
+  in 55 game frames. So it waits on the left.
+* **Picking a shot.** There's one brick left on the first wall.
+  The left-going shot passes closer, so the player aims to catch
+  the ball on the left half of the paddle.
+* **Steps 2749–2751.** Right, left, release. The controller shared
+  with Pong estimates where the paddle will be **at contact** given
+  the buttons it has pressed. Here it predicts x ≈ 41.
+
+We replayed the same game from reset, changed only that last input
+and then held the stick neutral through the volley.
+
+| Last input | At contact (ball at x = 38) | What happened |
+|---|---:|---|
+| Release (policy) | Paddle centered at 41 | Rebounded left and scored +4 |
+| Left | 33 | Rebounded right, missed the brick |
+| Right | 48 | Missed the ball |
+
+The actual ball came off the paddle with twice the predicted horizontal
+speed and hit that brick on the way **down** from the ceiling.
+
+You can measure why it helps to predict paddle motion, even before
+serving. Use the raw settings. Hold left for eight frames, then release.
+Read the paddle center on row 190. It's at 73 when you release.
+Watch it coast to 67, 64, 63, 62. See how the distance to rest roughly
+halves each frame? This supports the model. I haven't traced the
+original source of every constant in this older controller.
 
 ## How does the raw player fit in one more pyramid?
 

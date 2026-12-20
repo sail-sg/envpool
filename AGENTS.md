@@ -367,6 +367,9 @@ exact returns when the task rules imply them. Keep pool recreation, seed
 variation and render checks. Use additional seeds or short, deliberate
 action sequences for branches the policy or a single oracle trajectory misses.
 Remove redundant rollouts only after identifying what each covered.
+When using a scoreboard to judge the result, see when it updates
+relative to the reward. For example, Enduro shows a pass one game
+frame after you earn the point. A final-frame pass still counts.
 
 1. **Set the target.** Aim for the best attainable score under the default
    settings and reset distribution while meeting the task's objectives and

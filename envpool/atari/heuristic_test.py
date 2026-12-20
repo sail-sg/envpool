@@ -255,29 +255,39 @@ class AtariHeuristicTest(parameterized.TestCase):
         )
 
     @parameterized.named_parameters(_players((Enduro,)))
-    def test_clear_lane(self, player: Enduro) -> None:
-        """Make the passing quota without a skid, then score to the limit."""
-        # Drive to the last frame once to cover the photo finish. In the
-        # other modes check the quota by halfway through the first day.
-        full = not player.raw and not player.continuous
-        target = 200
-        day = 0
-
-        def watch(info: InfoDict) -> None:
-            nonlocal target, day
-            ram = info["ram"][0]
-            if full and not day:
-                startup = 255 - int(ram[48])
-                target = 2414 + (startup >= 7) + (startup >= 14)
-            day = int(ram[45])
-            self.assertEqual(ram[35], 0)  # Car or shoulder contact.
-
-        frames = 108000 if full else 6656
-        (run,) = play_for(player, frames, watch)
-        self.assertEqual(day, 9 if full else 1, run)
-        self.assertEqual(run.score, target, run)
-        self.assertEqual(run.steps, frames // player.skip, run)
-        self.assertEqual(run.outcome, "time_limit", run)
+    def test_enduro(self, player: Enduro) -> None:
+        """Earn the first day's flags. In the long race, earn the trophy."""
+        full = not (player.raw or player.continuous)
+        settings = dict(player.env_options, render_mode="rgb_array")
+        if not full:
+            settings["max_episode_steps"] = 11200 // player.skip
+        with closing(make_gymnasium(player.task, seed=0, **settings)) as race:
+            (run,) = rollout(player, [0], race.reset(), race.step)
+            photo = race.render()
+            assert photo is not None
+        self.assertEqual(run.outcome, "time_limit")
+        # Once the quota is met, flags replace the counter for the
+        # rest of the day. We can read them even as they flutter.
+        icons = (72,) if full else (72, 80, 88, 96)
+        dashboard = read_display(
+            photo[0, :, :, 0] == 0,
+            180,
+            56,
+            *icons,
+            extra={
+                "1838181818183c00": "1",
+                "7d7d7d7e38103800": " trophy",
+                "f7c7878787b7f7f7": "F",
+                "f7f1f0f0f0f6f7f7": "F",
+            },
+        )
+        if full:
+            # The car counter can lag a last-frame pass by one frame.
+            self.assertEqual(dashboard, "9 trophy")
+            self.assertGreaterEqual(run.score, 2300)
+        else:
+            self.assertEqual(dashboard, "1FFFF")
+            self.assertEqual(run.score, 200)
 
     @parameterized.named_parameters(_players((SpaceInvaders,)))
     def test_victory_shot(self, player: SpaceInvaders) -> None:
