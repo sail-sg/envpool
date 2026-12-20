@@ -816,6 +816,59 @@ also checking that the next three button presses take it safely past
 the lyres. If it thinks it caught something, it remembers where.
 A price should stay put. If the prize moves on, you can still chase it.
 
+I also tried taking the controls from other players partway through
+64 games. Both versions kept Asterix alive in all of them. The new
+version earned 1,596,352 points on average in the time remaining.
+The old one earned 1,598,297. So far the new player's advantage
+is specific to playing the default game from the beginning.
+
+## Try covering the next plane in Atlantis
+
+```bash
+python examples/heuristic Atlantis-v5 --seed 32140108 --episodes 1
+```
+
+On Linux, stop just before move 4,715. There's a ship flying to the
+right. You can shoot it down with the **right** gun three moves from
+now. What would you do with the **left** gun?
+
+Try firing it now. You'll get **2,200 on move 4,726**. Here are the
+returns on that step in four games where we changed just those two
+button presses.
+
+| Left gun now | Right gun later | Reward |
+|---|---|---:|
+| | | 0 |
+| | Fire | 200 |
+| Fire | | 2,000 |
+| Fire | Fire | 2,200 |
+
+The left round is in the air for 48 frames. It hits the *next*
+attacker. By the time you can see the first four pixels of the
+bandit at the right edge, you already have the points.
+
+To play it by hand, watch row 9. When the ship is going right by
+about six columns per move, tap left fire as it crosses column 28,
+then right fire at 47. That's all our player could see when it made
+the covering shot. You can
+[try its other aiming marks](../../envpool/atari/_atlantis.py) too.
+We found them by measuring where each gun's shots would cross each
+kind of ship's path.
+
+Either joystick earns **1,019,807 ± 9,877** across the 30 openings.
+All 32 dusk bonuses in every game paid for the full seven buildings.
+For a shorter test, play two of those days, check the 13,200 points
+and count the buildings from their lights.
+
+In an hour of play we got 2,007,700 to 2,045,900 on openings 1–4.
+For comparison, Andrew Levine scored
+[1,968,800 in his hour at the Atlantis championship](https://www.digitpress.com/library/magazines/video_games/video_games_mar83.pdf#page=76).
+We still have an open question about the
+[GDI result](https://easychair.org/publications/preprint/w8wP/open#page=54).
+It lists 3,837,300. At 100,000 game frames our best was
+950,500. We haven't seen a pattern of attacks that could pay that
+quickly.
+
 ## Other games
 
 | Game | Return | Outcome across all 30 openings in each action mode |

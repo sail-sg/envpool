@@ -27,6 +27,7 @@ from envpool.atari.heuristic import (
     Adventure,
     Asterix,
     Atari,
+    Atlantis,
     BasicMath,
     Bowling,
     Boxing,
@@ -135,6 +136,13 @@ def _prizes(first: np.ndarray, last: np.ndarray) -> int:
         return int(purple.reshape(8, -1).any(axis=1).sum())
 
     return receipts(last) - receipts(first)
+
+
+def _buildings(first: np.ndarray, last: np.ndarray) -> int:
+    # Count clusters of lit windows against the blue sea and green
+    # cliffs. Leave out the two indestructible guns at the edges.
+    lights = last[112:180, 8:152, 0].max(axis=0) > 110
+    return int(np.count_nonzero(lights[1:] & ~lights[:-1]))
 
 
 def _won_space_war(first: np.ndarray, last: np.ndarray) -> bool:
@@ -546,6 +554,9 @@ class AtariHeuristicTest(parameterized.TestCase):
             # After the last missile, all that remains is to let the
             # ten-minute match clock run out.
             (SpaceWar, 2, 7, True, _won_space_war, 270),
+            # Two days. Ten fighters, then eleven and a bandit.
+            # Each dusk the city pays 500 per surviving building.
+            (Atlantis, 2, 13200, 7, _buildings, 950),
             (Asterix, 2, 400, 8, _prizes, 26),
             # Three flights. Collect 25 bags each at 3, 4 and 5
             # points and keep all the spares.
