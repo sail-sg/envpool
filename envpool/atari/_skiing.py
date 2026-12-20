@@ -15,6 +15,7 @@
 """Take the shortest line through the posts on the first slalom course."""
 
 from collections.abc import Iterator
+from functools import cache
 from itertools import repeat
 
 import numpy as np
@@ -47,10 +48,16 @@ _Y, _X, _HAT = print_glyphs(
 _PHOTOS = 236 - 108 * _HAT[:, 0]
 
 
-_CY, _CX, _COUNTER = print_glyphs(
-    ACTIVISION_DIGITS, np.array([66, 74]), np.array([6, 6])
+_CY, _CX, _DIGITS = print_glyphs(
+    ACTIVISION_DIGITS, np.array([66, 74, 83, 90]), np.array([6, 6, 16, 16])
 )
-_DISPLAY = 236 * (1 - _COUNTER)
+_DISPLAY = 236 * (1 - _DIGITS)
+
+
+def _hud(pic: np.ndarray) -> np.ndarray:
+    # Two counter digits and the two decimal places of the clock.
+    error = ((_DISPLAY - pic[_CY, _CX][:, None]) ** 2).sum((2, 3))
+    return np.asarray(error.argmin(1))
 
 
 def _skier(pic: np.ndarray) -> int:
@@ -58,21 +65,48 @@ def _skier(pic: np.ndarray) -> int:
     return int(_TRACK[error.argmin()])
 
 
-def _flags(pic: np.ndarray, left: int, height: int) -> bool:
-    # Look for two dark pennants 32 pixels apart on the same row.
-    center = (height + 3) * 84 // 210
-    strip = pic[center - 1 : center + 2]
-    x = (left - 1) * 84 // 160
-    y = (left + 31) * 84 // 160
-    return bool(
-        np.any(
-            (strip[:, x - 1 : x + 2].min(1) < 145)
-            & (strip[:, y - 1 : y + 2].min(1) < 145)
-        )
+_FEET = np.arange(48, 173)
+
+
+@cache
+def _posts(left: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    # Match the last four scanlines of both flagpoles and some
+    # empty snow below them. Even in a max-pooled image the bottom
+    # of a dark pole gives its *latest* position as it rises.
+    y, x, ink = print_glyphs(
+        bytes.fromhex("1010101000000000"),
+        np.repeat([left - 2, left + 30], len(_FEET)),
+        np.tile(_FEET - 3, 2),
     )
+    return y, x, 236 - 151 * ink[:, 0]
 
 
-def _traverse(x: int, limit: int, right: bool) -> tuple[int, list[int]]:
+def _height(pic: np.ndarray, left: int) -> int:
+    y, x, posts = _posts(left)
+    errors = ((posts - pic[y, x]) ** 2).reshape(2, len(_FEET), -1)
+    return int(_FEET[errors.sum(axis=(0, 2)).argmin()]) - 13
+
+
+def _lean(right: bool, steps: int, hold: bool, trim: int = 0) -> Iterator[int]:
+    """Carve from the right upright stance and return to it."""
+    press, release = (RIGHT, LEFT) if right else (LEFT, RIGHT)
+    # Cross both upright stances when we need the one-frame delay.
+    if right and hold:
+        yield from (LEFT, NOOP)
+    if hold or not right:
+        yield press
+        yield press if hold else NOOP
+    yield press
+    yield from repeat(NOOP, steps - 1)
+    yield release
+    for _ in range(trim):
+        yield from repeat(NOOP, 3)
+        yield from (press, NOOP, release)
+    if not right:
+        yield from (NOOP, RIGHT)
+
+
+def _traverse(x: int, limit: int, right: bool) -> tuple[int, Iterator[int]]:
     """Reach a post with as little downhill speed loss as possible.
 
     On film, a pole rises 9 rows in 8 frames at full speed. Compare
@@ -80,24 +114,30 @@ def _traverse(x: int, limit: int, right: bool) -> tuple[int, list[int]]:
     For an n-frame turn it falls short by min(2n-1, n+15) eighths of
     a row. The skis move a quarter pixel sideways per lost eighth
     after the first 34 (right, n ≥ 20) or 4 (left).
+
+    Tapping twice puts 8 frames between stance changes. Holding the
+    stick gives 9. Release on the same beat to shorten a carve by a
+    single frame, even though each action lasts four frames.
     """
     distance = 4 * limit - x if right else x - (4 * limit + 3)
     if distance <= 0:
-        return 0, []
+        return 0, iter(())
     overhead = 34 if right else 4
     choices = []
     # When traversing left we can trim the distance to the nearest
     # quarter pixel with short strokes. Each costs 15 eighths. Stay
     # facing left between strokes to pay the overhead only once.
-    for short in range(1 if right else 4):
-        needed = distance + overhead - 15 * short
-        frames = max(8, (needed + 2) // 2, needed - 15)
-        steps = (frames + 3) // 4
-        loss = min(8 * steps - 1, 4 * steps + 15) + 15 * short
-        choices.append((loss, short, steps))
-    loss, short, steps = min(choices)
+    for trim in range(1 if right else 4):
+        needed = distance + overhead - 15 * trim
+        frames = max((needed + 2) // 2, needed - 15)
+        for hold in (False, True):
+            steps = max(2, (frames + hold + 3) // 4)
+            span = 4 * steps - hold
+            loss = min(2 * span - 1, span + 15) + 15 * trim
+            choices.append((loss, trim, hold, steps))
+    loss, trim, hold, steps = min(choices)
     dx = loss - overhead
-    return (dx if right else -dx), [2] * short + [steps]
+    return (dx if right else -dx), _lean(right, steps, hold, trim)
 
 
 class Skiing(JoystickSequence):
@@ -119,31 +159,36 @@ class Skiing(JoystickSequence):
         return int(gates), 6000 * int(time[:2]) + int(time[2:])
 
     def _outcome(self, obs: np.ndarray, reward: float, terminated: bool) -> str:
-        if terminated:
-            digits = obs[-1, _CY, _CX]
-            error = ((_DISPLAY - digits[:, None]) ** 2).sum((2, 3))
-            if tuple(error.argmin(1)) == (10, 0):  # space, zero
-                return "all_gates"
+        if terminated and tuple(_hud(obs[-1])[:2]) == (10, 0):  # space, zero
+            return "all_gates"
         return super()._outcome(obs, reward, terminated)
 
     def play(self) -> Iterator[int]:
         """Make the first turn while accelerating, then follow the pace notes."""
-        # Watch the foot of the first pole cross two rows. Counting
-        # steps between them measures how we entered the turn. On exit
-        # each step leaves us a quarter pixel closer to the right post.
-        while self.obs[-1, 67, 24] < 204:
-            yield NOOP
-        origin, when = 3, self.step
-        fraction = 0
-        for tap in (LEFT, NOOP, LEFT):
-            fraction += int(self.obs[-1, 65, 24] < 173)
-            yield tap
-        yield from repeat(NOOP, 3)
-        if fraction == 2:
-            # Extend by 3/4 pixel to line up for the next left post.
-            yield NOOP
-            fraction = 3
-        yield from (RIGHT, NOOP, RIGHT)
+        at = _height(self.obs[-1], 45)
+        # Read the clock on the first observation, before two frames
+        # can overlap. It shows the time one frame before this picture.
+        _, _, tens, ones = _hud(self.obs[-1])
+        cs = int(10 * tens + ones)
+        early = at >= 152 and cs <= 30
+        rolling = at < 138
+        if early:
+            # Roll at frames 16–19. By the time we're upright again
+            # we're as far downhill as if we'd coasted straight.
+            frame = 1 + round(cs * 3 / 5)
+            yield from repeat(NOOP, (19 - frame) // 4)
+        else:
+            # Past that window, tap at the flag. If someone hands us
+            # the sticks well down the hill, wait for cruising speed
+            # and take a shorter stroke.
+            while _height(self.obs[-1], 45) > (107 if rolling else 150):
+                yield NOOP
+        origin, when = 157 - _height(self.obs[-1], 45), self.step
+        hold = early or rolling
+        yield from _lean(False, 3 if rolling else 4, hold)
+        # On exit we can see the column. The first pixel gained in a
+        # test traverse gave its fraction for each of these two strokes.
+        fraction = 3 if hold else 0
 
         last = 73
         for gate, left, height, limit in _LINE:
@@ -152,24 +197,14 @@ class Skiing(JoystickSequence):
             # margin of 25 rows for detecting the flags.
             earliest = when + (distance - origin - 25) * 8 // (9 * self.skip)
             yield from repeat(NOOP, earliest - self.step)
-            while not _flags(self.obs[-1], left, height):
+            while abs(_height(self.obs[-1], left) - height) > 5:
                 yield NOOP
             origin, when = distance, self.step
 
             right = limit > last
             x = 4 * _skier(self.obs[-1]) + fraction
             dx, strokes = _traverse(x, limit, right)
-            if strokes:
-                if not right:
-                    yield from (LEFT, NOOP)
-                for i, duration in enumerate(strokes):
-                    if i:
-                        yield from repeat(NOOP, 3)
-                    yield RIGHT if right else LEFT
-                    yield from repeat(NOOP, duration - 1)
-                    yield LEFT if right else RIGHT
-                if not right:
-                    yield from (NOOP, RIGHT)
-                fraction = (x + dx) % 4
+            yield from strokes
+            fraction = (x + dx) % 4
             last = limit
         yield from repeat(NOOP)

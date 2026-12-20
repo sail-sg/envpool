@@ -241,9 +241,9 @@ class AtariHeuristicTest(parameterized.TestCase):
             )
             self.assertLessEqual(run.steps, 492, str(run))
             # If we caught the first pole in time to turn entirely
-            # during acceleration, expect the published optimum.
+            # during acceleration, require the faster finish.
             self.assertLessEqual(
-                finish, 3272 if start <= 22 else 3273, str(run)
+                finish, 3270 if start <= 30 else 3272, str(run)
             )
             # In the first half second the clock prints 0, 2, 3, 5,
             # 7, 8, ... ALE has already charged the next tick.

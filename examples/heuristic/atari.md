@@ -342,24 +342,22 @@ differ. We don't know the game's maximum.
 python examples/heuristic Skiing-v5 --episodes 30
 ```
 
-If you got −3223, check the clock. Here are two runs through all 20
-gates on Slalom 1, both on default settings.
+**Check your finish photo.** Suppose you take all 20 gates and score
+−3222. Did you just beat
+[Agent57’s −3272 target](https://proceedings.mlr.press/v119/badia20a/badia20a.pdf#page=6)
+by half a second? The clock can already have advanced that much
+during reset. Here are two runs with our player, on default settings.
 
-| What you can measure | Faster run | Slower run |
+| | Faster run | Slower run |
 |---|---:|---:|
-| Finish photo | **0:32.72** | 0:32.73 |
+| Finish photo | **0:32.70** | 0:32.72 |
 | Time charged during reset | 0.02 s | 0.50 s |
-| Episode return | −3270 | **−3223** |
+| Episode return | −3268 | **−3222** |
 
-For a fair comparison with another player, give it the same start. For a
-comparison with a skier's time, read the clock at game over. It includes
-[miss penalties](https://atariage.com/manual_html_page.php?SoftwareID=1280).
-During reset the race is already running. Also, in default observations,
-the digits from two successive frames can overlap.
-
-You can use the same check as CI on your own agent. Create your pool
-with `render_mode="rgb_array"` and keep the native render size. Read a
-finished slot before stepping it again.
+The finish photo includes [miss penalties](https://atariage.com/manual_html_page.php?SoftwareID=1280).
+To time your own agent, use a pool with `render_mode="rgb_array"`
+and read the native RGB screen at game over, before stepping again.
+In a max-pooled observation, two successive times can overlap.
 
 ```python
 import numpy as np
@@ -371,28 +369,86 @@ missed, centiseconds = Skiing.read_result(photo)
 print(f"{centiseconds / 100:.2f} s, {missed} missed")
 ```
 
-To find the racing line, watch a run straight down the hill, even if it
-misses most of the gates. See that sharp right at the end? Coming out of
-gate 17 you need to reach the finish on a single long traverse. But if
-you start too early, you'll hit the right post of gate 18. The skier
-watches for those two flags to rise to the right height. It checks
-where its skis are and sets its edge accordingly. Only six gates require
-it to change direction.
+Agent57 calls −3272 the optimum. You can also find
+[a human time of 32.72](https://www.twingalaxies.com/records/voting-performances/316670)
+on the NTSC course. We got **32.70** in EnvPool and ALE, even with
+`noop_max=0` (the full −3270 in rewards). We haven't tried it on a
+physical console.
 
-You can measure what a turn costs using a flag in the background. At
-full speed it rises nine rows every eight frames. Look for the frame
-where it moves *two* rows. That lets you measure the fall in downhill
-speed through a turn to an eighth of a scanline. For example, a
-60-frame traverse to the right gained 10¼ pixels sideways and lost
-9⅜ rows downhill. That gets us just inside the left post of gate 3.
+<details>
+<summary>Ski it yourself on the stock 1.3.0 wheel. What does it cost to start the last turn one step early?</summary>
 
-[Agent57](https://proceedings.mlr.press/v119/badia20a/badia20a.pdf#page=6)
-and [human record submissions](https://www.twingalaxies.com/records/voting-performances/316670)
-give the same target on the NTSC course. With either joystick, starts
-1–14 reached 32.72 s. Starts 15–30 reached 32.73 s. We saw all 20
-gates count down in every game, with mean return −3246.70 (standard
-deviation 13.99 across starts). We don't have a proof that you can't
-recover that last hundredth on a late start.
+Replay the six turns of that zero-wait race. You'll get the same
+skier twice, descending toward gate 18. In the second game, start
+setting your right edge 4 frames earlier. Print the returns and the
+actual clocks. You should still clear every gate and finish in
+the same EnvPool step, at **32.70 and 32.72**.
+
+```python
+from contextlib import closing
+
+import envpool
+import numpy as np
+
+# Three right traverses. Tap to lean, then tap the other way to straighten.
+sticks = np.zeros((492, 2), dtype=np.int32)
+_, right, left = range(3)
+for lean, straighten in ((41, 56), (288, 296), (424, 478)):
+    sticks[lean] = right
+    sticks[straighten] = left
+
+# Three left traverses. Hold through both upright stances to get on edge.
+for lean, straighten in ((4, 10), (190, 211), (370, 375)):
+    sticks[lean : lean + 3] = left
+    sticks[straighten] = right
+sticks[215] = left  # trim the middle traverse
+sticks[217] = right
+sticks[[12, 219, 377]] = right  # finish facing right each time
+
+sticks[423, 1] = right  # your edit
+
+pair = envpool.make_gymnasium(
+    "Skiing-v5", num_envs=2, noop_max=0, render_mode="rgb_array"
+)
+scores = np.zeros(2)
+with closing(pair):
+    pair.reset()
+    for move in sticks:
+        _, points, done, timeout, _ = pair.step(move)
+        scores += points
+        if done.any() or timeout.any():
+            break
+    assert done.all() and not timeout.any()
+    print(scores)
+    for race in pair.render():
+        for row in race[5:24, 55:100, 0]:
+            print("".join("█" if x == 0 else " " for x in row).rstrip())
+```
+
+We also tried both alternative inputs at **every** decision in the
+faster replay (984 complete races, keeping the other buttons fixed and
+coasting if the replay ran out). None finished faster. Combinations
+of changes could still help.
+
+</details>
+
+How do you choose those turns while playing? First watch a run straight
+down the hill. Trace a line that slides sideways just far enough to
+clear each pair of flags. You need to change direction at six gates.
+Just before gate 18, watch the flagpoles rise. When their feet reach
+the middle of the screen, set your edge to come out just inside the
+left post of gate 20.
+
+You can measure a turn's cost on film. At speed, a flag gains nine
+scanlines in eight frames. See *which* frame it gains two on and you
+can measure how far behind you've fallen to an eighth of a row. It
+also matters how you set your edge. If you tap the stick twice, you
+can put eight frames between stance changes. **Hold it and you get
+nine**. That gives you a whole new set of turn lengths at frame skip 4.
+
+With each joystick we finished in 32.70 on starts 1–19 and 32.72 on
+20–30. We watched all 20 gates count down in each race. Mean return
+−3244.90, standard deviation 13.62 across starts.
 
 ## Did we win if the last picture shows an unfinished cube?
 
