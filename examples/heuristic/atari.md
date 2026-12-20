@@ -646,6 +646,52 @@ in the bottom left when comparing returns.
   11,030 (about 41 seconds saved at 60 Hz). Compared timings on the
   same openings. Tried 100 more generations after the last speed gain.
 
+## Can you ace the seventh in Miniature Golf?
+
+It would take a stroke off this round. Try a bank from the left of
+the screen to the flag on the right.
+
+![Two ways through the seventh. Both first putts go under the wall on
+the left, over the next wall and under the third. One continues around
+a fifth wall before coming to rest.](seventh-map.png)
+
+Follow the pale blue ball from the tee to the **white dot** where it
+stops. From *either* lie, the same shot (amber) gets you to the flag.
+The red gate is shown where it was at the first swing. We plotted
+these tracks from actual frames and left gaps where we lost sight of
+the ball against a wall for more than a frame.
+
+Here's how to play both putts with `frame_skip=4`.
+
+1. Hold right for two steps, down for 27, then right for 20. This
+   runs the club up against the bottom rail.
+2. Wait until the bottom of the red gate is on row 52, moving down.
+   Press FIRE.
+3. When the ball stops, hold down for 18 steps, then right for two.
+   Wait for the bottom of the gate to reach row 61 on the way up.
+   Press FIRE.
+
+Use the newest 84 × 84 image. Row zero is the top. Read the solid
+part of the gate (gray value 128) and ignore its faint edges.
+
+| Hole | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | Round |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Par | 4 | 3 | 4 | 4 | 4 | 3 | 7 | 3 | 4 | 36 |
+| Our strokes | 1 | 1 | 1 | 1 | 1 | 1 | **2** | 1 | 1 | **10** |
+
+That's the scorecard in all 60 full games (30 fresh openings on each
+joystick). The final screen shows the
+[cumulative strokes](https://atariage.com/manual_html_page.php?SoftwareLabelID=305),
+10. The EnvPool return is the number of strokes under par, +26.
+
+Nine strokes is the lower bound. After finding the ten-stroke line,
+we tried 232 more generations of bank shots on the seventh. We
+varied both aim and gate timing and bred from shots that got closer
+to the flag (distance *along the green*). We tried each candidate
+on both kinds of approach. The best lie improved up to generation
+132, but still needed a second stroke. We don't know if nine is
+possible.
+
 ## Other games
 
 | Game | Return | Outcome across all 30 openings in each action mode |

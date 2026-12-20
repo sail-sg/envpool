@@ -25,6 +25,7 @@ from envpool.atari._cubes import Qbert
 from envpool.atari._diving import Seaquest
 from envpool.atari._flags import FlagCapture
 from envpool.atari._freeway import Freeway
+from envpool.atari._golf import MiniatureGolf
 from envpool.atari._gunnery import SpaceWar
 from envpool.atari._invaders import SpaceInvaders
 from envpool.atari._letters import Hangman, WordZapper
@@ -66,4 +67,5 @@ GAMES: tuple[type[Atari], ...] = (
     SpaceWar,
     VideoChess,
     LostLuggage,
+    MiniatureGolf,
 )

@@ -35,6 +35,7 @@ from envpool.atari.heuristic import (
     Hangman,
     HumanCannonball,
     LostLuggage,
+    MiniatureGolf,
     MontezumaRevenge,
     MsPacman,
     Othello,
@@ -132,6 +133,13 @@ def _unloaded(first: np.ndarray, last: np.ndarray) -> tuple[str, int]:
         extra={"78fc0c18180cfc78": "3", "78fcccccccccfc78": "0"},
     )
     return score.strip(), int(ink[177, 30:77:8].sum())
+
+
+def _ten_strokes(first: np.ndarray, last: np.ndarray) -> bool:
+    ink = np.all(last == first[9, 40], axis=-1)
+    display = ink[9:19:2, 16:44:4]
+    cap, sides = [0, 0, 1, 0, 1, 1, 1], [0, 0, 1, 0, 1, 0, 1]
+    return np.array_equal(display, [cap, sides, sides, sides, cap])
 
 
 def _players(
@@ -467,6 +475,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             # Three flights. Collect 25 bags each at 3, 4 and 5
             # points and keep all the spares.
             (LostLuggage, 2, 300, ("300", 3), _unloaded, 975),
+            (MiniatureGolf, 2, 26, True, _ten_strokes),
         )
     )
     def test_final_result(
