@@ -80,6 +80,7 @@ def check_heuristic(
     *,
     reference: str | None = None,
     score_atol: float = 1e-4,
+    max_episode_steps: int | None = None,
     repeat_reset: bool = False,
     record_info: Callable[[InfoDict], None] | None = None,
     check_render: Callable[[Episode, np.ndarray, np.ndarray], None]
@@ -89,11 +90,13 @@ def check_heuristic(
 
     With repeat_reset, play the duplicated seed from its second reset.
     Optionally check a pair of RGB frames (reset and finish) per episode.
+    Use max_episode_steps to score a prefix of a longer game.
     """
     a, b, *rest = range(seeds) if isinstance(seeds, int) else seeds
     batch = [a, a, b, *rest]
-    short_limit = 8
     options = dict(policy.env_options)
+    if max_episode_steps is not None:
+        options["max_episode_steps"] = max_episode_steps
     if check_render is not None:
         options["render_mode"] = "rgb_array"
     with (
@@ -115,7 +118,10 @@ def check_heuristic(
             make_dm(
                 policy.task,
                 seed=b,
-                **dict(policy.env_options, max_episode_steps=short_limit),
+                **dict(
+                    policy.env_options,
+                    max_episode_steps=min(pool.config["max_episode_steps"], 8),
+                ),
             )
         ) as dm,
     ):
@@ -130,6 +136,7 @@ def check_heuristic(
             reset_oracle(oracle, obs, info)
         np.testing.assert_array_equal(dm.reset().observation.obs[0], obs[2])
         limit = pool.config["max_episode_steps"]
+        short_limit = dm.config["max_episode_steps"]
         step = 0
         oracle_return = 0.0
 

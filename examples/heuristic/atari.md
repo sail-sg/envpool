@@ -547,6 +547,29 @@ you can finish ROGWPB with 116 steps and 42 swaps, as in the scored game.
 
 </details>
 
+## Why does Space War end 7–0?
+
+Look at the two pairs of horizontal bars. The lower bar in each
+pair shows how many missiles you have left. Count at reset. Your
+opponent has eight. You have seven, and that little green dot
+leaving your ship is the eighth. Reset already pressed FIRE.
+That missile travels straight up and down, well to the left of
+the other ship.
+
+Neither ship needs to move. Turn until you see your own nose pointing
+down and to the right. Hold FIRE. Every remaining missile scores.
+The regular test stops at 7–0, before the long wait for the clock.
+
+That's the maximum you can score in default play. According to
+[the game and scoring rules](https://1970sgaming.info/media/documents/atari-2600-space-war-manual.pdf),
+you score by hitting your opponent in Game 1. There is no starbase
+and neither side can reload until both empty their magazines.
+EnvPool leaves the second joystick neutral, so that never happens.
+
+We played through the end on all 30 openings with both controls.
+Try `use_fire_reset=False` and `noop_max=0`. You get to aim that
+first shot yourself. The same policy then wins 8–0.
+
 ## Other games
 
 | Game | Return | Outcome across all 30 openings in each action mode |

@@ -42,6 +42,7 @@ from envpool.atari.heuristic import (
     Seaquest,
     Skiing,
     SpaceInvaders,
+    SpaceWar,
     Surround,
     TicTacToe3d,
     VideoCheckers,
@@ -105,6 +106,17 @@ def _boxing_result(first: np.ndarray, last: np.ndarray) -> tuple[str, str]:
 def _crossings(first: np.ndarray, last: np.ndarray) -> int:
     return int(read_display(_ink(last), 5, 40, 48)) - int(
         read_display(_ink(first), 5, 40, 48)
+    )
+
+
+def _won_space_war(first: np.ndarray, last: np.ndarray) -> bool:
+    # Sample one pixel per stroke. On the right we should still
+    # see the zero from reset. On the left, a 7.
+    points = last[30:40:2, 32:44:4, 1] > 100
+    seven = np.array([[1, 1, 1]] + [[0, 0, 1]] * 4)
+    enemy = np.s_[30:40, 112:124]
+    return np.array_equal(points, seven) and np.array_equal(
+        first[enemy], last[enemy]
     )
 
 
@@ -411,6 +423,9 @@ class AtariHeuristicTest(parameterized.TestCase):
             (Freeway, 1590, 34, 34, _crossings),
             (Othello, 2, 64, "all_white"),
             (VideoCheckers, 1216, 1, "captured_all"),
+            # After the last missile, all that remains is to let the
+            # ten-minute match clock run out.
+            (SpaceWar, 2, 7, True, _won_space_war, 270),
         )
     )
     def test_final_result(
@@ -420,8 +435,9 @@ class AtariHeuristicTest(parameterized.TestCase):
         score: int,
         expected: object,
         read: Callable[[np.ndarray, np.ndarray], object] | None = None,
+        steps: int | None = None,
     ) -> None:
-        """Check the game's own result at termination as well as its return."""
+        """Check the game's own result as well as its return."""
 
         def judge(run: Episode, first: np.ndarray, last: np.ndarray) -> None:
             assert read is not None
@@ -432,11 +448,13 @@ class AtariHeuristicTest(parameterized.TestCase):
             (31, second),
             repeat_reset=True,
             check_render=judge if read else None,
+            max_episode_steps=steps,
         )
+        outcome = "game_over" if steps is None else "time_limit"
         for run in runs:
             self.assertEqual(run.score, score, str(run))
             self.assertEqual(
-                run.outcome, "game_over" if read else expected, str(run)
+                run.outcome, outcome if read else expected, str(run)
             )
 
 
