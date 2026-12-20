@@ -82,13 +82,14 @@ def check_heuristic(
     score_atol: float = 1e-4,
     max_episode_steps: int | None = None,
     repeat_reset: bool = False,
-    record_info: Callable[[InfoDict], None] | None = None,
+    record_step: Callable[[GymnasiumStepReturn], None] | None = None,
     check_render: Callable[[Episode, np.ndarray, np.ndarray], None]
     | None = None,
 ) -> list[Episode]:
     """Score at least two seeds, or a range of that size starting at zero.
 
     With repeat_reset, play the duplicated seed from its second reset.
+    Use record_step to watch every active slot through its final transition.
     Optionally check a pair of RGB frames (reset and finish) per episode.
     Use max_episode_steps to score a prefix of a longer game.
     """
@@ -159,8 +160,8 @@ def check_heuristic(
             assert (info["elapsed_step"] == step).all(), info["elapsed_step"]
             assert (truncated == (step == limit)).all(), (step, truncated)
             # Other slots can outlast the oracle episode.
-            if record_info is not None:
-                record_info(info)
+            if record_step is not None:
+                record_step(native)
             if ids[0] == 0:
                 check_pair(native)
                 _check_equal(action, "action")

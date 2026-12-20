@@ -692,6 +692,71 @@ on both kinds of approach. The best lie improved up to generation
 132, but still needed a second stroke. We don't know if nine is
 possible.
 
+## Tetris in two moves
+
+You're at the ceiling. You get to choose the next two joystick
+inputs, then you have to hold DOWN for five. Can you clear four
+rows at once? Here's the top of your screen. The L (`@`) is falling
+onto the stack (`#`). The next piece is a horizontal bar.
+
+```text
+...@......
+.@@@......
+###....#..
+####...###
+####.#####
+####.#####
+####.#####
+####.#####
+####.#####
+.#######.#
+```
+
+Choose from LEFT, RIGHT, DOWN, FIRE (rotate) and letting go.
+
+<details>
+<summary>Play the two moves</summary>
+
+**LEFT** slides the L out of the way just as it locks. **FIRE**
+turns the *incoming* bar. Look down the fifth column. The bar
+slides right in and your score goes from 27 to 37.
+
+We played this position on both joysticks (seed 32140143, first
+435 steps played as on the discrete stick). Of the 25 pairs of
+inputs, this is the only one that works. It's still the only one
+if you let the player press FIRE and left or right together. Try
+FIRE first and the game ends on that very move.
+
+</details>
+
+Playing this high is deliberate. Shorter falls buy us more pieces in
+the 30-minute game. We time gravity from the first fall, read the
+stack from the picture on each piece and find a shortest path with
+room to turn. You can follow the
+[placement chart](../../envpool/atari/_tetris.py) with a joystick.
+
+Watch for the skyline to repeat. In that time you've placed 80
+pieces and cleared 32 lines (five quads), worth 62 points.
+
+| Joystick | Steps per repeat | Four-line payouts per game | Final score |
+|---|---:|---:|---:|
+| Discrete | 456 | 294 | 3,646 |
+| Continuous | 408 | 328 | 4,069 |
+
+Combining turns and slides lets us use a faster pattern on the
+continuous stick. These scores held for all 30 fresh openings per
+joystick. We also read the score on the final screen. Both players
+were still playing when time ran out.
+
+We built a drop model from watching pieces fall and trying joystick
+inputs. We searched for faster cycles and better ways in and out of
+them, going another 5,999 generations per mode without a higher
+score in the model. The highest-scoring chart in each mode gave
+the same score in the actual game. The optimum is open. For context,
+[a published Tetris heuristic](https://doi.org/10.1016/j.eswa.2025.127251)
+scored 137.50 ± 40.30. We haven't established that its game settings
+match ours.
+
 ## Other games
 
 | Game | Return | Outcome across all 30 openings in each action mode |

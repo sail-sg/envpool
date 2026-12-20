@@ -38,6 +38,7 @@ from envpool.atari._pyramid import MontezumaRevenge
 from envpool.atari._road import Enduro
 from envpool.atari._skiing import Skiing
 from envpool.atari._surround import Surround
+from envpool.atari._tetris import Tetris
 from envpool.atari._video_cube import VideoCube
 
 GAMES: tuple[type[Atari], ...] = (
@@ -68,4 +69,5 @@ GAMES: tuple[type[Atari], ...] = (
     VideoChess,
     LostLuggage,
     MiniatureGolf,
+    Tetris,
 )

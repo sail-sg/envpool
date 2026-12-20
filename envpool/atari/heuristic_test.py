@@ -46,6 +46,7 @@ from envpool.atari.heuristic import (
     SpaceInvaders,
     SpaceWar,
     Surround,
+    Tetris,
     TicTacToe3d,
     VideoCheckers,
     VideoChess,
@@ -140,6 +141,25 @@ def _ten_strokes(first: np.ndarray, last: np.ndarray) -> bool:
     display = ink[9:19:2, 16:44:4]
     cap, sides = [0, 0, 1, 0, 1, 1, 1], [0, 0, 1, 0, 1, 0, 1]
     return np.array_equal(display, [cap, sides, sides, sides, cap])
+
+
+# Qe6 is protected by the knight on c7. The cursor occupies
+# the queen's previous square (x).
+_RANKS = (
+    ".r.q.bnr p.N..kpp p...Q... ........ ....x... P....... .PP..PPP R.B.K.NR"
+)
+_MATE = np.array(list(_RANKS.replace(" ", ""))) != "."
+
+
+def _checkmate(obs: np.ndarray) -> bool:
+    return np.array_equal(VideoChess.occupied(obs), _MATE)
+
+
+def _four_rows(obs: np.ndarray) -> bool:
+    columns = Tetris.well(obs).sum(axis=-2)
+    lost = columns[:-1] - columns[-1]
+    # The next piece at spawn can hide some of the change.
+    return bool((lost >= 4).sum(axis=-1).max() >= 7)
 
 
 def _players(
@@ -348,29 +368,44 @@ class AtariHeuristicTest(parameterized.TestCase):
         self.assertEqual(run.outcome, "time_limit", run)
         self.assertGreaterEqual(run.score, 4 * 630 + 200)
 
-    @parameterized.named_parameters(_players((VideoChess,)))
-    def test_mate(self, player: VideoChess) -> None:
-        """Look for the mating position before the screen goes blank."""
-        # Qe6 is protected by the knight on c7. The cursor occupies
-        # the queen's previous square (x).
-        ranks = (
-            ".r.q.bnr p.N..kpp p...Q... ........"
-            " ....x... P....... .PP..PPP R.B.K.NR"
+    @parameterized.named_parameters(
+        _players(
+            (VideoChess, _checkmate, 1), (Tetris, _four_rows, (51, 62), 600)
         )
-        finish = np.array(list(ranks.replace(" ", ""))) != "."
-        seen = False
+    )
+    def test_milestone(
+        self,
+        player: Atari,
+        visible: Callable[[np.ndarray], bool],
+        score: int | tuple[int, int],
+        steps: int | None = None,
+    ) -> None:
+        """Catch the event on screen in each scored game."""
+        pending = {0, 1, 2}
 
-        def board(
-            _oracle: object, _action: object, transition: GymnasiumStepReturn
-        ) -> float:
-            nonlocal seen
-            obs, ended = transition[0], transition[2]
-            seen |= np.array_equal(player.occupied(obs[0]), finish)
-            return float(seen and ended[0])
+        def watch(step: GymnasiumStepReturn) -> None:
+            obs, *_, info = step
+            for frame, slot in zip(obs, info["env_id"], strict=True):
+                if slot in pending and visible(frame):
+                    pending.remove(slot)
 
-        runs = check_heuristic(player, 2, check_step=board, repeat_reset=True)
+        runs = check_heuristic(
+            player,
+            2,
+            max_episode_steps=steps,
+            record_step=watch,
+            repeat_reset=True,
+        )
+        self.assertFalse(pending, visible.__name__)
+        target = score[player.continuous] if isinstance(score, tuple) else score
         for run in runs:
-            self.assertEqual((run.score, run.outcome), (1, "game_over"), run)
+            if steps is None:
+                self.assertEqual(
+                    (run.score, run.outcome), (target, "game_over")
+                )
+            else:
+                self.assertGreaterEqual(run.score, target, run)
+                self.assertEqual(run.outcome, "time_limit", run)
 
     @parameterized.named_parameters(_players((Hangman,)))
     def test_new_words(self, player: Hangman) -> None:
