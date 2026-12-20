@@ -1075,3 +1075,22 @@ looks for the blade and crossguard in your bag.
 ```sh
 bazel test //envpool/atari:heuristic_test --test_filter='*warriors_sword*'
 ```
+
+## Where should I stand on set point?
+
+Watch orange's feet as blue serves. They take one stride toward
+the net and nine diagonally toward the right post, then stand still.
+The game [swings the racket for them](https://atariage.com/manual_html_page.php?SoftwareLabelID=555).
+In all 30 of our sets blue never got a racket on that return.
+
+You can play the same shot on the second point of each receiving
+game. There's also a deep return in the [playbook](../../envpool/atari/_tennis.py).
+Watch the far server's shoulders. If they're already moving as
+the ball comes off the racket, leave for the right corner one stride
+early, then cut left across the ball.
+
+The result was a **perfect set** on all 30 openings with both sticks.
+Every rally won, every set 6–0, return +24. That takes the fewest
+points possible to win a set (four per game, six games). We also
+played five consecutive sets on each of 30 consoles, resetting
+without reseeding. All 150 of those sets finished 6–0 with +24.

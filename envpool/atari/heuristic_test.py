@@ -52,6 +52,7 @@ from envpool.atari.heuristic import (
     SpaceInvaders,
     SpaceWar,
     Surround,
+    Tennis,
     Tetris,
     TicTacToe3d,
     VideoCheckers,
@@ -142,6 +143,14 @@ def _crossings(first: np.ndarray, last: np.ndarray) -> int:
     return int(read_display(_ink(last), 5, 40, 48)) - int(
         read_display(_ink(first), 5, 40, 48)
     )
+
+
+def _set_score(first: np.ndarray, last: np.ndarray) -> tuple[str, str]:
+    def games(frame: np.ndarray) -> str:
+        court = np.any(frame[:13] != frame[:13, 15:16], axis=2)
+        return read_display(court, 5, 48, 112)
+
+    return games(first), games(last)
 
 
 def _prizes(first: np.ndarray, last: np.ndarray) -> int:
@@ -623,6 +632,7 @@ class AtariHeuristicTest(parameterized.TestCase):
                 True,
                 lambda _, last: TicTacToe3d.shows_four_x(last),
             ),
+            (Tennis, 2, 24, ("00", "60"), _set_score),
             (Surround, 2, 10, True, _ten_to_zero),
             (Boxing, 2, 100, (" 0", "K0"), _boxing_result),
             (Freeway, 1590, 34, 34, _crossings),
