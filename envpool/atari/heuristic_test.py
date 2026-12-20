@@ -14,6 +14,7 @@
 
 """Check scores and milestones in real games from reset."""
 
+from collections import Counter
 from collections.abc import Callable
 from contextlib import closing
 
@@ -67,21 +68,34 @@ def play_for(
     seed: int = 0,
     games: int = 1,
 ) -> list[Episode]:
-    """Play on one console and observe every reset and step."""
+    """Give the observer each info dict with the current unbatched screen."""
     options = dict(policy.env_options, max_episode_steps=frames // policy.skip)
     runs = []
     with closing(make_gymnasium(policy.task, seed=seed, **options)) as env:
 
         def step(action: np.ndarray, ids: np.ndarray) -> GymnasiumStepReturn:
             transition = env.step(action, ids)
-            observe(transition[-1])
+            observe({**transition[-1], "screen": transition[0][0]})
             return transition
 
         for _ in range(games):
             initial = env.reset()
-            observe(initial[1])
+            observe({**initial[1], "screen": initial[0][0]})
             runs.extend(rollout(policy, [seed], initial, step))
     return runs
+
+
+def _patch(
+    obs: np.ndarray, left: int, top: int, width: int, height: int
+) -> np.ndarray:
+    """Look at the same sign or landmark in RGB or pooled gray."""
+    h, w = obs.shape[-2:]
+    current = obs if h == 210 else obs[-1:]
+    return current[
+        :,
+        top * h // 210 : round((top + height) * h / 210),
+        left * w // 160 : round((left + width) * w / 160),
+    ]
 
 
 def _ink(frame: np.ndarray) -> np.ndarray:
@@ -225,31 +239,33 @@ class AtariHeuristicTest(parameterized.TestCase):
 
     @parameterized.named_parameters(
         _players(
-            # Game, counter, transition, frame budget, minimum score.
-            (Qbert, 57, (1, 2), 6000, 8000),  # Paint two pyramids.
-            (MsPacman, 119, (154, 0), 6200, 2000),  # Start a new maze.
+            # See paid tile jumps or eaten dots on each distinct board.
+            (Qbert, (14, 198, 2, 2), 25, 3, 6000, 8000),  # Cube side color.
+            (MsPacman, (124, 173, 13, 11), 10, 2, 6200, 2000),  # Fruit icon.
         )
     )
     def test_next_round(
         self,
         policy: Atari,
-        ram: int,
-        event: tuple[int, int],
+        landmark: tuple[int, int, int, int],
+        payout: int,
+        rounds: int,
         frames: int,
         score: int,
     ) -> None:
         """Finish the objective and still be playing at the time limit."""
-        current: int | None = None
-        completed = False
+        boards: Counter[bytes] = Counter()
 
         def watch(info: InfoDict) -> None:
-            nonlocal current, completed
-            previous, current = current, int(info["ram"][0, ram])
-            if (previous, current) == event:
-                completed = True
+            if info["reward"][0] == payout:
+                view = _patch(info["screen"], *landmark)
+                if view.any():
+                    boards[view.tobytes()] += 1
 
         (episode,) = play_for(policy, frames, watch)
-        self.assertTrue(completed, episode)
+        self.assertGreaterEqual(
+            sum(n >= 3 for n in boards.values()), rounds, episode
+        )
         self.assertGreaterEqual(episode.score, score)
         self.assertEqual(episode.outcome, "time_limit", episode)
 
@@ -346,20 +362,16 @@ class AtariHeuristicTest(parameterized.TestCase):
     @parameterized.named_parameters(_players((SpaceInvaders,)))
     def test_victory_shot(self, player: SpaceInvaders) -> None:
         """Hit the saucer after clearing the first wave without shields."""
-        aliens = waves = 0
+        kills = 0
         bonus = False
 
         def watch(info: InfoDict) -> None:
-            nonlocal aliens, waves, bonus
-            previous, aliens = aliens, int(info["ram"][0, 17])
-            if previous and not aliens:
-                waves += 1
-            if (
-                waves == 4
-                and previous == aliens == 0
-                and info["reward"][0] == 200
-            ):
-                bonus = True
+            nonlocal kills, bonus
+            pay = info["reward"][0]
+            if pay in range(5, 31, 5):  # One of the six rows.
+                kills += 1
+            if kills == 4 * 36 and pay == 200:
+                bonus = not _patch(info["screen"], 0, 32, 160, 142).any()
             self.assertEqual(info["lives"][0], 3)
 
         # Wave 2 used to end in an invasion on this opening.
@@ -414,11 +426,9 @@ class AtariHeuristicTest(parameterized.TestCase):
 
         def finish(info: InfoDict) -> None:
             if info["terminated"][0]:
-                ram = info["ram"][0]
-                # Six revealed cells, including trailing spaces (letter 26).
-                self.assertEqual(ram[0xFD - 128], 0b111111)
-                letters = ram[0xF3 - 128 : 0xF9 - 128]
-                lengths.add(int(np.count_nonzero(letters != 26)))
+                found = Hangman.revealed(info["screen"])
+                self.assertTrue(found.all())
+                lengths.add(found.size)
 
         for run in play_for(player, 2000, finish, seed=5, games=3):
             self.assertEqual((run.score, run.outcome), (1, "game_over"), run)
@@ -427,44 +437,63 @@ class AtariHeuristicTest(parameterized.TestCase):
     @parameterized.named_parameters(_players((WordZapper,)))
     def test_spell(self, player: WordZapper) -> None:
         """Spell each word shown at the start of its round."""
-        solved: list[bytes] = []
-        prompts: dict[int, bytes] = {}
+        solved = 0
+        prompt: np.ndarray | None = None
 
         def watch(info: InfoDict) -> None:
-            tiles = bytes(info["ram"][0, 28:34]).rstrip(b"/")
+            nonlocal prompt, solved
+            card = WordZapper.card(info["screen"])
+            length = 4 + solved
             if info["reward"][0]:
-                solved.append(tiles)
-            elif tiles.isalpha():
-                prompts.setdefault(len(tiles), tiles)
+                self.assertIsNotNone(prompt)
+                np.testing.assert_array_equal(card[:length], prompt)
+                solved += 1
+                prompt = None
+            elif prompt is None:
+                word = WordZapper.spelling(card)
+                if len(word) == length and word.isalpha():
+                    prompt = card[:length]
 
         # This opening deals RANDOM, exercising both D and O.
         (run,) = play_for(player, 6000, watch, seed=957)
-        self.assertEqual(solved, [prompts.get(n) for n in (4, 5, 6)], run)
+        self.assertEqual(solved, 3, run)
         self.assertEqual((run.score, run.outcome), (3, "game_over"), run)
 
     @parameterized.named_parameters(_players((MontezumaRevenge,)))
     def test_pyramids(self, player: MontezumaRevenge) -> None:
         """Earn back the lives spent on shortcuts and collect the side prizes."""
-        room = lives = initial_lives = points = 0
+        lives = initial_lives = points = 0
+        entrance: np.ndarray | None = None
+        vault = False
         clears: list[int] = []
         falls: set[int] = set()
 
         def visit(info: InfoDict) -> None:
-            nonlocal room, lives, points, initial_lives
-            ram = info["ram"][0]
-            previous, room = room, int(ram[3])
-            if previous != 15:
-                points += int(info["reward"][0])
-            elif room == 1:
-                # That's a real clear. The game's level counter stops at 2.
-                clears.append(points)
-                points = 0
+            nonlocal entrance, vault, lives, points, initial_lives
+            obs = info["screen"]
+            # At mid-height we can see the entrance's central ladder,
+            # rope and outer walls, even when the next pyramid changes color.
+            deck = _patch(obs, 0, 118, 160, 8).any(axis=0)
+            pay = int(info["reward"][0])
+            if entrance is None:
+                entrance = deck
+            home = np.array_equal(deck, entrance)
+            # In the treasury the whole room is lit as we fall.
+            if pay >= 1000 and _patch(obs, 10, 88, 140, 102).any(axis=0).all():
+                vault = True
+            else:
+                if vault and home:
+                    clears.append(points)
+                    points, vault = 0, False
+                points += pay
             current = int(info["lives"][0])
             if not initial_lives:
                 initial_lives = current
             if current < lives:
                 # Budget one fall per pyramid, with the entrance key in hand.
-                self.assertEqual((room, ram[65], lives - current), (1, 2, 1))
+                self.assertTrue(home)
+                self.assertEqual((points, lives - current), (100, 1))
+                self.assertTrue(_patch(obs, 56, 30, 8, 14).any())
                 self.assertNotIn(len(clears), falls)
                 falls.add(len(clears))
             lives = current

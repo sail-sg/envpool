@@ -28,10 +28,27 @@ act on it. You also get to choose the very first input. Both settings
 allow 108,000 game frames with unclipped rewards and no sticky actions.
 
 At runtime the players receive just the observation and the episode step.
-We've also checked how several strategies were developed, including
-replacing Enduro with a driver built from watching its races. The
-development audit is still open for other early players. Some earlier
-tests still use RAM to count milestones.
+You can check their scores and milestones from the screens, rewards, lives
+and end flags. We're still checking how some of the early strategies
+themselves were developed.
+
+## How do I know I cleared the maze?
+
+Look below the maze, on the right. In this run the last dot earned
+**+10**. Four seconds later, the next dot also earned **+10**.
+
+![Last dot in the cherry round, empty maze flashing, then first dot in
+the strawberry round. Close-ups show the fruit in color and as seen
+by the policy.](two-mazes.png)
+
+Dying and eating another dot in the same maze would leave the cherries
+there. That's why the test looks for several paid dots with **each**
+icon. These pictures are from the default player at seed 0 on Linux
+x86-64. You can run the same test.
+
+```bash
+bazel test //envpool/atari:heuristic_test --test_filter='*next_round*'
+```
 
 ## Does changing the input help?
 

@@ -32,6 +32,14 @@ from envpool.atari._controller import (
 )
 from envpool.atari._vision import phase_detector, window_reduce
 
+
+def _tiles(
+    obs: np.ndarray, top: int, bottom: int, cols: np.ndarray
+) -> np.ndarray:
+    """Cut out the places where the letters appear."""
+    return obs[-1, top:bottom][:, cols].swapaxes(0, 1)
+
+
 # A guess order and mutually exclusive groups in Hangman Game 1, by word
 # length. E.g. a six-letter word can have at most one of I, O and U.
 _GROUPS = {
@@ -45,12 +53,20 @@ _GROUPS = {
     5: ("AEHBRTOIDVSGCYLMNPKFWU", "HY CGSY KOP SW MT BDFHMV DIS BDE IOV AV EK"),
     6: ("ATBERILSPCOFYUWMNVGDH", "CFT IOU CDMV GRS"),
 }
+_DASH_X = np.array([4, 17, 29, 42, 55, 67])[:, None] + np.arange(10)
 
 
 class Hangman(JoystickSequence):
     """Cross off letters as the blanks fill in."""
 
     task = "Hangman-v5"
+
+    @staticmethod
+    def revealed(obs: np.ndarray) -> np.ndarray:
+        """See which of the underlined spaces already contain a letter."""
+        ink = _tiles(obs, 53, 75, _DASH_X) > 100
+        underlined = ink[:, -2, 4]
+        return ink[underlined, :16].any(axis=(1, 2))
 
     def _selector(self) -> bytes:
         return self.obs[-1, 27:43, 57:67].tobytes()
@@ -66,9 +82,7 @@ class Hangman(JoystickSequence):
         """Use the ink above the dashes to tell if a guess worked."""
         yield NOOP  # The opening FIRE submits A.
         # Three- and four-letter words use the same groups.
-        length = 4 + sum(
-            bool(self.obs[-1, 53:75, x : x + 10].max() > 100) for x in (55, 67)
-        )
+        length = max(4, self.revealed(self.obs).size)
         order, groups = _GROUPS[length]
         excluded: set[str] = set()
         used: set[str] = set()
@@ -91,7 +105,7 @@ class Hangman(JoystickSequence):
                 )
                 yield FIRE
                 yield NOOP
-            after = int(np.count_nonzero(self.obs[-1, 53:71] > 100))
+            after = int(self.revealed(self.obs).sum())
             if after > ink:
                 for group in groups.split():
                     if letter in group:
@@ -122,13 +136,14 @@ _FONT = {
     (20, 62): "U",
 }
 _scroll = phase_detector((np.arange(84) + 0.5) / 0.525, 16)
-_FREEBIE = len(ascii_uppercase)
+_ALPHABET = ascii_uppercase + " "  # The final slot is the Freebie.
+_TILE_X = np.array([18, 26, 35, 43, 51, 60])[:, None] + np.arange(6)
 
 
 def _read(tile: np.ndarray) -> str:
     unit = 179 * (0.525 * 0.4)  # Area resizing preserves the total light.
     key = round(float(tile[:2].sum()) / unit), round(float(tile.sum()) / unit)
-    letter = _FONT[key]
+    letter = _FONT.get(key, "?")
     return "O" if letter == "D" and tile[0, 0] < tile[1, 0] else letter
 
 
@@ -137,40 +152,50 @@ class WordZapper(JoystickSequence):
 
     task = "WordZapper-v5"
 
+    @staticmethod
+    def card(obs: np.ndarray) -> np.ndarray:
+        """Photograph the six letter tiles at the bottom of the screen."""
+        return _tiles(obs, 68, 74, _TILE_X)
+
+    @staticmethod
+    def spelling(card: np.ndarray) -> str:
+        """Read the word in a photo of the card."""
+        return "".join(_read(t) if t.any() else " " for t in card).rstrip()
+
     def play(self) -> Iterator[int]:
         """End each word by shooting the Freebie that follows Z."""
         self._prev = NOOP
         length = 0
         while True:
             # Each new word fills one of the blanks left by the last.
-            while not self._tile(length).any():
+            while not self.card(self.obs)[length].any():
                 yield NOOP
             yield NOOP  # Let the flashed word fill both pooled frames.
-            card = [self._tile(i).copy() for i in range(6)]
-            letters = [ascii_uppercase.index(_read(t)) for t in card if t.any()]
-            length = len(letters)
-            letters.append(_FREEBIE)
+            card = self.card(self.obs)
+            word = self.spelling(card)
+            if not word.isalpha():
+                continue
+            length = len(word)
+            letters = word + " "
             self._a = 40.0  # A starts here in the scrolling alphabet.
-            while np.array_equal(card[0], self._tile(0)):
+            while np.array_equal(card[0], self.card(self.obs)[0]):
                 yield NOOP
             for i, letter in enumerate(letters):
                 ready = 0
                 # Watch the question mark turn back into the same letter
                 # (or back into a blank when we hit the Freebie). On the
                 # final word there's no blank and the game ends on the hit.
-                while i == 6 or not np.array_equal(card[i], self._tile(i)):
+                while i == 6 or not np.array_equal(
+                    card[i], self.card(self.obs)[i]
+                ):
                     # A zap stops the scroll for half a second. The ship
                     # can still move, so line up the next shot.
                     wait = 4 * max(0, ready - self.step)
                     target = letters[i + 1] if wait and i < length else letter
-                    self._prev = self._aim(target, wait)
+                    self._prev = self._aim(_ALPHABET.index(target), wait)
                     if self._prev == FIRE:
                         ready = self.step + 8
                     yield self._prev
-
-    def _tile(self, i: int) -> np.ndarray:
-        x = int(0.525 * (35 + 16 * i))
-        return self.obs[-1, 68:74, x : x + 6]
 
     def _aim(self, letter: int, wait: int) -> int:
         f = self.obs[-1]
