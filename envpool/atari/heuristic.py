@@ -32,6 +32,7 @@ from envpool.atari._flags import FlagCapture
 from envpool.atari._freeway import Freeway
 from envpool.atari._golf import MiniatureGolf
 from envpool.atari._gunnery import SpaceWar
+from envpool.atari._haunted import HauntedHouse
 from envpool.atari._invaders import SpaceInvaders
 from envpool.atari._letters import Hangman, WordZapper
 from envpool.atari._luggage import LostLuggage
@@ -84,4 +85,5 @@ GAMES: tuple[type[Atari], ...] = (
     Tennis,
     Turmoil,
     PrivateEye,
+    HauntedHouse,
 )

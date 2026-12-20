@@ -44,6 +44,35 @@ def walks(neighbors: np.ndarray, start: list[int], length: int) -> np.ndarray:
     return paths
 
 
+def distances(
+    space: np.ndarray, goal: np.ndarray, stairs: np.ndarray | None = None
+) -> np.ndarray:
+    """Count eight-way steps to the nearest goal, up to 254.
+
+    Use boolean masks with a closed border so the shifts below can't wrap
+    around the map. On a multi-floor map (floor, y, x), mark each stair's
+    lower landing. One step takes you up or down at the same (y, x).
+    """
+    stride = 8 * space.shape[-1]
+    level = stride * space.shape[-2]
+    up = int.from_bytes(stairs.tobytes(), "little") if stairs is not None else 0
+    free = int.from_bytes(space.tobytes(), "little")
+    front = int.from_bytes(goal.tobytes(), "little") & free
+    costs = (1 << (8 * space.size)) - 1
+    for update in range(255, 0, -1):
+        if not front:
+            break
+        costs -= front * update  # Write the whole layer at once.
+        free ^= front
+        span = front >> 8 | front | front << 8
+        neighbors = span >> stride | span | span << stride
+        if up:
+            neighbors |= ((front & up) << level) | ((front >> level) & up)
+        front = neighbors & free
+    result = costs.to_bytes(space.size, "little")
+    return np.frombuffer(result, np.uint8).reshape(space.shape)
+
+
 @dataclass(frozen=True)
 class Jump:
     """Each set bit in takeoffs(t) allows a safe jump starting at frame t."""

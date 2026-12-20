@@ -28,6 +28,7 @@ from itertools import product
 import numpy as np
 
 from envpool.atari._controller import FIRE, LEFT, JoystickSequence, direction
+from envpool.atari._paths import distances
 from envpool.atari._vision import coverage
 
 type _Point = tuple[int, int]
@@ -130,23 +131,6 @@ class _Screen:
         return solid
 
 
-def _distances(space: np.ndarray, goal: np.ndarray) -> np.ndarray:
-    """Flood the reachable floor, one byte per cell, 255 for unreachable."""
-    stride = 8 * space.shape[1]
-    free = int.from_bytes(space.tobytes(), "little")
-    front = int.from_bytes(goal.tobytes(), "little") & free
-    costs = (1 << (8 * space.size)) - 1
-    for update in range(255, 0, -1):
-        if not front:
-            break
-        costs -= front * update  # Write the whole layer at once.
-        free ^= front
-        span = front >> 8 | front | front << 8
-        front = (span >> stride | span | span << stride) & free
-    result = costs.to_bytes(space.size, "little")
-    return np.frombuffer(result, np.uint8).reshape(space.shape)
-
-
 # If we start just before a double step, three presses give four steps.
 _MOTION = tuple(product((-1, 0, 1), repeat=2))
 _CHOICES = np.array(list(product(_MOTION, repeat=3)))
@@ -180,7 +164,7 @@ class _Routes:
         floor[interior] = self.free[interior]
         here = np.zeros_like(floor)
         here[self.row, self.col] = True
-        reached = _distances(floor, here)[interior] < 255
+        reached = distances(floor, here)[interior] < 255
 
         def doors(edge: np.ndarray, axis: np.ndarray) -> np.ndarray:
             runs = np.flatnonzero(np.diff(np.r_[False, edge, False]))
@@ -202,7 +186,7 @@ class _Routes:
 
     def steer(self, goal: _Point) -> tuple[list[int], _Point]:
         direct = abs(self.xs - goal[0]) + abs(self.ys[:, None] - goal[1])
-        steps = _distances(self.free, direct == direct[self.free].min())
+        steps = distances(self.free, direct == direct[self.free].min())
         cols, rows = self.col + _DX, self.row + _DY
         blocked = ~self.free[rows, cols].all(1)
         if self.bridge:

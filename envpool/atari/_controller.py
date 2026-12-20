@@ -34,7 +34,7 @@ EIGHT_WAY = FOUR_WAY + (UR, UL, DR, DL)
 _DIRECTIONS = ((UL, UP, UR), (LEFT, NOOP, RIGHT), (DL, DOWN, DR))
 
 
-def direction(dx: int, dy: int) -> int:
+def direction(dx: float, dy: float) -> int:
     """Point toward a displacement in screen coordinates."""
     x = int(dx > 0) - int(dx < 0)
     y = int(dy > 0) - int(dy < 0)

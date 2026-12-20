@@ -67,6 +67,7 @@ starts in the same game state.
 | Seaquest | 42,812 ± 29,726 | 243,570 | 243,570 | Returned 156 divers in 26 full loads |
 | Space Invaders | 68,874 ± 1,454 | 71,903 ± 13 | 71,890 | Cleared 87 waves and hit 84 saucers without losing a life |
 | Montezuma’s Revenge | 401,670 ± 8,625 | 426,867 ± 7,902 | 416,300 | Cleared 25 pyramids and finished with six lives |
+| [Haunted House](#can-i-follow-your-99-point-route-in-haunted-house) | 100 | 100 | 99 | Complete urn, one match, all nine lives |
 
 We tried **every opening the default reset can deal on a fresh console**
 (1–30 startup frames). The last frame presses FIRE when the action
@@ -77,7 +78,7 @@ a single deterministic start on a fresh console. Resetting a console
 you've been playing can give you other starts.
 
 Discrete and continuous controls reached the same scores and milestones
-on every opening. In total, that's 976 full games in native EnvPool
+on every opening. In total, that's 1,098 full games in native EnvPool
 on Linux x86-64. An independent ALE 0.12.1 matched every transition.
 
 Raw beat the default score on every matched opening in four games.
@@ -1224,6 +1225,45 @@ print(*player.evaluate([32140124]))
 ```
 
 </details>
+
+## Can I follow your 99-point route in Haunted House?
+
+You're across the hall from the front door, 92 game frames in. You've
+made the same moves in both houses, right down to the moment you lit
+the match. In which house have you just picked up a piece of the urn?
+
+![Two observations at the same shelf. A small mark between the floor
+and life counters appears only in the game on the left.](two-houses.png)
+
+<details>
+<summary>In which house would you stay on the first floor?</summary>
+
+**The left one.** Look just to the left of your nine lives. The shard
+in your inventory accounts for all five pixels that differ between
+these pictures. That find is a clue to check the room to the south next.
+You can collect all three pieces on this floor.
+
+On the right you'll need to climb. There's one piece on each of floors
+2, 3 and 4. Replay either house's winning moves in the other, then
+wait, and you'll score −1 in 2,400 game frames. Let the player see
+where it's going and it gets **99 in both**, on either input.
+
+To deal those two houses for your own player, use
+`noop_max=0, use_fire_reset=False`. The first is on a fresh console.
+For the second, wait 48 game frames at the entrance and reset.
+
+</details>
+
+**Did you beat that with a score of 100?** Read your finish photo.
+[Atari scores you](https://atari.com/pages/hauntedhouse) on matches
+used and lives left. Pass the native RGB photo to
+`HauntedHouse.read_result(photo)`. A default game returns 100 with
+`(1, 9)`. You'll get 99 with the same result when you light that first
+match yourself.
+
+The player walks four paces at a time on both inputs. On raw frames it
+reads the last two pictures together so it can see the eyes and the
+flickering flame. Rematches can still cost lives or require more matches.
 
 ## Replay the same opening
 

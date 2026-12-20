@@ -39,6 +39,7 @@ from envpool.atari.heuristic import (
     FlagCapture,
     Freeway,
     Hangman,
+    HauntedHouse,
     HumanCannonball,
     LostLuggage,
     MiniatureGolf,
@@ -560,6 +561,38 @@ class AtariHeuristicTest(parameterized.TestCase):
         self.assertEqual(sum(payout), 39 * 50)
         self.assertGreaterEqual(run.score, 9400)
         self.assertEqual(run.outcome, "game_over")
+
+    @parameterized.named_parameters(_players((HauntedHouse,)))
+    def test_return_the_urn(self, player: HauntedHouse) -> None:
+        """Bring the whole urn home with all nine lives."""
+        seeds = [0] if player.continuous else [0, 0]
+        settings = dict(
+            player.env_options,
+            render_mode="rgb_array",
+            num_envs=len(seeds),
+            seed=seeds,
+            max_episode_steps=2400 // player.skip,
+        )
+        if len(seeds) == 2:
+            settings.update(noop_max=0, use_fire_reset=False)
+
+        with closing(make_gymnasium(player.task, **settings)) as game:
+            if len(seeds) == 2:
+                # The entrances look identical. In slot 0 all three
+                # shards are on the ground floor. Wait 48 frames and
+                # restart slot 1 to put them on floors 2, 3 and 4.
+                slot = np.array([1])
+                game.reset(slot)
+                for _ in range(48 // player.skip):
+                    game.step(np.array([0], np.int32), slot)
+            runs = rollout(player, seeds, game.reset(), game.step)
+            last = game.render(env_ids=np.arange(len(runs)))
+            assert last is not None
+            # FIRE reset pays for the first match, before the display changes.
+            score = 100 if settings.get("use_fire_reset", True) else 99
+            for run, photo in zip(runs, last, strict=True):
+                self.assertEqual((run.score, run.outcome), (score, "urn_home"))
+                self.assertEqual(player.read_result(photo), (1, 9), str(run))
 
     @parameterized.named_parameters(_players((Hangman,)))
     def test_new_words(self, player: Hangman) -> None:

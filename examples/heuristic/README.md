@@ -129,7 +129,7 @@ Scores and outcomes can vary by platform.
 In Montezuma's Revenge, the raw player cleared one more pyramid in
 all 30 paired games. In continuous Breakout both players reached full
 score, and the default player finished sooner on average.
-[Compare the two settings across eight games.](atari.md)
+[Compare the two settings across nine games.](atari.md)
 
 ### Gymnasium MuJoCo
 
