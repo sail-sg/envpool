@@ -76,21 +76,13 @@ def print_glyphs(
     left: np.ndarray,
     top: np.ndarray,
     row_height: int = 1,
-    *,
-    raw: bool = False,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Print 8 × 8 silhouettes at observation scale at each screen position.
 
     Return y and x indices entirely inside each box, and the fraction
     of each pixel covered by ink. Ignore pixels shared with other glyphs.
-    At native resolution just sample each row once.
     """
     bits = np.unpackbits(np.frombuffer(glyphs, np.uint8)).reshape(-1, 8, 8)
-    if raw:
-        y = top[:, None] + row_height * np.arange(8)
-        x = left[:, None] + np.arange(8)
-        native = np.broadcast_to(bits.astype(np.float32), (len(x), *bits.shape))
-        return y[:, :, None], x[:, None, :], native
     x, u = _print_axis(left, 8, 1, 160)
     y, v = _print_axis(top, 8, row_height, 210)
     stamps = v[:, None].swapaxes(2, 3) @ bits @ u[:, None]

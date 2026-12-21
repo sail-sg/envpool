@@ -164,9 +164,9 @@ existing ID and request one full-color frame per step.
     assert obs.shape == (1, 3, 210, 160)
     env.close()
 
-You can also use these settings with ``Pong-v5``, ``Breakout-v5``,
-``Bowling-v5``, ``Enduro-v5``, ``Qbert-v5``, ``MsPacman-v5``, ``Seaquest-v5``,
-``SpaceInvaders-v5`` and ``HauntedHouse-v5``. These games all have a 210 × 160 screen.
+Alongside Montezuma's Revenge, seven games ship a heuristic for these
+settings. Try ``Pong-v5``, ``Breakout-v5``, ``Enduro-v5``, ``Qbert-v5``,
+``MsPacman-v5``, ``Seaquest-v5`` or ``SpaceInvaders-v5``.
 You choose the very first action. The step limit keeps the same 30 minutes
 of game time at one frame per step.
 

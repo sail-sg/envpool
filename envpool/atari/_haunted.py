@@ -103,9 +103,9 @@ _RELICS = (
 _VIEWS = np.arange(-79, 97)
 
 
-def _display(x: int, photos: str, raw: bool) -> Callable[[np.ndarray], int]:
+def _display(x: int, photos: str) -> Callable[[np.ndarray], int]:
     (rows,), (cols,), (ink,) = print_glyphs(
-        bytes.fromhex(photos), np.array([x]), np.array([166]), raw=raw
+        bytes.fromhex(photos), np.array([x]), np.array([166])
     )
     stamps = 214 * ink
     return lambda pic: int(abs(pic[rows, cols] - stamps).sum((1, 2)).argmin())
@@ -125,26 +125,23 @@ class _Photo(NamedTuple):
 
 
 class _Sight:
-    area: slice
+    area = slice(65)
+    sx, sy = 160 / 84, 105 / 84
+    flame = 129
 
-    def __init__(self, raw: bool) -> None:
-        self.floor = _display(59, " ".join(_DIGITS[1:5]), raw)
-        self.hand = _display(91, _RELICS, raw)
+    def __init__(self) -> None:
+        self.floor = _display(59, " ".join(_DIGITS[1:5]))
+        self.hand = _display(91, _RELICS)
         xs = np.arange(160)
-        self.stripes = (_stripe(xs) == np.arange(4)[:, None]).astype(np.float32)
+        self.stripes = (_stripe(xs) == np.arange(4)[:, None]) @ coverage(
+            xs, 1, 160
+        )
         y = _VIEWS[:, None] + np.arange(-40, 39)
         earlier = y - np.arange(-1, 2)[:, None, None]  # Pool during a scroll.
-        self.scrolls = np.maximum(_walls(y), _walls(earlier)).astype(np.float32)
-        self.sx, self.sy = (1.0, 1.0) if raw else (160 / 84, 105 / 84)
-        self.area, self.offset, self.flame = (
-            (slice(4, 162, 2), 40, 108) if raw else (slice(65), 42, 129)
+        self.scrolls = (
+            np.maximum(_walls(y), _walls(earlier)).astype(np.float32)
+            @ coverage(np.arange(4, 162, 2), 2, 210)[:, self.area]
         )
-        if not raw:
-            self.stripes = self.stripes @ coverage(xs, 1, 160)
-            self.scrolls = (
-                self.scrolls
-                @ coverage(np.arange(4, 162, 2), 2, 210)[:, self.area]
-            )
         self.bands = [np.flatnonzero(s > 0.999) for s in self.stripes]
 
     @staticmethod
@@ -175,7 +172,7 @@ class _Sight:
         errors = abs(self.scrolls[[1, dy + 1]] - count)
         loss = errors.clip(max=0.32).sum(axis=-1).min(axis=0)
         view = int(_VIEWS[(loss + 0.002 * abs(_VIEWS - previous)).argmin()])
-        top = view - self.offset
+        top = view - 42
 
         ink = image - walls.T @ self.stripes
         eyes = (
@@ -285,7 +282,6 @@ class HauntedHouse(Atari):
     """Explore the house, following clues in where we find each piece."""
 
     task = "HauntedHouse-v5"
-    supports_raw = True
 
     @staticmethod
     def read_result(photo: np.ndarray) -> tuple[int, int]:
@@ -295,14 +291,13 @@ class HauntedHouse(Atari):
 
     @cached_property
     def _sight(self) -> _Sight:
-        return _Sight(self.raw)
+        return _Sight()
 
     def _reset(self) -> None:
         self._here = (132.0, 0.0)
         self._view = self._floor = self._held = self._light = 0
-        self._facing = self._stick = self._command = NOOP
+        self._facing = self._stick = NOOP
         self._dropped = 0
-        self._last: np.ndarray | None = None
         self._foes: dict[_Place, int] = {}
         self._lost: _Place | None = None
         self._scepter: _Place | None = None
@@ -311,16 +306,13 @@ class HauntedHouse(Atari):
         self._postponed: dict[_Room, int] = {}
 
     def _read(self, obs: np.ndarray) -> _Photo:
-        ink = obs[1] if self.raw else obs[-1]
-        if self._last is not None:
-            ink = np.maximum(ink, self._last)
         dx, dy = _STEP[self._stick]
         x = min(155, max(5, self._here[0] + 4 * dx))
         y = min(132, max(-116, self._here[1] + 4 * dy))
         # One frame's delay plus half a frame for pooling. Allow one
         # pixel each way when correcting our course from a sighting.
         u, v = 1.5 * dx, 1.5 * dy
-        pic = self._sight.read(ink, self._view, dy, (x - u, y - v))
+        pic = self._sight.read(obs[-1], self._view, dy, (x - u, y - v))
         a, b = pic.player
         self._here = (
             max(a + u - 1, min(a + u + 1, x)),
@@ -392,13 +384,7 @@ class HauntedHouse(Atari):
 
     def move(self, obs: np.ndarray, step: int) -> int:
         """Choose the next room to visit and light a match there if needed."""
-        # Walk four paces at a time on both inputs. Read the last two
-        # images together since the eyes and match can alternate.
         frame = step * self.skip
-        if frame % 4:
-            if frame % 4 == 3:
-                self._last = obs[1].copy()
-            return self._command
         previous = self._here
         pic = self._read(obs)
         x, y = self._here
@@ -431,11 +417,9 @@ class HauntedHouse(Atari):
                 self._postponed[room] = frame + 320
             self._attempts[room] = frame
             cmd = cmd + 8 if cmd else FIRE
-        self._command = cmd
         return cmd
 
     def _outcome(self, obs: np.ndarray, reward: float, terminated: bool) -> str:
-        image = obs[1] if self.raw else obs[-1]
-        if terminated and reward > 0 and self._sight.hand(image) == _URN:
+        if terminated and reward > 0 and self._sight.hand(obs[-1]) == _URN:
             return "urn_home"
         return super()._outcome(obs, reward, terminated)

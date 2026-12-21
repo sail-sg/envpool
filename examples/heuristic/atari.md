@@ -22,10 +22,13 @@ python examples/heuristic SpaceInvaders-v5 --episodes 1
 python examples/heuristic SpaceInvaders-v5 --raw --continuous --episodes 1
 ```
 
-By default you see four 84 × 84 gray images and act every four game
-frames. With `--raw`, you see each original 160 × 210 RGB frame and can
-act on it. You also get to choose the very first input. Both settings
-allow 108,000 game frames with unclipped rewards and no sticky actions.
+Every player takes the usual DQN input for NoFrameskip, four 84 × 84
+gray images with a new action every four game frames. Eight also play on
+each original RGB frame. Try `--raw` with any of the games in
+[the comparison](#does-changing-the-input-help).
+
+Both modes allow 108,000 game frames with unclipped rewards and no sticky
+actions. Raw also lets you choose the first action yourself.
 
 At runtime the players receive just the observation and the episode step.
 You can check their scores and milestones from the screens, rewards, lives
@@ -61,14 +64,12 @@ starts in the same game state.
 |---|---:|---:|---:|---|
 | Pong | +21 | +21 | +21 | Won 21–0 |
 | Breakout | 864 | 864 | 864 | Cleared both walls |
-| [Bowling](#would-you-take-the-last-pin) | 261.67 ± 4.99 | 261.67 ± 4.99 | 267 | Nine strikes, then left one pin |
 | [Enduro](#can-you-score-enduro-from-the-finish-photo) | 2,373.10 ± 17.20 | 2,340.23 ± 30.01 | 2,341 | Day nine, trophy on the dashboard |
 | Qbert | 23,283 ± 334 | 32,050 | 32,050 | Painted seven pyramids |
 | Ms. Pac-Man | 5,516 ± 1,001 | 12,401 ± 6,756 | 12,531 | Cleared two mazes |
 | Seaquest | 42,812 ± 29,726 | 243,570 | 243,570 | Returned 156 divers in 26 full loads |
 | Space Invaders | 68,874 ± 1,454 | 71,903 ± 13 | 71,890 | Cleared 87 waves and hit 84 saucers without losing a life |
 | Montezuma’s Revenge | 401,670 ± 8,625 | 426,867 ± 7,902 | 416,300 | Cleared 25 pyramids and finished with six lives |
-| [Haunted House](#can-i-follow-your-99-point-route-in-haunted-house) | 100 | 100 | 99 | Complete urn, one match, all nine lives |
 
 We tried **every opening the default reset can deal on a fresh console**
 (1–30 startup frames). The last frame presses FIRE when the action
@@ -79,7 +80,7 @@ a single deterministic start on a fresh console. Resetting a console
 you've been playing can give you other starts.
 
 Discrete and continuous controls reached the same scores and milestones
-on every opening. In total, that's 1,220 full games in native EnvPool
+on every opening. In total, that's 976 full games in native EnvPool
 on Linux x86-64. An independent ALE 0.12.1 matched every transition.
 
 Raw beat the default score on every matched opening in four games.
@@ -903,9 +904,8 @@ quickly.
 
 ## Would you take the last pin?
 
-You've just bowled nine strikes. You need **262** to beat both
-[MEME's gray score](https://arxiv.org/pdf/2209.07550#page=33)
-and [MuZero's best 30-minute RGB mean](https://static-content.springer.com/esm/art%3A10.1038%2Fs41586-020-03051-4/MediaObjects/41586_2020_3051_MOESM2_ESM.zip).
+You've just bowled nine strikes. You need **262** to beat
+[MEME's NoFrameskip score](https://arxiv.org/pdf/2209.07550#page=33).
 Here are three ways you can finish.
 
 | How we played the tenth | Terminal reward | Return |
@@ -939,8 +939,9 @@ flight, as well as straight. After 9–24 startup frames you're
 stuck with a spare at best. That costs ten points up front.
 
 Set `use_fire_reset=False` and you can get 267 on **all 31**
-openings with 0–30 startup frames, in gray and on raw frames.
-Try `python examples/heuristic Bowling-v5 --raw --episodes 1`.
+openings with 0–30 startup frames.
+Try `python examples/heuristic Bowling-v5 --episodes 1`. With the
+default reset, the mean is **261.67 ± 4.99**.
 
 ## Other games
 
@@ -1324,9 +1325,7 @@ used and lives left. Pass the native RGB photo to
 `(1, 9)`. You'll get 99 with the same result when you light that first
 match yourself.
 
-The player walks four paces at a time on both inputs. On raw frames it
-reads the last two pictures together so it can see the eyes and the
-flickering flame. Rematches can still cost lives or require more matches.
+Rematches can still cost lives or require more matches.
 
 ## Who has the first shot in Double Dunk?
 
@@ -1347,7 +1346,7 @@ first shot and we answer with twelve straight baskets. Check the
 final scoreboard against the return. A basket pays +1 twice.
 
 Mean winning margin **22.71 ± 0.96** across all 31 waits on either
-stick, for both DQN and raw RGB inputs with four-frame holds.
+stick with four-frame holds.
 [R2D2 with Retrace](https://proceedings.mlr.press/v119/badia20a/badia20a-supp.pdf#page=17)
 averages 24. I haven't found a way to block that first shot.
 

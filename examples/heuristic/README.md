@@ -50,8 +50,7 @@ task. Distinct scenarios and action modes have their own solutions.
   seven-segment digits. Bowling watches the ball to time later throws.
   Montezuma's Revenge navigates by the player's feet, using the brim of
   his hat to time the two snake jumps.
-  To try single RGB frames, add `--raw`.
-  Use `--raw --list` to see which games support it.
+  Eight games also play from single RGB frames. Use `--raw --list` to see them.
 - [Classic Control](../../envpool/classic_control/heuristic.py) balances
   CartPole, pumps the elbow to raise Acrobot and uses swing energy to
   brake Pendulum near upright. Discrete MountainCar reverses early for a
