@@ -18,11 +18,10 @@ from collections import deque
 from functools import cache, lru_cache
 from heapq import heappop, heappush
 
-import cv2
 import numpy as np
 
 from envpool.atari._controller import DOWN, LEFT, NOOP, RIGHT, UP, Atari
-from envpool.atari._vision import SpriteLocator, coverage, glyph_reader
+from envpool.atari._vision import SpriteLocator, coverage, glyph_reader, groups
 
 type _Point = tuple[float, float]
 type _Track = tuple[float, float, float, float]
@@ -89,18 +88,23 @@ def _figures(image: np.ndarray) -> tuple[list[_Point], list[_Point]]:
     ink = np.abs(image - stone @ _PAINT)
     ink[ink <= 5] = ink[:6] = ink[76:] = 0
     people, charges = [], []
-    boxes = cv2.connectedComponentsWithStats((ink > 0).astype(np.uint8))[2]
-    for x, y, w, h, area in boxes[1:].tolist():
-        if area < 3 or w > 6:
+    rows, cols = np.nonzero(ink)
+    parts = groups(rows, cols)
+    for i in np.flatnonzero(np.bincount(parts) >= 3):
+        y, x = rows[parts == i], cols[parts == i]
+        w = int(np.ptp(x)) + 1
+        if w > 6:
             continue
-        m = cv2.moments(ink[y : y + h, x : x + w])
+        h = int(np.ptp(y)) + 1
+        light = ink[y, x].astype(np.float64)
+        mass = light.sum()
         point = (
-            (x + 0.5 + m["m10"] / m["m00"]) * 160 / 84,
-            (y + 0.5 + m["m01"] / m["m00"]) * 2.5 - 15,
+            (float(light @ x / mass) + 0.5) * 160 / 84,
+            (float(light @ y / mass) + 0.5) * 2.5 - 15,
         )
         if w <= 5 and h >= 6:
             charges.append(point)
-        if w >= 2 and 2 <= h <= 5 and m["m00"] >= 200:
+        if w >= 2 and 2 <= h <= 5 and mass >= 200:
             people.append(point)
     return people, charges
 
@@ -312,7 +316,9 @@ class Entombed(Atari):
         self, stock: int, bars: list[_Point], phase: int, scroll: int
     ) -> int:
         if bars:
-            self._refill = bars[-1], 0
+            # Aim for the right edge. Wall subtraction can split one
+            # blinking bar into two or three long vertical strips.
+            self._refill = max(bars), 0
         elif self._refill:
             (x, y), age = self._refill
             blinking = stock <= self._stock and y >= 0 and age < 8
