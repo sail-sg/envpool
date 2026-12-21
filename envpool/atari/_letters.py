@@ -66,7 +66,7 @@ class Hangman(JoystickSequence):
         """See which of the underlined spaces already contain a letter."""
         ink = _tiles(obs, 53, 75, _DASH_X) > 100
         underlined = ink[:, -2, 4]
-        return ink[underlined, :16].any(axis=(1, 2))
+        return np.any(ink[underlined, :16], axis=(1, 2))
 
     def _selector(self) -> bytes:
         return self.obs[-1, 27:43, 57:67].tobytes()

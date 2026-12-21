@@ -375,7 +375,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             def cleared(run: Episode, _: np.ndarray, last: np.ndarray) -> None:
                 # Both rails are visible. Any light left in the brick
                 # rows between them must fit in the two-pixel-wide ball.
-                lit = last[57:93].any(axis=(0, 2))
+                lit = np.any(last[57:93], axis=(0, 2))
                 self.assertTrue(lit[7] and lit[152], run)
                 self.assertLessEqual(lit[8:152].sum(), 2, run)
 

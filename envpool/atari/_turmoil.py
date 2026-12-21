@@ -40,7 +40,7 @@ def _stripes() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     half = (236, 104, 121, 110, 110, 110)
     hull = np.rint((*half[::-1], 110, *half) @ printed)
     # Leave out the hull's two outer scanlines, where the engine flickers.
-    steady = ~(printed[:, (0, -1)] > 0).any(axis=1)
+    steady = ~np.any(printed[:, (0, -1)], axis=1)
     bullet = np.rint((236, 110, 236) @ printed[:, 5:8])
     return hull[..., None], steady[..., None], bullet[..., None]
 
