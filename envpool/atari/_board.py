@@ -59,15 +59,30 @@ class TicTacToe3d(JoystickSequence):
     def _choose(self, ours: np.ndarray, theirs: np.ndarray) -> int:
         x = ours[_LINES].sum(1)
         o = theirs[_LINES].sum(1)
+        eligible = ~(ours | theirs)
         value = np.zeros(64)
-        # In priority order, win, block, fork or prevent a fork.
-        # Two open pairs intersecting at an empty square make a fork.
-        for us, them, win, fork in ((x, o, 200000, 5000), (o, x, 25000, 500)):
-            weight = np.array([0.5, 2, 8, win])[us] * (them == 0)
-            value += np.bincount(_LINES.ravel(), weight.repeat(4))
-            pairs = _LINES[(us == 2) & (them == 0)]
-            value += fork * (np.bincount(pairs.ravel(), minlength=64) >= 2)
-        return int(np.where(ours | theirs, -1.0, value).argmax())
+        finishes, forks = [], []
+        for us, them in ((x, o), (o, x)):
+            live = them == 0
+            three = _LINES[(us == 3) & live]
+            finishes.append(np.bincount(three.ravel(), minlength=64) > 0)
+            pair = (us == 2) & live
+            crossings = np.bincount(_LINES[pair].ravel(), minlength=64)
+            forks.append(crossings >= 2)
+
+            # Favor lines that cross another open pair at a square
+            # that will still be empty after our move.
+            links = (crossings[_LINES] - pair[:, None]) * eligible[_LINES]
+            future = links.sum(1, keepdims=True) - links
+            weight = 4**us * live
+            points = weight[:, None] * (1 + 16 * future)
+            value += np.bincount(_LINES.ravel(), points.ravel())
+
+        # Win, block, fork or prevent a fork, in that order.
+        for goal in (*finishes, *forks):
+            if np.any(goal & eligible):
+                eligible &= goal
+        return int(np.where(eligible, value, -1.0).argmax())
 
     @staticmethod
     def shows_four_x(frame: np.ndarray) -> bool:

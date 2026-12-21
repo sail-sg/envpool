@@ -968,12 +968,16 @@ FIRE is the first input after reset. With any preceding no-ops, reset
 fires the opening shot at 43 mph and 30°. It flies past the tank, and
 the policy hits all seven remaining shots for 7–1.
 
-In 3D Tic-Tac-Toe, the player looks for a square that threatens to
-complete two lines at once. The test checks both the game's winner
-and the return.
-[ALE 0.12.1](https://github.com/Farama-Foundation/Arcade-Learning-Environment/blob/v0.12.1/src/ale/games/supported/TicTacToe3d.cpp#L38-L53)
-reads a mark that blinks during the victory animation. It can report
-a loss if that mark is blank when the game ends.
+In 3D Tic-Tac-Toe, try letting the computer play for 30 frames before
+taking over. We used to fill the board and draw. Now the player builds
+toward an empty square where two lines meet. When it plays there it
+can threaten two finishes at once.
+
+Check both the return and who won. With the previous player, after
+a 28-frame wait you can watch four Xs flash together on the top board
+while ALE 0.12.1 returns −1. With the current player we get +1 and
+four flashing Xs on each of the 31 no-op and 30 default starts with
+either stick. Even the longest of those games took under 18 seconds.
 
 Can the chicken in Freeway cross a 35th time? To check, we gave it
 every game frame to act and let it wait anywhere without being knocked
@@ -1005,6 +1009,11 @@ In Video Checkers, the computer has to take a jump if it's offered.
 Once ahead, the player offers trades. It looks three moves ahead early
 on and five in the endgame, playing out forced captures from there.
 It took between 117 and 187 seconds to capture the last white piece.
+
+Wait 14 frames before taking over and try to spot your first checker.
+The flashing cursor covers it. Our player used to sit there waiting
+for a legal move. Accounting for that one man took it from 15 wins
+to 31 in the 31 no-op openings.
 
 All fresh starts in Hangman give you BROWN. Try playing again
 on the same console to see the policy narrow down a different word.

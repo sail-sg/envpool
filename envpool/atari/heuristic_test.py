@@ -784,13 +784,6 @@ class AtariHeuristicTest(parameterized.TestCase):
             # Game, second seed, return, expected finish. For some games
             # we can read this directly from the final observation. For
             # others (e.g., the K in KO) use the native render.
-            (
-                TicTacToe3d,
-                32,
-                1,
-                True,
-                lambda _, last: TicTacToe3d.shows_four_x(last),
-            ),
             (Tennis, 2, 24, ("00", "60"), _set_score),
             (Surround, 2, 10, True, _ten_to_zero),
             (Boxing, 2, 100, (" 0", "K0"), _boxing_result),
@@ -808,7 +801,20 @@ class AtariHeuristicTest(parameterized.TestCase):
             (MiniatureGolf, 2, 26, True, _ten_strokes),
         ),
         *_players(
-            (VideoCheckers, 1216, 1, "captured_all"),
+            # On Linux these seeds wait 30 and 14 frames. The old players
+            # drew a full board in the first case and missed the checker
+            # behind the blinking cursor in the second.
+            (
+                TicTacToe3d,
+                18271,
+                1,
+                True,
+                lambda _, last: TicTacToe3d.shows_four_x(last),
+            ),
+            (VideoCheckers, 12187, 1, "captured_all"),
+            noop_max=30,
+        ),
+        *_players(
             (Asterix, 2, 400, 8, _prizes, 26),
             noop_max=0,
         ),

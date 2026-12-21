@@ -32,6 +32,7 @@ from envpool.atari._controller import (
 )
 
 _BLACK, _KING, _WHITE, _CROWN, _RIM, _CURSOR = range(1, 7)
+_START = 63
 _THEM = frozenset((_WHITE, _CROWN))
 _US = frozenset((_BLACK, _KING))
 _UP, _DOWN = (-11, -9), (9, 11)
@@ -140,7 +141,7 @@ def _choose(board: bytes, opening: bool) -> tuple[bytes, _Path] | None:
     options = _turns(board, True)
     if opening:
         # The opening FIRE picks up the man at row 6, column 3.
-        options = {b: m for b, m in options.items() if m[0] == 63}
+        options = {b: m for b, m in options.items() if m[0] == _START}
     if len(options) <= 1:
         return next(iter(options.items()), None)
     # See three plies ahead, five with ten or fewer pieces.
@@ -191,7 +192,9 @@ class VideoCheckers(JoystickSequence):
         """Watch the piece land after each jump and the board after each turn."""
         opening = True
         move = UL
-        board = self._read(self.obs)
+        start = bytearray(self._read(self.obs))
+        start[_START] = _BLACK  # the opening cursor can blink over this man
+        board = bytes(start)
         yield FIRE
         while (turn := _choose(board, opening)) is not None:
             board, path = turn
