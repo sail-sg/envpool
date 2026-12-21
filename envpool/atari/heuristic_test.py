@@ -34,6 +34,7 @@ from envpool.atari.heuristic import (
     Boxing,
     Breakout,
     Carnival,
+    DoubleDunk,
     Earthworld,
     Enduro,
     FlagCapture,
@@ -288,6 +289,27 @@ class AtariHeuristicTest(parameterized.TestCase):
         )
         for run in runs:
             self.assertLessEqual(run.steps * policy.skip, frame_limit, run)
+
+    @parameterized.named_parameters(_players((DoubleDunk,), noop_max=0))
+    def test_basketball(self, policy: Atari) -> None:
+        """Win even if the other team has already stolen the opening ball."""
+
+        def judge(run: Episode, first: np.ndarray, last: np.ndarray) -> None:
+            ink = last.max(axis=2) > 0
+            digits = {
+                "70d8d8d8d8d87000": "0",
+                "70d81870c0d8f800": "2",
+                "183878d8f8181800": "4",
+            }
+            ours = int(read_display(ink, 9, 38, 46, extra=digits))
+            theirs = int(read_display(ink, 9, 102, 110, extra=digits))
+            self.assertEqual(ours, 24)
+            self.assertIn(theirs, (0, 2) if policy.continuous else (0,))
+            self.assertEqual(
+                (run.score, run.outcome), (ours - theirs, "game_over")
+            )
+
+        check_heuristic(policy, (20896, 18271), check_render=judge)
 
     @parameterized.named_parameters(_players((Bowling,)))
     def test_last_pin(self, player: Bowling) -> None:

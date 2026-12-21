@@ -1328,6 +1328,29 @@ The player walks four paces at a time on both inputs. On raw frames it
 reads the last two pictures together so it can see the eyes and the
 flickering flame. Rematches can still cost lives or require more matches.
 
+## Who has the first shot in Double Dunk?
+
+```sh
+python examples/heuristic DoubleDunk-v5 --episodes 1
+```
+
+You're green. Look at the sign below your feet. On **OFF**, dribble
+up the right side, cut left toward the hoop and release the shot on
+the way up. On **DEF**, contest their shot at the top of the key.
+The instant the sign changes to OFF, break for the basket.
+You can try other plays from [the
+playbook](https://www.atariage.com/2600/manuals_old/double_dunk.html).
+
+With opening waits of 0 through 10 game frames, we won **24–0**.
+Wait 11 through 30 and we take over on defense. White makes its
+first shot and we answer with twelve straight baskets. Check the
+final scoreboard against the return. A basket pays +1 twice.
+
+Mean winning margin **22.71 ± 0.96** across all 31 waits on either
+stick, for both DQN and raw RGB inputs with four-frame holds.
+[R2D2 with Retrace](https://proceedings.mlr.press/v119/badia20a/badia20a-supp.pdf#page=17)
+averages 24. I haven't found a way to block that first shot.
+
 ## Replay the same opening
 
 On Linux x86-64 the seeds below give default opening waits of
