@@ -16,7 +16,7 @@
 
 from envpool.atari._adventure import Adventure
 from envpool.atari._asterix import Asterix
-from envpool.atari._atlantis import Atlantis
+from envpool.atari._atlantis import Atlantis, Atlantis2
 from envpool.atari._basketball import DoubleDunk
 from envpool.atari._board import TicTacToe3d
 from envpool.atari._bowling import Bowling
@@ -82,6 +82,7 @@ GAMES: tuple[type[Atari], ...] = (
     Tetris,
     Asterix,
     Atlantis,
+    Atlantis2,
     Carnival,
     Earthworld,
     Tennis,

@@ -902,6 +902,51 @@ It lists 3,837,300. At 100,000 game frames our best was
 950,500. We haven't seen a pattern of attacks that could pay that
 quickly.
 
+## Would you fire into the smoke in Atlantis II?
+
+```bash
+python examples/heuristic Atlantis2-v5 --seed 32140115 --episodes 1
+```
+
+On Linux, watch move 9,776, counting from zero. Follow the small
+Bandit flying to the right on the third lane. It's gone offscreen.
+There's still smoke on the bottom lane. Would you fire now?
+
+<details>
+<summary>Try both buttons</summary>
+
+Tap **left + fire**. The Bandit is waiting for that lane to open.
+It'll come back at the left edge, already firing at your city.
+
+Play again, send a NOOP on that one move, then let the same player
+continue. Watch the gun on the roof in the middle.
+
+| | Bandit bounty | Roof at next dusk | City bonus |
+| --- | --- | --- | --- |
+| Fire now | 20 | Gun still there | 35 |
+| Wait one move | 20 | Empty | 30 |
+
+You can also try this on either stick with `noop_max=0` and
+`use_fire_reset=False`. It's move 9,777 then. Both openings reach
+the decision at game frame 39,108.
+
+</details>
+
+We traced the ships from gameplay photos. Each gray observation
+combines two game frames, so a fast ship leaves a longer streak.
+That lets us read its speed from one picture and time its return.
+We measured each gun's reach by watching its shots too. There can be
+two in the air. If we use one now, what other ships could get through?
+
+On this opening either stick scores **14,000** in 30 minutes, including
+45 full city bonuses. Try the first two waves in the regular test.
+You can count the seven lit buildings yourself.
+
+We haven't found a published 30-minute ALE score for the
+[tournament game](https://www.atariage.com/features/atlantis2.php).
+[Doug Leighty](https://www.ataricompendium.com/archives/interviews/doug_leighty/interview_doug_leighty.html)
+recalls submitting a score of about 800 in the contest.
+
 ## Would you take the last pin?
 
 You've just bowled nine strikes. You need **262** to beat

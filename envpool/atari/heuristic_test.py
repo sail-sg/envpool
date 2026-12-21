@@ -30,6 +30,7 @@ from envpool.atari.heuristic import (
     Asterix,
     Atari,
     Atlantis,
+    Atlantis2,
     BasicMath,
     Bowling,
     Boxing,
@@ -813,6 +814,9 @@ class AtariHeuristicTest(parameterized.TestCase):
             # Two days. Ten fighters, then eleven and a bandit.
             # Each dusk the city pays 500 per surviving building.
             (Atlantis, 2, 13200, 7, _buildings, 950),
+            # Two full city bonuses pay 70. Two center hits, 19 side
+            # hits and a side hit on a Bandit pay 2 + 38 + 20.
+            (Atlantis2, 2, 130, 7, _buildings, 450),
             # Three flights. Collect 25 bags each at 3, 4 and 5
             # points and keep all the spares.
             (LostLuggage, 2, 300, ("300", 3), _unloaded, 975),
