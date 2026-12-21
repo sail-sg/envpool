@@ -25,7 +25,7 @@ from absl.testing import absltest, parameterized
 import envpool.atari.registration  # noqa: F401
 from envpool.atari._entombed import DIGITS
 from envpool.atari._road import RaceResult
-from envpool.atari._vision import print_glyphs, read_display
+from envpool.atari._vision import coverage, print_glyphs, read_display
 from envpool.atari.heuristic import (
     Adventure,
     Amidar,
@@ -52,6 +52,7 @@ from envpool.atari.heuristic import (
     MontezumaRevenge,
     MsPacman,
     Othello,
+    Pitfall,
     Pitfall2,
     Pong,
     PrivateEye,
@@ -679,38 +680,87 @@ class AtariHeuristicTest(parameterized.TestCase):
         self.assertGreaterEqual(run.score, 1200)
         self.assertEqual(run.outcome, "time_limit")
 
-    @parameterized.named_parameters(_players((Pitfall2,), noop_max=0))
-    def test_lost_expedition(self, player: Pitfall2) -> None:
-        """See the last rescue in both the reward and the final observation."""
-        total = 4000.0  # On the scoreboard at reset.
-        prizes = []
-        last_at: dict[float, np.ndarray] = {}
+    @parameterized.named_parameters(
+        *_players(
+            (Pitfall, 72060, 2000, dict.fromkeys(range(2000, 6000, 1000), 8)),
+            (Pitfall2, 48000, 4000, {5000: 28, 10000: 2, 20000: 1, 15000: 1}),
+            noop_max=0,
+        )
+    )
+    def test_find_all_treasures(
+        self,
+        player: Pitfall | Pitfall2,
+        frames: int,
+        initial: int,
+        prizes: dict[int, int],
+    ) -> None:
+        """See each payout on TV and in the observation on the same step."""
+        jungle = isinstance(player, Pitfall)
+        # Scoreboard origin on TV and footprint in the observation.
+        x, y = (21, 9) if jungle else (22, 10)
+        columns = coverage(x + np.arange(48), 1, 160)[:, 11:37]
+        rows = coverage(y + np.arange(8), 1, 210)[:, 3:8].T
+        awards: list[float] = []
+        previous = np.zeros((8, 48), dtype=bool)
+        last_paid = 0
+
+        def shows(hud: np.ndarray, prints: np.ndarray) -> bool:
+            # Compare the shapes relative to the brightest stroke.
+            # In both games, stale digits differ by at least 20%,
+            # and valid payouts by less than 1%.
+            ink = hud.astype(float) - hud.min()
+            error = np.abs(prints - ink / max(1, ink.max()))
+            return bool(error.max(axis=(1, 2)).min() < 0.1)
 
         def watch(info: InfoDict) -> None:
-            nonlocal total
-            if award := info["reward"][0]:
-                total += award
-                prizes.append(award)
-            if total in (99000, 199000):
-                last_at[total] = info["screen"][-2:, 4:8].copy()
+            nonlocal previous, last_paid
+            frame = int(info["elapsed_step"][0]) * player.skip
+            points = info["reward"][0]
+            if points or not frame:
+                ink = _ink(info["photo"]())
+                digits = ink[y : y + 8, x : x + 48]
+                value = int(read_display(ink, y, *range(x, x + 48, 8)))
+                if points:
+                    self.assertIn(points, prizes, f"Frame {frame}")
+                    awards.append(points)
+                    last_paid = frame
+                    # The max pool can still contain strokes from
+                    # the old number if paid on the last game frame.
+                    options = np.stack((digits, digits | previous))
+                    prints = rows @ options @ columns
+                    prints /= prints.max(axis=(1, 2), keepdims=True)
+                    before, paid = info["screen"][-2:, 3:8, 11:37]
+                    self.assertFalse(shows(before, prints), (frame, value))
+                    self.assertTrue(shows(paid, prints), (frame, value))
+                self.assertEqual(value, initial + sum(awards))
+                previous = digits
 
-        # With the continuous stick this waits 30 frames on Linux,
-        # which used to result in a collision at the second tower.
-        (run,) = play_for(player, 48000, watch, seed=18271)
-        # 28 bars, two rescues, the diamond and the rat. A brush with
-        # a bat or even a hard landing would add a negative payout.
-        self.assertEqual(
-            Counter(prizes), {5000: 28, 10000: 2, 20000: 1, 15000: 1}, run
+            if frame == frames and jungle:
+                # A second past the 20-minute bell. The TV clock should
+                # still show the time left when we won, and both spare lives.
+                ink = _ink(info["photo"]())
+                self.assertEqual(ink[23, 21:29].sum(), 2)
+                clock = read_display(ink, 22, 29, 37, 53, 61)
+                left = 60 * int(clock[:2]) + int(clock[2:])
+                self.assertGreater(left, 0)
+                # Whole seconds on TV. Up to half a second at reset.
+                self.assertAlmostEqual(left + last_paid / 60, 1200, delta=1)
+
+        # For the default (continuous) reset on Linux, exercise the
+        # shorter hops on the crocs (3-frame opening) and the previously
+        # failing ascent of Pitfall II's second tower (30 frames).
+        (run,) = play_for(
+            player, frames, watch, seed=15393 if jungle else 18271
         )
-        self.assertEqual(prizes[-2:], [15000, 10000])  # Rat then Quickclaw.
-        self.assertEqual((run.score, run.outcome), (195000, "game_over"), run)
-
-        # Every bright stroke we saw at 99,000 must appear again
-        # at 199,000. Max pooling can also retain ink from the old 8.
-        _, nines = last_at[99000]
-        before, final = last_at[199000]
-        self.assertTrue((before < nines).any(), "Already showed both 9s")
-        self.assertTrue((final >= nines).all(), "Missing the last rescue")
+        self.assertEqual(Counter(awards), prizes, run)
+        self.assertEqual(run.score, sum(awards))
+        if jungle:
+            self.assertEqual(
+                (run.steps * player.skip, run.outcome), (frames, "time_limit")
+            )
+        else:
+            self.assertEqual(run.outcome, "game_over")
+            self.assertEqual(awards[-2:], [15000, 10000])  # Rat then Quickclaw.
 
     @parameterized.named_parameters(_players((Carnival,)))
     def test_clear_gallery(self, player: Carnival) -> None:

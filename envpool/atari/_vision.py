@@ -28,6 +28,13 @@ ACTIVISION_DIGITS = bytes.fromhex(
     "3c66663e06463c00 0000000000000000"
 )
 
+# From Enduro's dashboard. Both Pitfall games also use this 1 and 2.
+ENDURO_DIGITS = (
+    ACTIVISION_DIGITS[:8]
+    + bytes.fromhex("1838181818183c00 3c46063c60607e00 3c460c0c06463c00")
+    + ACTIVISION_DIGITS[32:]
+)
+
 
 def _strokes(glyph: bytes) -> bytes:
     # A stroke can be doubled vertically (e.g., on Freeway's scoreboard).
@@ -35,7 +42,8 @@ def _strokes(glyph: bytes) -> bytes:
 
 
 _DIGITS = {
-    _strokes(ACTIVISION_DIGITS[8 * i : 8 * i + 8]): ch
+    _strokes(font[8 * i : 8 * i + 8]): ch
+    for font in (ACTIVISION_DIGITS, ENDURO_DIGITS)
     for i, ch in enumerate("0123456789 ")
 }
 

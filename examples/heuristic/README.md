@@ -83,7 +83,9 @@ controls that a successful policy rarely uses.
   levels, CI checks a milestone and its score. For example, the driver
   in [Enduro](atari.md#can-you-score-enduro-from-the-finish-photo)
   must pass 200 cars. Then we check the odometer to see if it's
-  still racing once overtakes stop earning rewards. A
+  still racing once overtakes stop earning rewards. For Pitfall,
+  see if [you can spot where a player loses a single point](atari.md#can-you-still-get-114000).
+  The test reads the scoreboard at each payout. A
   [native test](../../envpool/atari/atari_env_test.cc) checks raw RGB
   and the gray stack against one trajectory in ALE.
 - [Classic Control](../../envpool/classic_control/classic_control_test.py)

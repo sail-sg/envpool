@@ -1574,6 +1574,52 @@ overtakes you? Watch where your shovel lands, too. If you strike an
 open square you'll build a wall there. Accounting for the step we
 take as we dig saved a game where we used to die on section 138.
 
+## Can you still get 114,000?
+
+In both Pitfall! pictures you have 110,000 points and 69 seconds.
+There's one gold bar left, worth 4,000. **In which picture can you
+still finish with a perfect score?** You play from the gray pixels
+in the bottom row.
+
+![In A, Harry stands to the right of a log rolling across the top
+rung. In B, he's facing the same log on his way down the ladder.
+The score and both spare lives are unchanged.](last-point.png)
+
+<details>
+<summary>See the move and what it buys you</summary>
+
+Only A. Tap **right**. By the time you turn back, the log has
+cleared the rung. Look at the outlined square. A passing log
+darkens that patch of grass. Harry checks it whenever he takes
+a tunnel under rolling logs.
+
+Press down-left in A and you get B. We replayed the game to B
+and tried all 18 buttons. Every one lost a point on the very next
+game frame. You can still get all 32 treasures. You even reach
+the last bar on the same frame as the perfect run, with both
+spare lives. The score reads 113,999.
+
+</details>
+
+Here's a way to find every treasure yourself. Walk left and watch
+the leftmost tree. When the left edge of its trunk shifts from
+TV column 24 to 32, go two more rooms left for a prize.
+In one circuit of all 255
+screens, this sign predicted all 32 prizes with no false alarms.
+
+To make it before the time runs out, start down the first ladder.
+After treasures 2, 7, 18 and 31, take the next westbound tunnel
+with rolling logs. You'll see one prize go by *above your head*
+on the third shortcut. Turn right when you surface to go back
+for it.
+
+[Activision's manual](https://www.atariage.com/manual_html_page.php?SoftwareLabelID=360)
+confirms the ceiling. ALE gives you **112,000** in rewards because
+the first 2,000 are there at reset. Winning freezes the clock.
+ALE will keep accepting actions until you hit its 30-minute time
+limit. The test checks every payout, then lets the episode run to
+the end and reads the TV again. Did the clock *stay* stopped?
+
 ## Did I get the last 10,000 in Pitfall II?
 
 From the last ladder you can see Quickclaw waiting on the left.

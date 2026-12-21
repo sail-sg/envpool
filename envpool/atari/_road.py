@@ -37,7 +37,7 @@ from envpool.atari._controller import (
     RIGHT,
     Atari,
 )
-from envpool.atari._vision import ACTIVISION_DIGITS, read_display, window_reduce
+from envpool.atari._vision import ENDURO_DIGITS, read_display, window_reduce
 
 _TURNS = np.array([0, -1, 1])
 _THROTTLE = FIRE, LF, RF
@@ -100,9 +100,6 @@ def _steer(
 
 
 _DASH = {
-    "1838181818183c00": "1",
-    "3c46063c60607e00": "2",
-    "3c460c0c06463c00": "3",
     "7d7d7d7e38103800": "T",
     "f7c7878787b7f7f7": "F",
     "f7f1f0f0f0f6f7f7": "F",
@@ -112,13 +109,7 @@ _DASH = {
 @cache
 def _odometer() -> dict[bytes, str]:
     """Read the outgoing digit, e.g., 9 when rolling from 9 to 0."""
-    font = [
-        ACTIVISION_DIGITS[i : i + 8]
-        for i in range(0, len(ACTIVISION_DIGITS), 8)
-    ]
-    for shape, digit in _DASH.items():
-        if digit.isdigit():
-            font[int(digit)] = bytes.fromhex(shape)
+    font = [ENDURO_DIGITS[i : i + 8] for i in range(0, len(ENDURO_DIGITS), 8)]
 
     # We see nine scanlines. On a carry, several wheels roll
     # together. Glyph 10 is a leading blank, which rolls to 1.
@@ -130,7 +121,11 @@ def _odometer() -> dict[bytes, str]:
 
 
 class RaceResult(NamedTuple):
-    """Score in days and kilometers, and progress toward the passing quota."""
+    """Score in days and kilometers, and progress toward the passing quota.
+
+    Flags and trophy indicate what's visible now. When flags are flying
+    they can hide a trophy earned earlier in the race.
+    """
 
     day: int
     km: float

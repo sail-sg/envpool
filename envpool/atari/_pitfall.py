@@ -12,17 +12,20 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Follow the trail of gold through the Lost Caverns."""
+"""Hunt for treasure in the jungle and the Lost Caverns."""
 
 from collections.abc import Iterator
+from itertools import repeat
 
 import numpy as np
 
 from envpool.atari._controller import (
     DL,
+    DR,
     LEFT,
     NOOP,
     RIGHT,
+    UL,
     UR,
     JoystickSequence,
     direction,
@@ -30,10 +33,304 @@ from envpool.atari._controller import (
 )
 from envpool.atari._vision import phase_detector
 
+_X = (np.arange(84) + 0.5) * (160 / 84) - 0.5
+
+
+def _hat(
+    image: np.ndarray, x: int, floor_y: float, forest: bool
+) -> float | None:
+    """Sight Harry on a platform. His head is two pixels wide in every stride."""
+    if 45 < floor_y < 187:
+        row = round((floor_y - 13.5) / 2.5)
+        j = round((x + 0.5) * 84 / 160)
+        cols = slice(j - 3, j + 3)
+        bg = image[row - 3, cols] if forest else 0
+        ink = np.maximum(image[row, cols].astype(float) - bg, 0)
+        ink /= np.maximum(146.0 - bg, 9)
+        if 0.45 <= (area := ink.sum()) <= 1.7:
+            head = float(ink @ _X[cols]) / area
+            col = int((head + 0.5) * 84 / 160)
+            # Make sure the shirt extends all the way to the ground.
+            # A passing bird can look just like a moving hat.
+            if image[row + 1 : row + 6, col - 1 : col + 2].any(1).all():
+                return head - 0.5
+    return None
+
+
+def _gleam(floor: np.ndarray, x: float, side: int) -> bool:
+    # Jump a scorpion or leap onto gold. Both outshine any ladder.
+    light = np.maximum(floor.max(0).astype(float) - 176, 0)
+    return bool(
+        light.sum() >= 20
+        and 4 <= (light @ _X / light.sum() - x) * side <= 12.25
+    )
+
+
+class _Harry(JoystickSequence):
+    """Keep sight of the treasure score."""
+
+    _score: np.ndarray
+
+    @property
+    def _display(self) -> np.ndarray:
+        return self.obs[-2:, 3:7, 8:37]
+
+    def _paid(self) -> bool:
+        """Wait for both exposures to agree after a pickup."""
+        old, new = self._display
+        if np.array_equal(self._score, new) or not np.array_equal(old, new):
+            return False
+        self._score = new.copy()
+        return True
+
+
+# Take off from the lips of each shaft. At a breathing pit, jump onto
+# land as it appears on the east bank and off it as the west bank floods.
+_SHAFTS = {"ladder": (88,), "three holes": (116, 88, 64)}
+_BANKS = (113, 64)
+_SWINGS = ("lake", "pit with vine", "crocs with vine")
+
+
+def _next_room(image: np.ndarray, scene: str, rolling: bool) -> str:
+    """Read the forest to time a crossing before we step into view.
+
+    Walking west, we found these pairs throughout the jungle. For
+    instance, after a lake (water or tar that never recedes), there
+    are two possibilities. If the leftmost trunk begins at x=24 or 36
+    in TV pixels, we'll find treasure. At x=16 or 32, it's three holes.
+    """
+    tree = min(image[32, 13], image[32, 19]) < 96
+    if scene in _SHAFTS:
+        if tree:
+            return "crocs" if rolling else "crocs with vine"
+        return "ladder"
+    if scene == "lake":
+        return "treasure" if tree else "three holes"
+    if not tree:
+        return "lake"
+    if scene in ("treasure", "crocs", "crocs with vine"):
+        return "pit with vine"
+    return "pit"
+
+
+def _swing_phase(t: int) -> float:
+    # Seven swings in 1,998 game frames. At zero we're swinging
+    # west, passing the middle of the screen.
+    return (7 * t % 1998) / 7
+
+
+def _can_enter(scene: str, t: int) -> bool:
+    """Time our arrival at the vine or the receding edge of a pit."""
+    if scene in _SWINGS:
+        return 136 <= _swing_phase(t) < 158
+    if scene == "pit":
+        return t % 256 >= 166
+    return True
+
+
+class Pitfall(_Harry):
+    """Collect all 32 treasures within 20 minutes.
+
+    Heading west lets us run between rolling logs at their own speed.
+    After treasures 2, 7, 18 and 31, take the next westbound tunnel
+    with rolling logs. Only the third of these skips any loot. Turn
+    east as we come up that ladder and go back for it.
+    """
+
+    task = "Pitfall-v5"
+
+    _scene: str
+    _rolling: bool
+
+    def play(self) -> Iterator[int]:
+        """Start at the ladder in the first room."""
+        # The first second on the clock gives our timing to within
+        # two frames. Mid-stride, the width of Harry's face tells us
+        # whether he moved between the two exposures.
+        timer = self.obs[-1, 8:12, 16:36].copy()
+        while np.array_equal(timer, self.obs[-1, 8:12, 16:36]):
+            yield DR
+        self._offset = 60 - 4 * self.step
+        while self.step < 16:  # in the clear at x=51
+            yield DR
+        self._trail = int(self.obs[-1, 42, 26] > 138)
+        yield from repeat(DR, 13)
+        self._x = self._found = 0
+        shortcuts = {2, 7, 18, 31}
+        yield from self._tunnel()
+
+        while True:
+            yield from self._reach(12, LEFT)
+            scene = _next_room(self.obs[-1], self._scene, self._rolling)
+            # Wait here if it's safe. The next room may have a log
+            # right at our heels, leaving us no time to stop.
+            while not self._rolling and not _can_enter(scene, self._now + 4):
+                yield NOOP
+            yield LEFT
+            yield LEFT  # let the old room clear the max pool
+            self._x += 141 - 4
+            self._scene = scene
+            if scene == "treasure":
+                yield from self._collect(-1)
+                continue
+
+            self._rolling = self._rolling_logs()
+            close_pair = self.obs[-1, 49, 73] < 150
+            west_log = self.obs[-1, 48, 17] < 140  # stationary
+
+            while not _can_enter(scene, self._now - 4):
+                yield NOOP
+            if (
+                self._found in shortcuts
+                and scene in _SHAFTS
+                and self._rolling
+                and self.obs[-1, 64, 73] > 0  # brick wall on the right
+            ):
+                shortcuts.remove(self._found)
+                if scene == "three holes":
+                    yield from self._jump(116)
+                yield from self._run(87, -1)
+                if self._blocked():
+                    yield RIGHT
+                yield from self._tunnel()
+                continue
+
+            if scene == "crocs":
+                yield from self._crowns()
+                continue
+
+            if not self._rolling and scene != "crocs with vine":
+                yield from self._jump(137)  # log, fire or cobra
+            if scene in _SWINGS:
+                # Let a close pair roll past as the vine reaches
+                # the top. Otherwise drop as soon as we'll land dry.
+                yield from self._swing(66 if close_pair else 39)
+            else:
+                yield from self._jump(*_SHAFTS.get(scene, _BANKS))
+            if west_log:
+                yield from self._reach(40, LEFT)
+                yield from self._jump()
+
+    @property
+    def _now(self) -> int:
+        return self._offset + 4 * self.step
+
+    def _rolling_logs(self) -> bool:
+        """One stride in, look for a log just west of its starting mark."""
+        return bool(self.obs[-1, 49, 64] < 155)
+
+    def _reach(self, mark: int, stick: int = RIGHT) -> Iterator[int]:
+        """See Harry take a stride at this landmark before counting steps."""
+        side = -1 if stick == LEFT else 1
+        while True:
+            yield stick
+            x = _hat(self.obs[-1], mark, 118, True)
+            if x is not None:
+                self._x = round(x + side * 0.5 * self._trail)
+                if 0 <= side * (self._x - mark) <= 2:
+                    return
+
+    def _run(self, x: int, side: int) -> Iterator[int]:
+        while (x - self._x) * side > 0:
+            yield LEFT if side < 0 else RIGHT
+            self._x += 2 * side
+
+    def _jump(
+        self, *marks: int, side: int = -1, coast: bool = False
+    ) -> Iterator[int]:
+        stick = direction(side, 0)
+        for mark in marks or (self._x,):
+            yield from self._run(mark, side)
+            yield with_fire(stick)
+            yield from repeat(NOOP if coast else stick, 8)
+            self._x += side * (17 - self._trail if coast else 18)
+
+    def _crowns(self) -> Iterator[int]:
+        # Hop to line up with the three-pixel-wide crowns.
+        yield from self._jump(137, coast=bool(self._x % 2))
+        yield from self._run(116 - self._trail, -1)
+        for _ in range(3):
+            yield from self._jump(coast=True)
+        # Step along the last snout to get within reach of the bank.
+        while not 128 <= self._now % 256 < 232:
+            yield NOOP  # wait for closed jaws
+        yield from self._jump(63)
+
+    def _swing(self, drop: int, side: int = -1) -> Iterator[int]:
+        yield from self._jump(116 if side < 0 else 43, side=side)
+        while not drop <= _swing_phase(self._now) < drop + 16:
+            yield NOOP
+        yield from repeat(direction(side, 1), 5)
+
+    def _blocked(self) -> bool:
+        """A passing log darkens the grass just over the top rung."""
+        return bool(self.obs[-1, 52, 41] < 160)
+
+    def _tunnel(self) -> Iterator[int]:
+        while _hat(self.obs[-1], 40, 173, False) is None:
+            yield DL
+        while self.obs[-1, 62:71, 11].min() == 0:
+            floor = self.obs[-1, 68:72]
+            harry = _X[self.obs[-1, 64] > 0]
+            if harry.size and _gleam(floor, float(harry.mean()), -1):
+                yield from self._jump()  # scorpion
+            yield LEFT
+
+        # Brick wall on the left. Climb until our hat is just
+        # below ground, then emerge into a gap between logs.
+        yield UL
+        self._rolling = self._rolling_logs()
+        yield from repeat(UL, 46)
+        while self._blocked():
+            yield NOOP
+        if self._found == 18:
+            yield from self._spur()
+        else:
+            self._scene = "ladder"
+            yield from repeat(UL, 24)
+
+    def _spur(self) -> Iterator[int]:
+        """Spring off the top rung to the right. The loot is two vines east."""
+        yield from self._reach(97, UR)
+        yield from self._jump(97, 118, side=1)
+        yield from self._run(149, 1)
+        # Time our entrance so the rolling logs pass underneath
+        # while we ride. Jump across the border over the first one.
+        while not 264 <= _swing_phase(self._now + 2 * (152 - self._x)) < 274:
+            yield NOOP
+        yield from self._jump(side=1)
+        for mark in (138, 118):  # vault a rolling, then a fixed hazard
+            yield from self._reach(33)
+            while 27 < _swing_phase(self._now - 2 * (self._x - 11)) < 260:
+                yield NOOP
+            yield from self._swing(185, 1)
+            yield from self._reach(118)
+            yield from self._jump(mark, side=1)
+
+        yield from self._reach(33)
+        while not _can_enter("pit", self._now - 2 * (self._x - 11)):
+            yield NOOP
+        yield from self._jump(45, 95, side=1)
+        yield from self._collect(1)
+
+    def _collect(self, side: int) -> Iterator[int]:
+        self._scene, self._rolling = "treasure", False
+        self._score = self._display[-1].copy()
+        while not self._paid():
+            yield direction(side, 0)
+            self._x += 2 * side
+        self._found += 1
+        if self._found == 32:
+            yield from repeat(NOOP)
+
+        while not _can_enter("pit", self._now - 2 * (151 - self._x)):
+            yield NOOP
+        yield from self._jump(*_BANKS)
+
+
 # Decisions between high points of each bird's flight.
 _PERIODS = {"b": 16, "c": 32}
 _OPENINGS = ((52, 64), (76, 84), (96, 108))
-_X = (np.arange(84) + 0.5) * (160 / 84) - 0.5
 _Y = np.arange(84) * 2.5 + 0.75
 
 # Our trail, one floor per row from the surface to bedrock.
@@ -83,27 +380,6 @@ _AIR = (_X >= 18) & (_X < 141) & (np.abs(_X - 79) >= 4)
 _height = phase_detector(126 - (_Y[14:73] + 1.25), 45)
 
 
-def _hat(
-    image: np.ndarray, x: int, floor_y: float, forest: bool
-) -> float | None:
-    """Sight Harry on a platform. His head is two pixels wide in every stride."""
-    if 45 < floor_y < 187:
-        row = round((floor_y - 13.5) / 2.5)
-        j = round((x + 0.5) * 84 / 160)
-        cols = slice(j - 3, j + 3)
-        bg = image[row - 3, cols] if forest else 0
-        ink = np.maximum(image[row, cols].astype(float) - bg, 0)
-        ink /= np.maximum(146.0 - bg, 9)
-        if 0.45 <= (area := ink.sum()) <= 1.7:
-            head = float(ink @ _X[cols]) / area
-            col = int((head + 0.5) * 84 / 160)
-            # Make sure the shirt extends all the way to the ground.
-            # A passing bird can look just like a moving hat.
-            if image[row + 1 : row + 6, col - 1 : col + 2].any(1).all():
-                return head - 0.5
-    return None
-
-
 def _rock_phase(frame: np.ndarray) -> float | None:
     # In the balloon shaft there may be no floor. The dark rock at
     # the extreme edge extends to scanline 40 (42 on the right).
@@ -118,7 +394,7 @@ def _rock_phase(frame: np.ndarray) -> float | None:
     return None
 
 
-class Pitfall2(JoystickSequence):
+class Pitfall2(_Harry):
     """Find the lost expedition, using the ladders as shelter."""
 
     task = "Pitfall2-v5"
@@ -131,7 +407,7 @@ class Pitfall2(JoystickSequence):
         self._room = 0
         self._underground = False
         self._scroll = 0.0
-        self._score = self.obs[-1, 3:7, 8:37].copy()
+        self._score = self._display[-1].copy()
 
         yield from self._forest()
         yield from self._swim()
@@ -204,14 +480,6 @@ class Pitfall2(JoystickSequence):
         yield from self._dismount(1, LEFT, -1, 137)
         yield from self._collect(1, -1)
 
-    def _paid(self) -> bool:
-        """Wait for both exposures to agree after a pickup."""
-        old, new = self.obs[-2:, 3:7, 8:37]
-        if np.array_equal(self._score, new) or not np.array_equal(old, new):
-            return False
-        self._score = new.copy()
-        return True
-
     def _collect(self, level: int, side: int) -> Iterator[int]:
         while not self._paid():
             yield from self._advance(level, side)
@@ -259,15 +527,8 @@ class Pitfall2(JoystickSequence):
         return self.obs[-1, i - 1 : i + 1, j].min() < 32
 
     def _vault(self, level: int, dx: int) -> bool:
-        image = self.obs[-1]
         row = round((self._floor(level) + 1) / 2.5)
-
-        # Jump a scorpion or leap onto gold. Both shine above the turf.
-        light = np.maximum(image[row : row + 2].max(0).astype(float) - 176, 0)
-        return bool(
-            light.sum() >= 20
-            and 4 <= (light @ _X / light.sum() - self._x) * dx <= 12.25
-        )
+        return _gleam(self.obs[-1, row : row + 2], self._x, dx)
 
     def _advance(
         self, level: int, dx: int, ladder: bool = False
