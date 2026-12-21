@@ -375,9 +375,11 @@ exact returns when the task rules imply them. Keep pool recreation, seed
 variation and render checks. Use additional seeds or short, deliberate
 action sequences for branches the policy or a single oracle trajectory misses.
 Remove redundant rollouts only after identifying what each covered.
-When using a scoreboard to judge the result, see when it updates
-relative to the reward. For example, Enduro shows a pass one game
-frame after you earn the point. A final-frame pass still counts.
+Try grading an obvious mistake on the same start. In
+[Enduro](examples/heuristic/atari.md#can-you-score-enduro-from-the-finish-photo)
+you can score higher by parking whenever you see the flags and finish
+456 km behind. Check the odometer too. See when the board updates.
+A pass appears one game frame after you earn it, so count a last-frame pass.
 Check what reaches the observation, too. A pooled digit can retain
 strokes from the previous score. The [Pitfall II example](examples/heuristic/atari.md#did-i-get-the-last-10000-in-pitfall-ii)
 uses a digit seen earlier in the episode to check the winning frame.

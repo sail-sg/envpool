@@ -81,7 +81,9 @@ controls that a successful policy rarely uses.
 - [Atari](../../envpool/atari/heuristic_test.py) checks the final return,
   outcome and length of games like Bowling. For games with repeating
   levels, CI checks a milestone and its score. For example, the driver
-  in Enduro must pass 200 cars and qualify for day two. A
+  in [Enduro](atari.md#can-you-score-enduro-from-the-finish-photo)
+  must pass 200 cars. Then we check the odometer to see if it's
+  still racing once overtakes stop earning rewards. A
   [native test](../../envpool/atari/atari_env_test.cc) checks raw RGB
   and the gray stack against one trajectory in ALE.
 - [Classic Control](../../envpool/classic_control/classic_control_test.py)

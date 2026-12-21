@@ -37,7 +37,7 @@ from envpool.atari._controller import (
     RIGHT,
     Atari,
 )
-from envpool.atari._vision import read_display, window_reduce
+from envpool.atari._vision import ACTIVISION_DIGITS, read_display, window_reduce
 
 _TURNS = np.array([0, -1, 1])
 _THROTTLE = FIRE, LF, RF
@@ -99,10 +99,41 @@ def _steer(
     return int((best[:, now] + _SWITCH[turning]).argmin())
 
 
+_DASH = {
+    "1838181818183c00": "1",
+    "3c46063c60607e00": "2",
+    "3c460c0c06463c00": "3",
+    "7d7d7d7e38103800": "T",
+    "f7c7878787b7f7f7": "F",
+    "f7f1f0f0f0f6f7f7": "F",
+}
+
+
+@cache
+def _odometer() -> dict[bytes, str]:
+    """Read the outgoing digit, e.g., 9 when rolling from 9 to 0."""
+    font = [
+        ACTIVISION_DIGITS[i : i + 8]
+        for i in range(0, len(ACTIVISION_DIGITS), 8)
+    ]
+    for shape, digit in _DASH.items():
+        if digit.isdigit():
+            font[int(digit)] = bytes.fromhex(shape)
+
+    # We see nine scanlines. On a carry, several wheels roll
+    # together. Glyph 10 is a leading blank, which rolls to 1.
+    return {
+        (font[(n + 1) % 10] + current)[y : y + 9]: str(n % 10)
+        for n, current in enumerate(font)
+        for y in range(8)
+    }
+
+
 class RaceResult(NamedTuple):
-    """Count passes toward the daily quotas and report the icons visible now."""
+    """Score in days and kilometers, and progress toward the passing quota."""
 
     day: int
+    km: float
     net_passes: int
     flags: bool
     trophy: bool
@@ -122,25 +153,21 @@ class Enduro(Atari):
         Use a native RGB render. The dashboard updates one game frame
         after a scoring event, so a last-frame pass may not show yet.
         """
-        board = read_display(
-            photo[:, :, 0] == 0,
-            180,
-            *range(56, 104, 8),
-            extra={
-                "1838181818183c00": "1",
-                "3c46063c60607e00": "2",
-                "3c460c0c06463c00": "3",
-                "7d7d7d7e38103800": "T",
-                # Fluttering flags mean we've met today's quota.
-                "f7c7878787b7f7f7": "F",
-                "f7f1f0f0f0f6f7f7": "F",
-            },
-        )
+        ink = photo[:, :, 0] == 0
+        wheels = np.packbits(ink[164:173, 56:104], axis=1).T
+        wheels[-1] ^= 255  # Read the inverted wheel as tenths of a km.
+        tenths = "".join(_odometer()[w.tobytes()] for w in wheels)
+
+        board = read_display(ink, 180, *range(56, 104, 8), extra=_DASH)
         day = int(board[:2])
         flags = board[3:] == "FFF"
         remaining = 0 if flags else int(board[3:])
         return RaceResult(
-            day, 200 + (day - 1) * 300 - remaining, flags, board[2] == "T"
+            day=day,
+            km=int(tenths) / 10,
+            net_passes=200 + (day - 1) * 300 - remaining,
+            flags=flags,
+            trophy=board[2] == "T",
         )
 
     def _reset(self) -> None:

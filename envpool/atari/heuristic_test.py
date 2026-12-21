@@ -24,6 +24,7 @@ from absl.testing import absltest, parameterized
 
 import envpool.atari.registration  # noqa: F401
 from envpool.atari._entombed import DIGITS
+from envpool.atari._road import RaceResult
 from envpool.atari._vision import print_glyphs, read_display
 from envpool.atari.heuristic import (
     Adventure,
@@ -540,27 +541,45 @@ class AtariHeuristicTest(parameterized.TestCase):
 
     @parameterized.named_parameters(_players((Enduro,)))
     def test_enduro(self, player: Enduro) -> None:
-        """Earn the first day's flags. In the long race, earn the trophy."""
+        """Race on after taking the flag, even while no passes pay."""
+        sprint = 9000
         full = not (player.raw or player.continuous)
-        settings = dict(player.env_options, render_mode="rgb_array")
-        if not full:
-            settings["max_episode_steps"] = 11200 // player.skip
-        with closing(make_gymnasium(player.task, seed=0, **settings)) as race:
-            (run,) = rollout(player, [0], race.reset(), race.step)
-            photo = race.render()
-            assert photo is not None
+        limit = 108000 if full else sprint
+        splits: dict[int, RaceResult] = {}
+        points = 0
+
+        def watch(info: InfoDict) -> None:
+            nonlocal points
+            frame = int(info["elapsed_step"][0]) * player.skip
+            if frame <= sprint:
+                points += int(info["reward"][0])
+            if frame in (sprint, limit) or (not splits and points == 200):
+                splits[frame] = player.read_result(info["photo"]())
+
+        (run,) = play_for(player, limit, watch)
         self.assertEqual(run.outcome, "time_limit")
-        finish = Enduro.read_result(photo[0])
+        lap = splits[sprint]
+        self.assertTrue(lap.flags, lap)
+        self.assertEqual((lap.day, lap.net_passes, points), (1, 200, 200))
+
+        # From the 200th pass, cover at least one game km every
+        # two seconds on average. Just holding FIRE doesn't make it.
+        qualified = min(splits)
+        self.assertLess(qualified, sprint)
+        seconds = (sprint - qualified) / 60
+        self.assertGreaterEqual(
+            lap.km - splits[qualified].km, seconds / 2, splits
+        )
+
         if full:
+            finish = splits[limit]
             self.assertEqual(finish.day, 9)
+            self.assertGreaterEqual(finish.km, 1550)
             self.assertTrue(finish.trophy)
             self.assertGreaterEqual(run.score, 2300)
-            # An overtake on the very last game frame counts. You'll
-            # see it on the dashboard one game frame later.
+            # Allow for a final pass that won't show until the following frame.
             self.assertAlmostEqual(finish.net_passes, run.score, delta=1)
         else:
-            self.assertTrue(finish.flags)
-            self.assertEqual((finish.day, finish.net_passes), (1, 200))
             self.assertEqual(run.score, 200)
 
     @parameterized.named_parameters(_players((SpaceInvaders,)))

@@ -178,31 +178,53 @@ often as they occur on reset.
 
 ## Can you score Enduro from the finish photo?
 
-In one default run (Linux, seed 0) the dashboard reads **day 9,
-trophy, 217**. The [race rules](https://atariage.com/manual_html_page.php?SoftwareLabelID=163)
-ask you to pass 200 cars on day one and 300 on each subsequent day.
-So the return should be `200 + 8*300 - 217 = 2383`. We got 2383.
-The family test also checks for the trophy earned by surviving day five.
-
-**Which score should you compare with MuZero?** Average your returns
-over starts, stopping at game over or
-[30 minutes](https://arxiv.org/pdf/1911.08265#page=17).
-These two photos are from the same race. How many more cars have we passed
-toward our quotas in the photo on the right?
+Between these two photos from the **same race**, we got **+2,015**
+in ALE. How many more cars did we pass toward our quotas?
 
 ![At frame 108,000 we're on day 9 with 215 cars left. At frame
 119,809 we're starting day 10 with 300 left.](two-finishes.png)
 
-**215 more.** But the return went up by 2,015. In ALE 0.12.1
-we also saw this extra 1,800 when we reached day 20.
-Use `Enduro.read_result(photo).net_passes` to grade your own RGB
-render. It reads **2,385** on the left, at the benchmark limit,
-and **2,600** on the right.
+Try `Enduro.read_result(photo)` on a 210 × 160 RGB render.
+Read the inverted wheel as tenths of a kilometer. Several wheels
+are turning at once on the right (1,789.9 rolling over to 1,790.0).
 
-A last-frame pass needs one more picture. In one race the last point
-arrived on frame 108000. The car counter still read 258. Replay the
-same actions and take a photo on frame 108001. It reads 257, confirming
-the return of 2343. We don't count any reward from that extra frame.
+| | Left, benchmark finish | Right | Change |
+|---|---:|---:|---:|
+| Day | 9 | 10 | +1 |
+| Odometer (km) | 1,597.9 | 1,789.9 | +192.0 |
+| Net passes toward quotas | 2,385 | 2,600 | **+215** |
+| ALE return | 2,385 | 4,400 | +2,015 |
+
+The [rules](https://atariage.com/manual_html_page.php?SoftwareLabelID=163)
+ask for 200 passes on day one, then 300 a day. On the left we've made
+`200 + 8 × 300 − 215`. Allow one game frame for a pass to show on
+the dashboard. In ALE 0.12.1 we got that extra 1,800 at day 20 too.
+To compare with [MuZero](https://arxiv.org/pdf/1911.08265#page=17),
+stop at game over or 30 minutes (left) and average returns over starts.
+
+**Who won the race?** At 30 minutes both the gray and RGB drivers
+have a trophy and reach day nine on all 31 openings. Gray has the
+higher return on 23. The manual scores the race in days and kilometers.
+By those rules RGB wins all 31, by 54 km on average.
+
+**Can I park when I see the flags?** Try it on seed 0 (default, Linux).
+At 2 min 30 s after reset (9,000 game frames), read your distance.
+
+| What you do after your 200th pass | Return | Km |
+|---|---:|---:|
+| Let go | 200 | 97.0 |
+| Brake | 200 | 97.1 |
+| Hold FIRE | 200 | 98.4 |
+| Let the driver play | 200 | **102.3** |
+
+We start that last stretch together at 96.2 km. CI requires an
+average of at least half a game kilometer per second from there.
+
+I tried it for the full race at seed 15393. Whenever we could see
+flags on the TV, I replaced the driver's chosen button with DOWN.
+We still reached day nine with the trophy. On Linux I even scored
+**17 more** that way (2,363 vs. 2,346). I'd pick the driver who
+kept going. It finished at **1,630.2 km**, a full **455.9 km** ahead.
 
 To see how the driver steers, pause on a bend and pick a car.
 What fraction of the way across the road is it? Measure between the
