@@ -1359,6 +1359,72 @@ stick with four-frame holds.
 [R2D2 with Retrace](https://proceedings.mlr.press/v119/badia20a/badia20a-supp.pdf#page=17)
 averages 24. I haven't found a way to block that first shot.
 
+## Where did my 255 points go in Entombed?
+
+Watch the **bottom right** of your screen as the score goes from 55
+to 56 for the third time. You've cleared your 256th
+[section](https://www.ataricompendium.com/archives/manuals/vcs/entombed.pdf#page=3).
+ALE gives you **−255** on that step. You can reproduce this in EnvPool
+or Gymnasium. Here's what I get taking the first move, on either stick.
+
+![Score on sections 255 and 256. Yellow digits advance from 55 to 56.](section-256.png)
+
+| Decisions played | TV score | Reward at rollover | Sections cleared | Return so far |
+| ---: | ---: | ---: | ---: | ---: |
+| 14,189 | 56 | −255 | 256 | 0 |
+| 26,477 | 12 | −255 | 512 | 0 |
+| 27,000 (time limit) | 22 | — | 522 | 10 |
+
+The screen counts modulo 100. The running sum of rewards falls back
+to zero every 256 sections. If you train an agent, check how far it
+got as well as its return. Try saving the scoreboard from two
+consecutive sections at each rollover.
+
+```python
+from contextlib import closing
+from itertools import count
+
+import cv2
+import envpool
+from envpool.atari.heuristic import Entombed
+
+play = Entombed()
+env = envpool.make_gymnasium(
+    play.task, noop_max=0, use_fire_reset=False, render_mode="rgb_array"
+)
+with closing(env):
+    obs, _ = env.reset()
+    score, previous = 0, None
+    for i in count():
+        obs, reward, end, limit, _ = env.step(play(obs, i))
+        points = reward.item()
+        if points:
+            score += points
+            digits = env.render()[0, 191:203, 101:125, ::-1].copy()
+            if points < 0 and previous is not None:
+                print(i + 1, points, score)
+                pair = cv2.hconcat([previous, digits])
+                cv2.imwrite(
+                    f"rollover-{i + 1}.png",
+                    cv2.resize(pair, (384, 96), interpolation=cv2.INTER_NEAREST),
+                )
+            previous = digits
+        if end.item() or limit.item():
+            print(i + 1, score)
+            break
+```
+
+This gives you the first move. With a default reset, any sections
+credited during reset are already on the TV and won't count again
+in your return.
+
+To steer, try counting how many walls you'd have to dig through to
+reach the flashing bar. Check the number at **bottom left**. Can you
+afford that path? Can you get there before the top of the screen
+overtakes you? Watch where your shovel lands, too. If you strike an
+open square you'll build a wall there. Accounting for the step we
+take as we dig saved a game where we used to die on section 138.
+
 ## Replay the same opening
 
 On Linux x86-64 the seeds below give default opening waits of

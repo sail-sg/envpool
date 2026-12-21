@@ -23,7 +23,8 @@ import numpy as np
 from absl.testing import absltest, parameterized
 
 import envpool.atari.registration  # noqa: F401
-from envpool.atari._vision import read_display
+from envpool.atari._entombed import DIGITS
+from envpool.atari._vision import print_glyphs, read_display
 from envpool.atari.heuristic import (
     Adventure,
     Asterix,
@@ -37,6 +38,7 @@ from envpool.atari.heuristic import (
     DoubleDunk,
     Earthworld,
     Enduro,
+    Entombed,
     FlagCapture,
     Freeway,
     Hangman,
@@ -220,6 +222,20 @@ def _four_rows(obs: np.ndarray) -> bool:
     lost = columns[:-1] - columns[-1]
     # The next piece at spawn can hide some of the change.
     return bool((lost >= 4).sum(axis=-1).max() >= 7)
+
+
+# We start with at most one charge. Look for a clear 2–9 in the
+# units column of the make-break counter, stable across the stack.
+_STOCK_Y, _STOCK_X, _STOCK = print_glyphs(
+    DIGITS[16:], np.array([50]), np.array([193])
+)
+_STOCK *= 220
+
+
+def _refilled(obs: np.ndarray) -> bool:
+    digits = obs[:, _STOCK_Y[0], _STOCK_X[0]]
+    error = np.abs(digits[:, None] - _STOCK)
+    return bool(error.max(axis=(0, 2, 3)).min() <= 1)
 
 
 def _players(
@@ -558,7 +574,9 @@ class AtariHeuristicTest(parameterized.TestCase):
 
     @parameterized.named_parameters(
         _players(
-            (VideoChess, _checkmate, 1), (Tetris, _four_rows, (51, 62), 600)
+            (VideoChess, _checkmate, 1),
+            (Tetris, _four_rows, (51, 62), 600),
+            (Entombed, _refilled, 8, 1600),
         )
     )
     def test_milestone(

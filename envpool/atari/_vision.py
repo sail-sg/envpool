@@ -89,6 +89,15 @@ def print_glyphs(
     return y[:, :, None], x[:, None, :], stamps
 
 
+def glyph_reader(
+    glyphs: bytes, left: int, top: int, fg: int, bg: int = 0
+) -> Callable[[np.ndarray], int]:
+    """Identify one of several fixed symbols, e.g. a score digit or held item."""
+    (y,), (x,), (ink,) = print_glyphs(glyphs, np.array([left]), np.array([top]))
+    stamps = bg + (fg - bg) * ink
+    return lambda image: int(np.abs(stamps - image[y, x]).sum((1, 2)).argmin())
+
+
 def _alignments(size: int, n: int) -> tuple[np.ndarray, np.ndarray]:
     # E.g. moving a sprite 40 native pixels across the screen moves
     # its picture exactly 21 pixels in the observation.

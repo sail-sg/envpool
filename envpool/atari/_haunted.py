@@ -14,7 +14,7 @@
 
 """Bring home the urn in Game 1 of Haunted House using as few matches as possible."""
 
-from collections.abc import Callable, Collection, Iterable, Iterator
+from collections.abc import Collection, Iterable, Iterator
 from functools import cache, cached_property
 from itertools import product
 from typing import NamedTuple
@@ -23,7 +23,7 @@ import numpy as np
 
 from envpool.atari._controller import FIRE, NOOP, Atari, direction
 from envpool.atari._paths import distances
-from envpool.atari._vision import coverage, groups, print_glyphs, read_display
+from envpool.atari._vision import coverage, glyph_reader, groups, read_display
 
 # On our survey of the four floors, one step was a column horizontally
 # or two scanlines vertically. Put y = 0 in the entrance hall.
@@ -101,14 +101,8 @@ _RELICS = (
     "9060689028040201"
 )
 _VIEWS = np.arange(-79, 97)
-
-
-def _display(x: int, photos: str) -> Callable[[np.ndarray], int]:
-    (rows,), (cols,), (ink,) = print_glyphs(
-        bytes.fromhex(photos), np.array([x]), np.array([166])
-    )
-    stamps = 214 * ink
-    return lambda pic: int(abs(pic[rows, cols] - stamps).sum((1, 2)).argmin())
+_floor = glyph_reader(bytes.fromhex(" ".join(_DIGITS[1:5])), 59, 166, 214)
+_hand = glyph_reader(bytes.fromhex(_RELICS), 91, 166, 214)
 
 
 def _gap(a: _XY, b: _XY) -> float:
@@ -130,8 +124,6 @@ class _Sight:
     flame = 129
 
     def __init__(self) -> None:
-        self.floor = _display(59, " ".join(_DIGITS[1:5]))
-        self.hand = _display(91, _RELICS)
         xs = np.arange(160)
         self.stripes = (_stripe(xs) == np.arange(4)[:, None]) @ coverage(
             xs, 1, 160
@@ -198,9 +190,7 @@ class _Sight:
                 x = u
             if h >= 25:
                 y = v + top
-        return _Photo(
-            view, (x, y), lit, foes, self.floor(pooled), self.hand(pooled)
-        )
+        return _Photo(view, (x, y), lit, foes, _floor(pooled), _hand(pooled))
 
 
 # Plan in strides of eight. Leave a closed rim for the flood.
@@ -420,6 +410,6 @@ class HauntedHouse(Atari):
         return cmd
 
     def _outcome(self, obs: np.ndarray, reward: float, terminated: bool) -> str:
-        if terminated and reward > 0 and self._sight.hand(obs[-1]) == _URN:
+        if terminated and reward > 0 and _hand(obs[-1]) == _URN:
             return "urn_home"
         return super()._outcome(obs, reward, terminated)
