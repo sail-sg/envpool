@@ -24,6 +24,7 @@ from envpool.atari._controller import (
     RF,
     Atari,
     direction,
+    with_fire,
 )
 from envpool.atari._paths import reflect
 from envpool.atari._vision import coverage
@@ -248,7 +249,7 @@ class Turmoil(Atari):
             return direction(round(-self._ship), self._dy) if self._dy else home
         if target is None:
             return direction(0, self._dy)
-        fire = direction(1 if self._x[target] > 0 else -1, self._dy) + 8
+        fire = with_fire(direction(1 if self._x[target] > 0 else -1, self._dy))
         if prize[target]:
             self._outbound = fire
             self._return_by = step + 11

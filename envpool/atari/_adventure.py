@@ -27,7 +27,12 @@ from itertools import product
 
 import numpy as np
 
-from envpool.atari._controller import FIRE, LEFT, JoystickSequence, direction
+from envpool.atari._controller import (
+    LEFT,
+    JoystickSequence,
+    direction,
+    with_fire,
+)
 from envpool.atari._paths import distances
 from envpool.atari._vision import coverage
 
@@ -324,5 +329,5 @@ class Adventure(JoystickSequence):
             buttons, guess = routes.steer(goal)
             previous = view
             if drop:
-                buttons = [b + 8 if b else FIRE for b in buttons]
+                buttons = [with_fire(b) for b in buttons]
             yield from buttons

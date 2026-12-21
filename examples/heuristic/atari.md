@@ -947,6 +947,88 @@ We haven't found a published 30-minute ALE score for the
 [Doug Leighty](https://www.ataricompendium.com/archives/interviews/doug_leighty/interview_doug_leighty.html)
 recalls submitting a score of about 800 in the contest.
 
+## How much is the last wall worth in Amidar?
+
+Three gorillas, each a step down the same ladder. Hold DOWN for the
+next 32 moves in all three games. Subtract the top score from the
+one below it.
+
+![Three views of the last stroke, before and after, with their score
+displays. From the left, the stroke fills zero, one and two boxes.
+The displays change from 3 to 4, 8 to 57, and 22 to 71.](last-wall.png)
+
+You earn **1, 49, 49**. The first gorilla earns one point for the wall.
+The second earns another 48 for filling the narrow box. The third fills
+both boxes. Where's the second bonus?
+
+<details>
+<summary>Paint this wall on the released 1.3.0 wheel</summary>
+
+Each player draws a different outline. When you take over, even the
+enemy pixels line up across the games. Set `render_mode="rgb_array"` and use
+`pool.render(np.arange(3, dtype=np.int32))` to see all three.
+
+```python
+from contextlib import closing
+
+import envpool
+import numpy as np
+
+up, right, left, down = range(2, 6)
+
+
+def walls(first, west, south=0):
+    holds = [68, west, south, 79 - west - south, 20, 9, 2]
+    path = [first, left, down, right, up, left, down]
+    walk = np.repeat(path, holds).astype(np.int32)
+    for t in (144, 176):
+        walk[t : t + 2] += 4  # Press FIRE while moving.
+    return walk
+
+
+paths = walls(down, 8), walls(down, 20), walls(up, 25, 16)
+pool = envpool.make_gymnasium("Amidar-v5", num_envs=3, noop_max=0)
+with closing(pool):
+    pool.reset()
+    for move in np.column_stack(paths):
+        pool.step(move)
+    held = np.full(3, down, np.int32)
+    print(sum(pool.step(held)[1] for _ in range(32)))
+```
+
+</details>
+
+I planned the route so boxes could have different closing strokes.
+The corner boxes also decide when the six patrollers
+[turn into chickens](https://atariage.com/manual_html_page.php?SoftwareID=817).
+I timed them at the junctions and looked for a last corner that would
+let the gorilla catch all six with a street still left to paint.
+
+Try `python examples/heuristic Amidar-v5 --episodes 1`. To follow
+[the route](../../envpool/atari/_amidar.py), label the horizontal
+streets A to F from the top. The wall in the picture runs from C29
+to D29. Watch the guard patrol the perimeter. When it leaves the top-left
+corner, start counting moves to time your button presses. The player
+also checks its position after each move. If it misses a turn, it
+steers back onto the road.
+
+That steering mattered even on the first maze. On four development
+starts, relying on estimated walking speed alone earned 2–7 points.
+Of the two-route variants I tried, the strongest kept the first two
+and got 8,507–8,639 points.
+
+With all three, both sticks cleared **16 mazes** with all three lives
+intact on all 31 test starts. The final scoreboard agreed with the
+return in every game. If you're reading the score *during* play,
+check one game frame later. In the zero-wait game I checked all
+1,824 payouts and the new digits first appeared one frame after
+each reward.
+
+The [regular test](../../envpool/atari/heuristic_test.py) runs through
+the first +48 bonus on each stick. At that point we have 81 points, all
+three lives and a blue bottom-right box. Disable the red button and
+you get 13 points, two lives and an empty box on every opening.
+
 ## Would you take the last pin?
 
 You've just bowled nine strikes. You need **262** to beat

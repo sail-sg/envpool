@@ -21,7 +21,7 @@ from typing import NamedTuple
 
 import numpy as np
 
-from envpool.atari._controller import FIRE, NOOP, Atari, direction
+from envpool.atari._controller import NOOP, Atari, direction, with_fire
 from envpool.atari._paths import distances
 from envpool.atari._vision import coverage, glyph_reader, groups, read_display
 
@@ -406,7 +406,7 @@ class HauntedHouse(Atari):
             if frame - self._attempts.get(room, -500) < 80:
                 self._postponed[room] = frame + 320
             self._attempts[room] = frame
-            cmd = cmd + 8 if cmd else FIRE
+            cmd = with_fire(cmd)
         return cmd
 
     def _outcome(self, obs: np.ndarray, reward: float, terminated: bool) -> str:

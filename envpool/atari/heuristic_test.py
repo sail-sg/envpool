@@ -27,6 +27,7 @@ from envpool.atari._entombed import DIGITS
 from envpool.atari._vision import print_glyphs, read_display
 from envpool.atari.heuristic import (
     Adventure,
+    Amidar,
     Asterix,
     Atari,
     Atlantis,
@@ -149,6 +150,15 @@ def _boxing_result(first: np.ndarray, last: np.ndarray) -> tuple[str, str]:
 def _crossings(first: np.ndarray, last: np.ndarray) -> int:
     return int(read_display(_ink(last), 5, 40, 48)) - int(
         read_display(_ink(first), 5, 40, 48)
+    )
+
+
+def _painted_corner(first: np.ndarray, last: np.ndarray) -> tuple[bool, int]:
+    # A finished box fills with blue stripes. Look inside the bottom
+    # right one and count the yellow lives beside the score.
+    red, _, blue = last[140:162, 122:140].transpose(2, 0, 1)
+    return bool((blue > red).mean() > 0.3), int(
+        np.count_nonzero(last[177, 116::16, 0])
     )
 
 
@@ -817,6 +827,8 @@ class AtariHeuristicTest(parameterized.TestCase):
             # Two full city bonuses pay 70. Two center hits, 19 side
             # hits and a side hit on a Bandit pay 2 + 38 + 20.
             (Atlantis2, 2, 130, 7, _buildings, 450),
+            # Jump past a guard and earn the first +48 box bonus.
+            (Amidar, 2, 81, (True, 3), _painted_corner, 242),
             # Three flights. Collect 25 bags each at 3, 4 and 5
             # points and keep all the spares.
             (LostLuggage, 2, 300, ("300", 3), _unloaded, 975),

@@ -18,7 +18,7 @@ from typing import NamedTuple
 
 import numpy as np
 
-from envpool.atari._controller import FIRE, NOOP, Atari, direction
+from envpool.atari._controller import FIRE, NOOP, Atari, direction, with_fire
 
 
 class _Window(NamedTuple):
@@ -144,7 +144,7 @@ class PrivateEye(Atari):
         ):
             self._land_at = step + 18
             self._coast_until = step + coast
-            return FIRE if coast else key + 8
+            return FIRE if coast else with_fire(key)
         return key
 
     def _outcome(self, obs: np.ndarray, reward: float, terminated: bool) -> str:

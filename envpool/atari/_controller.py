@@ -41,6 +41,13 @@ def direction(dx: float, dy: float) -> int:
     return _DIRECTIONS[1 + y][1 + x]
 
 
+def with_fire(command: int) -> int:
+    """Press the red button, keeping the stick where it is."""
+    if command <= FIRE:
+        return FIRE
+    return command + 8 if command < UF else command
+
+
 def move_wrapped_cursor(
     here: int,
     there: int,

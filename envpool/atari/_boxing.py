@@ -20,7 +20,15 @@ from itertools import repeat
 
 import numpy as np
 
-from envpool.atari._controller import DR, DRF, NOOP, RIGHT, UR, JoystickSequence
+from envpool.atari._controller import (
+    DR,
+    DRF,
+    NOOP,
+    RIGHT,
+    UR,
+    JoystickSequence,
+    with_fire,
+)
 
 
 def _center(mask: np.ndarray) -> float:
@@ -70,5 +78,5 @@ class Boxing(JoystickSequence):
             else:
                 error = him - me + (-16 if him > me else 16)
             move = DR if error >= 4 else UR if error <= -4 else RIGHT
-            yield move + 8 if ticks % 4 == 2 else move
+            yield with_fire(move) if ticks % 4 == 2 else move
             ticks += 1

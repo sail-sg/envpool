@@ -330,6 +330,10 @@ each task, scenario and action mode (e.g. Ant-v5). Include unversioned
 tasks. When adding a newer version, move the example, tuning, score
 assertions and video to that version.
 
+For Atari, cover every game with DQN preprocessing on NoFrameskip.
+Limit the additional players that act on each raw RGB frame to
+[the eight games in the comparison](examples/heuristic/atari.md#does-changing-the-input-help).
+
 Keep per-ID resets and tests for older versions' distinct dynamics,
 observations, rewards, end flags and rendering. To check an older version,
 you can drive both EnvPool and the oracle with the current policy without

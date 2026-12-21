@@ -20,7 +20,15 @@ from heapq import heappop, heappush
 
 import numpy as np
 
-from envpool.atari._controller import DOWN, LEFT, NOOP, RIGHT, UP, Atari
+from envpool.atari._controller import (
+    DOWN,
+    LEFT,
+    NOOP,
+    RIGHT,
+    UP,
+    Atari,
+    with_fire,
+)
 from envpool.atari._vision import SpriteLocator, coverage, glyph_reader, groups
 
 type _Point = tuple[float, float]
@@ -241,7 +249,7 @@ def _steer(
         reach_y = 17.5 * ((path == DOWN) - (path == UP))
         hit = _cell(x + reach_x, y + reach_y)
         if walls[hit]:
-            return path + 8
+            return with_fire(path)
     return path
 
 
