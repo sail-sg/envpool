@@ -1552,6 +1552,78 @@ overtakes you? Watch where your shovel lands, too. If you strike an
 open square you'll build a wall there. Accounting for the step we
 take as we dig saved a game where we used to die on section 138.
 
+## Did I get the last 10,000 in Pitfall II?
+
+From the last ladder you can see Quickclaw waiting on the left.
+**Go right.** Chase the rat to the end of the tunnel, then come back
+for the cat. Here are both endings with zero opening frames. Times are
+on the game clock.
+
+| At the top of the ladder | Last rescue | Final TV score | Episode return | What you'll see |
+| --- | ---: | ---: | ---: | --- |
+| Left to Quickclaw | 11m28s | 184,000 | 180,000 | Credits roll. ALE keeps going to the time limit. |
+| Right to the rat first | 11m41s | **199,000** | **195,000** | ALE terminates on the rescue. |
+
+Both beat the game. Only the second reaches the
+[score ceiling](https://atariage.com/manual_html_page.php?SoftwareLabelID=359).
+You start with 4,000, collect 28 bars worth 5,000 each, earn 10,000 for
+each rescue, 20,000 for the diamond and 15,000 for the rat.
+Even a hard landing costs points.
+
+![199000 on the TV beside three strips of the gray observation.
+Two outlined pixels in the first 9 brighten on the last step.](last-rescue.png)
+
+To grade your agent, include **the reward on the final step**.
+If you're reading the digits from observations, watch out for max
+pooling. Here the final 9 still has strokes from the 8 underneath it.
+
+You can check the observation even without a digit reader. Look back
+at the same run when the score was 99,000. Every bright stroke should
+be present again at 199,000. The two outlined pixels were dimmer at
+189,000. Our test would fail with a stale last frame, even with the
+correct reward. Gymnasium 1.4.0's `AtariPreprocessing` misses those
+strokes in this example. The bare Gymnasium RGB frame and EnvPool's
+render both show 199,000.
+
+<details>
+<summary>Play both endings</summary>
+
+```python
+from contextlib import closing
+from itertools import repeat
+
+from envpool.atari._controller import RIGHT
+from envpool.atari.heuristic import Pitfall2
+from envpool.heuristic import rollout
+from envpool.registration import make_gymnasium
+
+
+class CatFirst(Pitfall2):
+    def _climb(self, room, start, goal, side):
+        yield from super()._climb(room, start, goal, -1 if goal == 1 else side)
+        if goal == 1:
+            yield from self._collect(1, -1)
+            yield from repeat(RIGHT)  # Try to go back for the rat.
+
+
+for harry in (Pitfall2(), CatFirst()):
+    cave = make_gymnasium(harry.task, seed=0, noop_max=0, use_fire_reset=False)
+    with closing(cave):
+        print(rollout(harry, [0], cave.reset(), cave.step)[0])
+```
+
+</details>
+
+Follow [Harry's map](../../envpool/atari/_pitfall.py) to play it yourself.
+To reach the little towers, steer the balloon so a bat pops it just above
+your landing. On ladders, perch halfway between birds. Watch the frog
+land on the yellow lip in the forest. The birds keep that rhythm even
+26 floors underground.
+
+The perfect games took 11m37s to 11m56s across all 31 no-op openings
+on both sticks. If you're racing, there's a
+[9m47s perfect-score run on console](https://speeddemosarchive.com/Pitfall2.html).
+
 ## Replay the same opening
 
 On Linux x86-64 the seeds below give default opening waits of

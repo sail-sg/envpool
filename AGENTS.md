@@ -333,6 +333,10 @@ assertions and video to that version.
 For Atari, cover every game with DQN preprocessing on NoFrameskip.
 Limit the additional players that act on each raw RGB frame to
 [the eight games in the comparison](examples/heuristic/atari.md#does-changing-the-input-help).
+When practical, evaluate all opening waits remotely, including zero.
+Waits that differ by a multiple of four can look identical at reset
+yet change a timing cue later. If one exposes a bug, use it in
+the regular regression test.
 
 Keep per-ID resets and tests for older versions' distinct dynamics,
 observations, rewards, end flags and rendering. To check an older version,
@@ -374,6 +378,9 @@ Remove redundant rollouts only after identifying what each covered.
 When using a scoreboard to judge the result, see when it updates
 relative to the reward. For example, Enduro shows a pass one game
 frame after you earn the point. A final-frame pass still counts.
+Check what reaches the observation, too. A pooled digit can retain
+strokes from the previous score. The [Pitfall II example](examples/heuristic/atari.md#did-i-get-the-last-10000-in-pitfall-ii)
+uses a digit seen earlier in the episode to check the winning frame.
 If a counter wraps, report both the unmodified episode return and
 actual progress verified on screen (e.g. sections cleared in Entombed).
 

@@ -51,6 +51,7 @@ from envpool.atari.heuristic import (
     MontezumaRevenge,
     MsPacman,
     Othello,
+    Pitfall2,
     Pong,
     PrivateEye,
     Qbert,
@@ -658,6 +659,39 @@ class AtariHeuristicTest(parameterized.TestCase):
         self.assertGreaterEqual(bank, first_prize)
         self.assertGreaterEqual(run.score, 1200)
         self.assertEqual(run.outcome, "time_limit")
+
+    @parameterized.named_parameters(_players((Pitfall2,), noop_max=0))
+    def test_lost_expedition(self, player: Pitfall2) -> None:
+        """See the last rescue in both the reward and the final observation."""
+        total = 4000.0  # On the scoreboard at reset.
+        prizes = []
+        last_at: dict[float, np.ndarray] = {}
+
+        def watch(info: InfoDict) -> None:
+            nonlocal total
+            if award := info["reward"][0]:
+                total += award
+                prizes.append(award)
+            if total in (99000, 199000):
+                last_at[total] = info["screen"][-2:, 4:8].copy()
+
+        # With the continuous stick this waits 30 frames on Linux,
+        # which used to result in a collision at the second tower.
+        (run,) = play_for(player, 48000, watch, seed=18271)
+        # 28 bars, two rescues, the diamond and the rat. A brush with
+        # a bat or even a hard landing would add a negative payout.
+        self.assertEqual(
+            Counter(prizes), {5000: 28, 10000: 2, 20000: 1, 15000: 1}, run
+        )
+        self.assertEqual(prizes[-2:], [15000, 10000])  # Rat then Quickclaw.
+        self.assertEqual((run.score, run.outcome), (195000, "game_over"), run)
+
+        # Every bright stroke we saw at 99,000 must appear again
+        # at 199,000. Max pooling can also retain ink from the old 8.
+        _, nines = last_at[99000]
+        before, final = last_at[199000]
+        self.assertTrue((before < nines).any(), "Already showed both 9s")
+        self.assertTrue((final >= nines).all(), "Missing the last rescue")
 
     @parameterized.named_parameters(_players((Carnival,)))
     def test_clear_gallery(self, player: Carnival) -> None:
