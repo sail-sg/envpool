@@ -1574,6 +1574,93 @@ overtakes you? Watch where your shovel lands, too. If you strike an
 open square you'll build a wall there. Accounting for the step we
 take as we dig saved a game where we used to die on section 138.
 
+## Which hand needs another look?
+
+You're 44 chips away from [breaking the bank in
+Blackjack](https://atariage.com/manual_html_page.php?SoftwareID=869).
+Your last two hands both start with 13 (a ten-valued card and a three).
+With that hand, the player stands if the dealer shows 2–6 and hits
+otherwise.
+
+I'll show you **one pixel** of the dealer's card from each hand,
+`obs[-1, 2, 26]`. Here are the card values that can print that shade
+of gray. You can peek at one more pixel in **one** hand. Which?
+
+| Your bet | Pixel value | Dealer could be showing |
+| ---: | ---: | --- |
+| 25 | 188 | 4, 5 or 6 |
+| 19 | 106 | 2, 3, 7, 8, 9 or 10 |
+
+<details>
+<summary>See the hands</summary>
+
+Spend your peek on the **last** hand. Two pixels to the left,
+`obs[-1, 2, 24]` reads 101. That leaves 8 or 9. You can now play
+both hands without identifying either upcard.
+
+![The two actual bets, each with an enlargement of the agent’s view
+of the dealer’s card. The three readings are boxed in gold.](last-chip.png)
+
+Stand on the first. You collect 25 when the dealer busts. If you draw,
+you get a jack and bust. Hit on the second. The seven brings you to 20
+and beats the dealer's 18. **The TV shows 1,000 and the game ends.**
+Doubling also wins this last hand, but it risks 38 to collect the same 19.
+
+</details>
+
+To replay the whole win, try the `Blackjack` player with higher stakes.
+This printed a return of 800 and `broke_bank` on Linux x64. Make sure to
+include losses when comparing scores. Usually these bets leave us broke.
+
+```python
+from envpool.atari.heuristic import Blackjack, BreakTheBank
+
+
+class BigBets(Blackjack):
+    wager = BreakTheBank.wager
+
+
+player = BigBets(continuous=True)
+player.env_options = dict(
+    player.env_options, noop_max=1, repeat_action_probability=0.25
+)
+print(player.evaluate([9753128]))
+```
+
+Try `BreakTheBank` itself to see when it's worth doubling to improve
+your chance of reaching 1,000. The default `Blackjack` player values
+each chip equally and bets the minimum to limit expected losses. Both count
+the cards on the felt and consider the game's unusual payouts. Ties lose.
+With five cards and a soft 21, **hit**. There's no card that can bust you,
+and drawing your sixth pays immediately.
+
+To see why `BreakTheBank` takes more risks, imagine playing this game
+on paper, reshuffling between hands, with no clock. You can solve every
+hand, then every wager from every bankroll. Even with the best play, the
+chance of turning 200 into 1,000 is about **1.1%**. With only 200 chips,
+I'd take a fair coin flip to double my money or lose everything.
+At 999, I'd be giving up a near-certain win.
+
+## Why would I double on fourteen?
+
+You're playing [Casino](https://atariage.com/manual_html_page.php?SoftwareID=909).
+You have 550 chips, you've bet 180 and split your tens. Now you have
+14 and 19 against a five. You could be back above your original 1,000
+chips by the end of this round. Which hand would you double?
+
+On this controller the left stop reads DBLE whenever you can afford it.
+**There's no STAY on that dial.** Hit on 14 and you'll also have to draw on
+19. Double on 14 and you can't afford to double again. **Now you can
+stand on 19.** In our game the 14 drew a seven, both hands won and we
+collected 540. When deciding whether to split or double, the player
+prices both hands together. Buying insurance can change the menu too.
+
+To play a new game, run `python examples/heuristic Casino-v5 --continuous`.
+Without that option, most choices are out of reach in both games.
+The default four discrete buttons can't turn the paddle. Even with a
+continuous stick we lose money over a typical full episode of Casino.
+There are hands we'd lose however we turned the dial.
+
 ## Can you still get 114,000?
 
 In both Pitfall! pictures you have 110,000 points and 69 seconds.

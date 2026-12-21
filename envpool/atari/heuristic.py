@@ -22,6 +22,8 @@ from envpool.atari._basketball import DoubleDunk
 from envpool.atari._board import TicTacToe3d
 from envpool.atari._bowling import Bowling
 from envpool.atari._boxing import Boxing
+from envpool.atari._cards import Blackjack, Casino
+from envpool.atari._cards import BreakTheBank as BreakTheBank
 from envpool.atari._carnival import Carnival
 from envpool.atari._checkers import VideoCheckers
 from envpool.atari._chess import VideoChess
@@ -96,4 +98,6 @@ GAMES: tuple[type[Atari], ...] = (
     Entombed,
     Pitfall,
     Pitfall2,
+    Blackjack,
+    Casino,
 )

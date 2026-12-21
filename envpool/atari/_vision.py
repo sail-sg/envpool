@@ -14,7 +14,8 @@
 
 """Spatial filters for locating sprites in an Atari observation."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from functools import lru_cache
 from itertools import groupby, product
 from math import gcd
 
@@ -79,6 +80,19 @@ def _print_axis(
     return sample, np.take_along_axis(ink, sample[:, None], axis=2)
 
 
+def print_tiles(
+    tiles: np.ndarray,
+    left: np.ndarray,
+    top: np.ndarray,
+    row_height: int = 1,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Project small pictures. Read only pixels entirely inside their borders."""
+    x, u = _print_axis(left, tiles.shape[2], 1, 160)
+    y, v = _print_axis(top, tiles.shape[1], row_height, 210)
+    stamps = v[:, None].swapaxes(2, 3) @ tiles @ u[:, None]
+    return y[:, :, None], x[:, None, :], stamps
+
+
 def print_glyphs(
     glyphs: bytes,
     left: np.ndarray,
@@ -91,10 +105,7 @@ def print_glyphs(
     of each pixel covered by ink. Ignore pixels shared with other glyphs.
     """
     bits = np.unpackbits(np.frombuffer(glyphs, np.uint8)).reshape(-1, 8, 8)
-    x, u = _print_axis(left, 8, 1, 160)
-    y, v = _print_axis(top, 8, row_height, 210)
-    stamps = v[:, None].swapaxes(2, 3) @ bits @ u[:, None]
-    return y[:, :, None], x[:, None, :], stamps
+    return print_tiles(bits, left, top, row_height)
 
 
 def glyph_reader(
@@ -123,6 +134,69 @@ def _pair(high: np.ndarray, low: np.ndarray) -> np.ndarray:
 # Half a gray level for rounding to uint8. Allow a further 0.03 for
 # roundoff when calculating areas from float32 pixel boundaries.
 _ROUNDING = 0.53
+
+
+def roundings(values: np.ndarray) -> np.ndarray:
+    """Enumerate readings of a few pixels, allowing rounding in either direction."""
+    pixels = values[:, None, :]
+    readings = np.where(
+        list(product((True, False), repeat=values.shape[1])),
+        np.ceil(pixels - _ROUNDING),
+        np.floor(pixels + _ROUNDING),
+    )
+    return readings.clip(0, 255).astype(np.uint8)
+
+
+Cell = tuple[int, int, str, np.ndarray]
+
+
+def fixed_display(cells: Iterable[Cell]) -> Callable[[np.ndarray], str]:
+    """Read a row of fixed symbols. Return '*' for an unclear symbol.
+
+    Supply each cell's left, top, labels and grayscale photos. Labels
+    can repeat, e.g. 'A' for any of the aces. Choose pixels until we
+    can tell every pair of different labels apart even after rounding.
+    """
+    points: list[tuple[int, int]] = []
+    readings = []
+    for left, top, names, tiles in cells:
+        (y,), (x,), (ink,) = print_tiles(
+            tiles, np.array([left]), np.array([top])
+        )
+        patches = ink.reshape(len(names), -1)
+        a = np.array(list(names))
+        i, j = np.nonzero(a[:, None] != a)
+        separates = np.abs(patches[i] - patches[j]) >= 3
+        probes = []
+        while len(separates):
+            best = int(separates.sum(0).argmax())
+            if not separates[:, best].any():
+                raise ValueError(f"Ambiguous symbols at ({left}, {top})")
+            probes.append(best)
+            separates = separates[~separates[:, best]]
+        start = len(points)
+        points.extend(
+            zip(
+                *(p.ravel()[probes] for p in np.broadcast_arrays(y, x)),
+                strict=True,
+            )
+        )
+        colors = roundings(patches[:, probes])
+        lookup = {
+            p.tobytes(): name
+            for name, group in zip(names, colors, strict=True)
+            for p in group
+        }
+        readings.append((slice(start, len(points)), lookup))
+    rows, cols = np.array(points).T
+
+    @lru_cache(128)
+    def read(pixels: bytes) -> str:
+        return "".join(
+            lookup.get(pixels[span], "*") for span, lookup in readings
+        )
+
+    return lambda frame: read(frame[rows, cols].tobytes())
 
 
 class SpriteLocator:
@@ -178,12 +252,7 @@ class SpriteLocator:
             for y, x in (divmod(i, w) for i in chosen)
         ]
 
-        pixels = self.stamps[:, None, chosen]
-        probes = np.where(
-            list(product((True, False), repeat=4)),
-            np.ceil(pixels - _ROUNDING),
-            np.floor(pixels + _ROUNDING),
-        ).clip(0, 255)
+        probes = roundings(self.stamps[:, chosen])
         codes = probes.astype(np.int64) @ (256 ** np.arange(3, -1, -1))
         n = len(self.stamps)
         entries = codes * n + np.arange(n)[:, None]

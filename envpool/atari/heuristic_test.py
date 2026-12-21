@@ -23,6 +23,7 @@ import numpy as np
 from absl.testing import absltest, parameterized
 
 import envpool.atari.registration  # noqa: F401
+from envpool.atari._card_table import Play, table
 from envpool.atari._entombed import DIGITS
 from envpool.atari._road import RaceResult
 from envpool.atari._vision import coverage, print_glyphs, read_display
@@ -34,10 +35,13 @@ from envpool.atari.heuristic import (
     Atlantis,
     Atlantis2,
     BasicMath,
+    Blackjack,
     Bowling,
     Boxing,
     Breakout,
+    BreakTheBank,
     Carnival,
+    Casino,
     DoubleDunk,
     Earthworld,
     Enduro,
@@ -984,6 +988,75 @@ class AtariHeuristicTest(parameterized.TestCase):
             self.assertEqual(
                 run.outcome, outcome if read else expected, str(run)
             )
+
+    def test_break_the_bank(self) -> None:
+        """Place the bet that used to get stuck six chips from winning."""
+        player = BreakTheBank(continuous=True)
+        player.env_options = dict(
+            player.env_options, noop_max=1, repeat_action_probability=0.25
+        )
+        (win,) = player.evaluate([9753487])
+        self.assertEqual((win.score, win.outcome), (800, "broke_bank"), win)
+
+    @parameterized.named_parameters(
+        # The default discrete buttons can't turn the paddle. In Casino
+        # we win back 160 on the third compulsory double.
+        ("double", Blackjack(), (36517, 9207), 185, ("62T", "62T"), (4, 4)),
+        (
+            "forced_double",
+            Casino(),
+            (18271, 19793),
+            320,
+            ("3A3", "3A3"),
+            (-160, -160),
+        ),
+        (
+            "draw_21",
+            Blackjack(continuous=True),
+            (16838, 30418),
+            300,
+            ("4T7", "4T7"),
+            (1, 1),
+        ),
+        (
+            "choose",
+            Casino(continuous=True),
+            (38332, 4279),
+            105,
+            ("47A", "4357"),
+            (40, 20),
+        ),
+    )
+    def test_collect_bet(
+        self,
+        player: Atari,
+        seeds: tuple[int, int],
+        steps: int,
+        hands: tuple[str, str],
+        returns: tuple[int, int],
+    ) -> None:
+        """Watch a winning hand through to payment of its full posted stake."""
+        read = table(isinstance(player, Casino))
+        due: dict[int, int] = {}
+        paid = set()
+
+        def watch(step: GymnasiumStepReturn) -> None:
+            obs, *_, info = step
+            for frame, slot in zip(obs, info["env_id"], strict=True):
+                if (offer := read(frame[-1])) is not None:
+                    seat, _ = offer
+                    if isinstance(seat, Play):
+                        if seat.cards == hands[int(slot == 2)]:
+                            due[slot] = seat.chips + seat.stake
+                    elif seat.chips == due.get(slot):
+                        paid.add(slot)
+
+        runs = check_heuristic(
+            player, seeds, max_episode_steps=steps, record_step=watch
+        )
+        self.assertEqual(paid, {0, 1, 2}, due)
+        self.assertEqual(tuple(r.score for r in runs), returns)
+        self.assertTrue(all(r.outcome == "time_limit" for r in runs), runs)
 
 
 if __name__ == "__main__":
