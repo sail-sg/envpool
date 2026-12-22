@@ -24,6 +24,7 @@ from absl.testing import absltest, parameterized
 
 import envpool.atari.registration  # noqa: F401
 from envpool.atari._card_table import Play, table
+from envpool.atari._elevator_action import floor_number
 from envpool.atari._entombed import DIGITS
 from envpool.atari._road import RaceResult
 from envpool.atari._vision import (
@@ -61,6 +62,7 @@ from envpool.atari.heuristic import (
     DonkeyKong,
     DoubleDunk,
     Earthworld,
+    ElevatorAction,
     Enduro,
     Entombed,
     FlagCapture,
@@ -413,6 +415,12 @@ def _escorted_pair(obs: np.ndarray) -> bool:
         and obs[-1, 44, 24] == 170
         and not obs[:, 44, 18:21].any()
     )
+
+
+def _file_on_19(obs: np.ndarray) -> bool:
+    # A door can disappear just because the floor scrolled away.
+    before, after = (obs[-2:, 24:33, 29:32] == 107).sum((1, 2))
+    return bool(before >= 18 and after <= 3 and floor_number(obs[-1]) == 19)
 
 
 def _year_1940(obs: np.ndarray) -> bool:
@@ -927,6 +935,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             (Zaxxon, _zaxxon_fuel, 800, 480),
             (RoadRunner, _finish_line, 30_000, 860),
             (Crossbow, _escorted_pair, 4900, 780),
+            (ElevatorAction, _file_on_19, 700, 600, (0, 12187)),
         ),
         *_players(
             # With 19 opening NOOPs, the last segment disappears

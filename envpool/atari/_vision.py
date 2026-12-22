@@ -70,6 +70,24 @@ def coverage(starts: np.ndarray, width: int, screen: int) -> np.ndarray:
     return np.diff(edges.clip(0, width)).astype(np.float32) * (84 / screen)
 
 
+@lru_cache(1)
+def _playfield_filter() -> np.ndarray:
+    cells = coverage(np.arange(0, 160, 4), 4, 160)
+    q, _ = np.linalg.qr(cells.T)
+    return (np.eye(84) - q @ q.T).astype(np.float32)
+
+
+def playfield_residual(rows: np.ndarray) -> np.ndarray:
+    """Remove the Atari playfield from full-width DQN scan lines.
+
+    Each playfield block is four TV pixels wide. After resizing, a
+    row of blocks is still a linear combination of the 40 footprints,
+    up to rounding. Subtract its projection to reveal finer details,
+    e.g. a flagpole. Sprites aligned to the same grid can disappear too.
+    """
+    return rows @ _playfield_filter()
+
+
 def _print_axis(
     edge: np.ndarray, n: int, pitch: int, screen: int
 ) -> tuple[np.ndarray, np.ndarray]:
