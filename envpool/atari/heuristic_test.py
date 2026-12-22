@@ -91,6 +91,7 @@ from envpool.atari.heuristic import (
     Pooyan,
     PrivateEye,
     Qbert,
+    RoadRunner,
     Robotank,
     Seaquest,
     SirLancelot,
@@ -395,6 +396,12 @@ def _zaxxon_fuel(obs: np.ndarray) -> bool:
         and not obs[-2:, :7, 0].any()
         and np.any(points[0] != points[1])
     )
+
+
+def _finish_line(obs: np.ndarray) -> bool:
+    # END OF LEVEL banner above a blank road.
+    f = obs[-1]
+    return bool((f[38:41, 43] > 180).all() and not f[50:65, 8:76].any())
 
 
 def _year_1940(obs: np.ndarray) -> bool:
@@ -907,6 +914,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             (Pacman, _four_pacmen, 1286, 980),
             (Kangaroo, _third_tree, 3600, 950),
             (Zaxxon, _zaxxon_fuel, 800, 480),
+            (RoadRunner, _finish_line, 30_000, 860),
         ),
         *_players(
             # With 19 opening NOOPs, the last segment disappears

@@ -71,6 +71,7 @@ from envpool.atari._pitfall import Pitfall, Pitfall2
 from envpool.atari._pooyan import Pooyan
 from envpool.atari._pyramid import MontezumaRevenge
 from envpool.atari._road import Enduro
+from envpool.atari._road_runner import RoadRunner
 from envpool.atari._robotank import Robotank
 from envpool.atari._sir_lancelot import SirLancelot
 from envpool.atari._skiing import Skiing
@@ -163,4 +164,5 @@ GAMES: tuple[type[Atari], ...] = (
     Pacman,
     Kangaroo,
     Zaxxon,
+    RoadRunner,
 )
