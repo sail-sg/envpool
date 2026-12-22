@@ -49,6 +49,7 @@ from envpool.atari.heuristic import (
     Entombed,
     FlagCapture,
     Freeway,
+    Frogger,
     Gravitar,
     Hangman,
     HauntedHouse,
@@ -236,6 +237,16 @@ _RANKS = (
     ".r.q.bnr p.N..kpp p...Q... ........ ....x... P....... .PP..PPP R.B.K.NR"
 )
 _MATE = np.array(list(_RANKS.replace(" ", ""))) != "."
+
+
+def _five_homes(obs: np.ndarray) -> bool:
+    # A fly can light up an empty home. Look for the frog's body
+    # and two feet with a gap between them, even after pooling.
+    f = obs[-1]
+    x = np.array([8, 25, 42, 59, 76])
+    gap = np.minimum(f[9, x - 1], f[9, x])
+    feet = np.minimum(f[9, x - 2], f[9, x + 1])
+    return bool(((f[7, x] >= 85) & (feet >= 65) & (gap <= 55)).all())
 
 
 def _second_system(obs: np.ndarray) -> bool:
@@ -670,6 +681,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             (MrDo, _third_field, 6800, 1800),
             (Pooyan, _past_boulder, 3300, 2200),
             (Gravitar, _second_system, 8000, 1024),
+            (Frogger, _five_homes, 480, 550),
         )
     )
     def test_milestone(
