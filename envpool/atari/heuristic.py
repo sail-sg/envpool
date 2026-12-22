@@ -28,6 +28,7 @@ from envpool.atari._cards import BreakTheBank as BreakTheBank
 from envpool.atari._carnival import Carnival
 from envpool.atari._checkers import VideoCheckers
 from envpool.atari._chess import VideoChess
+from envpool.atari._clown import MrDo
 from envpool.atari._controller import Atari
 from envpool.atari._cubes import Qbert
 from envpool.atari._detective import PrivateEye
@@ -106,4 +107,5 @@ GAMES: tuple[type[Atari], ...] = (
     JourneyEscape,
     AirRaid,
     KingKong,
+    MrDo,
 )

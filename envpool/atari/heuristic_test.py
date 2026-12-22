@@ -57,6 +57,7 @@ from envpool.atari.heuristic import (
     LostLuggage,
     MiniatureGolf,
     MontezumaRevenge,
+    MrDo,
     MsPacman,
     Othello,
     Pitfall,
@@ -232,6 +233,13 @@ _RANKS = (
     ".r.q.bnr p.N..kpp p...Q... ........ ....x... P....... .PP..PPP R.B.K.NR"
 )
 _MATE = np.array(list(_RANKS.replace(" ", ""))) != "."
+
+
+def _third_field(obs: np.ndarray) -> bool:
+    # Green soil on the first field, blue on the second. Look for a
+    # fresh field of the gold soil that replaces it.
+    soil = obs[-1, 18:69, 6:78]
+    return bool(((soil >= 37) & (soil <= 39)).mean() > 0.5)
 
 
 def _reunited(obs: np.ndarray) -> bool:
@@ -638,6 +646,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             (Tetris, _four_rows, (51, 62), 600),
             (Entombed, _refilled, 8, 1600),
             (KingKong, _reunited, (890, 760), 1024),
+            (MrDo, _third_field, 6800, 1800),
         )
     )
     def test_milestone(
