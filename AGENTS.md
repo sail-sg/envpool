@@ -336,7 +336,8 @@ Limit the additional players that act on each raw RGB frame to
 When practical, evaluate all opening waits remotely, including zero.
 Waits that differ by a multiple of four can look identical at reset
 yet change a timing cue later. If one exposes a bug, use it in
-the regular regression test.
+the regular regression test. When matching a paper's time limit,
+[check what the clock reads at reset](examples/heuristic/atari.md#replay-the-same-opening).
 
 Keep per-ID resets and tests for older versions' distinct dynamics,
 observations, rewards, end flags and rendering. To check an older version,

@@ -27,10 +27,11 @@ gray images with a new action every four game frames. Eight also play on
 each original RGB frame. Try `--raw` with any of the games in
 [the comparison](#does-changing-the-input-help).
 
-Both modes allow 108,000 game frames with unclipped rewards and no sticky
-actions. Raw also lets you choose the first action yourself. For Backgammon
-we set `difficulty=3` so the console rolls everyone's dice. The default
-switches let you choose your roll with the paddle.
+Both modes allow 108,000 game frames after reset, with unclipped
+rewards and sticky actions off. Raw also lets you choose the first
+action yourself. For Backgammon we set `difficulty=3` so the console
+rolls everyone's dice. The default switches let you choose your roll
+with the paddle.
 
 At runtime the players receive just the observation and the episode step.
 You can check their scores and milestones from the screens, rewards, lives
@@ -1804,6 +1805,11 @@ The losing game still shows \$128,300. To tell the endings apart,
 look for SP's initials, the boarding flash and the last payment.
 
 ## Replay the same opening
+
+If you're comparing scores, check when the clock starts. Even with no
+opening wait, Gymnasium's `episode_frame_number` reads 16 when you
+first see Pac-Man. A cutoff at frame 108,000 on that clock gives
+you 107,984 frames to play.
 
 On Linux x86-64 the seeds below give default opening waits of
 1 through 30 frames, in order. We used them for Space War, Video
