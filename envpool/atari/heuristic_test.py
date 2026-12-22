@@ -52,6 +52,7 @@ from envpool.atari.heuristic import (
     Carnival,
     Casino,
     ChopperCommand,
+    Defender,
     DoubleDunk,
     Earthworld,
     Enduro,
@@ -319,6 +320,19 @@ def _split_aliens(obs: np.ndarray) -> bool:
         if len(ships) >= 2 and ships[-1, 0] - ships[0, 1] > 8:
             return True
     return False
+
+
+def _over_city(obs: np.ndarray) -> bool:
+    # At intermission the white "1" stands alone in the sky.
+    # The repeating skyline disappears if we lose the last Humanoid.
+    f = obs[-1]
+    roofs = f[66]
+    return bool(
+        f[29:31, 43].min() > 200
+        and f[16:62].sum() == f[28:32, 42:45].sum()
+        and np.ptp(roofs) > 0
+        and np.array_equal(roofs[:42], roofs[42:])
+    )
 
 
 def _second_swarm(obs: np.ndarray) -> bool:
@@ -777,6 +791,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             # Ten kills worth 21 points in each of the first four waves.
             (Assault, _split_aliens, 840, 1024),
             (StarGunner, _second_swarm, 4000, 900),
+            (Defender, _over_city, 7000, 480),
             (ChopperCommand, _next_wave, 2500, 1100),
             (WizardOfWor, _second_dungeon, 1500, 600),
         )

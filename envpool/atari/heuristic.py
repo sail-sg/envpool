@@ -34,6 +34,7 @@ from envpool.atari._chopper_command import ChopperCommand
 from envpool.atari._clown import MrDo
 from envpool.atari._controller import Atari
 from envpool.atari._cubes import Qbert
+from envpool.atari._defender import Defender
 from envpool.atari._detective import PrivateEye
 from envpool.atari._discs import Trondead
 from envpool.atari._diving import Seaquest
@@ -134,4 +135,5 @@ GAMES: tuple[type[Atari], ...] = (
     Backgammon,
     StarGunner,
     KungFuMaster,
+    Defender,
 )
