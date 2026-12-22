@@ -53,6 +53,7 @@ from envpool.atari.heuristic import (
     Casino,
     ChopperCommand,
     Defender,
+    DemonAttack,
     DoubleDunk,
     Earthworld,
     Enduro,
@@ -333,6 +334,13 @@ def _over_city(obs: np.ndarray) -> bool:
         and np.ptp(roofs) > 0
         and np.array_equal(roofs[:42], roofs[42:])
     )
+
+
+def _fifth_cannon(obs: np.ndarray) -> bool:
+    # A clear wave earns a reserve. Compare the fifth barrel with
+    # the blue strip beside it.
+    row = obs[-1, 76]
+    return abs(int(row[26]) - int(row[24])) >= 15
 
 
 def _second_swarm(obs: np.ndarray) -> bool:
@@ -790,6 +798,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             (VideoPinball, _flipper_save, 2000, 200),
             # Ten kills worth 21 points in each of the first four waves.
             (Assault, _split_aliens, 840, 1024),
+            (DemonAttack, _fifth_cannon, 160, 640),
             (StarGunner, _second_swarm, 4000, 900),
             (Defender, _over_city, 7000, 480),
             (ChopperCommand, _next_wave, 2500, 1100),

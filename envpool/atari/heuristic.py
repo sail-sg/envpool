@@ -69,6 +69,7 @@ from envpool.atari._surround import Surround
 from envpool.atari._tennis import Tennis
 from envpool.atari._tetris import Tetris
 from envpool.atari._turmoil import Turmoil
+from envpool.atari._turret import DemonAttack
 from envpool.atari._video_cube import VideoCube
 from envpool.atari._video_pinball import VideoPinball
 from envpool.atari._wizard_of_wor import WizardOfWor
@@ -136,4 +137,5 @@ GAMES: tuple[type[Atari], ...] = (
     StarGunner,
     KungFuMaster,
     Defender,
+    DemonAttack,
 )
