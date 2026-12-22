@@ -111,6 +111,7 @@ from envpool.atari.heuristic import (
     VideoPinball,
     WizardOfWor,
     WordZapper,
+    Zaxxon,
 )
 from envpool.heuristic import Episode, rollout
 from envpool.heuristic_test_utils import check_heuristic
@@ -381,6 +382,19 @@ def _four_pacmen(obs: np.ndarray) -> bool:
 def _third_tree(obs: np.ndarray) -> bool:
     # Only the third tree has a branch across the middle.
     return bool(np.count_nonzero(obs[-1, 43:45, 33:43] == 96) >= 15)
+
+
+def _zaxxon_fuel(obs: np.ndarray) -> bool:
+    # A small gain on the gauge and a change of score together.
+    # Respawning refills the tank but doesn't give points.
+    before, after = (obs[-2:, 78:, 31:53] > 0).any(1).sum(1)
+    points = obs[-2:, 4:7, 27:53]
+    return bool(
+        before >= 4
+        and 2 <= after - before <= 5
+        and not obs[-2:, :7, 0].any()
+        and np.any(points[0] != points[1])
+    )
 
 
 def _year_1940(obs: np.ndarray) -> bool:
@@ -892,6 +906,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             (SirLancelot, _red_castle, 13_500, 460),
             (Pacman, _four_pacmen, 1286, 980),
             (Kangaroo, _third_tree, 3600, 950),
+            (Zaxxon, _zaxxon_fuel, 800, 480),
         ),
         *_players(
             # With 19 opening NOOPs, the last segment disappears

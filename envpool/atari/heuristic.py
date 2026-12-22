@@ -84,6 +84,7 @@ from envpool.atari._turret import DemonAttack, Galaxian
 from envpool.atari._video_cube import VideoCube
 from envpool.atari._video_pinball import VideoPinball
 from envpool.atari._wizard_of_wor import WizardOfWor
+from envpool.atari._zaxxon import Zaxxon
 
 GAMES: tuple[type[Atari], ...] = (
     Pong,
@@ -161,4 +162,5 @@ GAMES: tuple[type[Atari], ...] = (
     DonkeyKong,
     Pacman,
     Kangaroo,
+    Zaxxon,
 )
