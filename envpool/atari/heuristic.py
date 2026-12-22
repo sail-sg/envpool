@@ -36,6 +36,7 @@ from envpool.atari._chess import VideoChess
 from envpool.atari._chopper_command import ChopperCommand
 from envpool.atari._clown import MrDo
 from envpool.atari._controller import Atari
+from envpool.atari._crazy_climber import CrazyClimber
 from envpool.atari._crossbow import Crossbow
 from envpool.atari._cubes import Qbert
 from envpool.atari._defender import Defender
@@ -183,4 +184,5 @@ GAMES: tuple[type[Atari], ...] = (
     Krull,
     LaserGates,
     Et,
+    CrazyClimber,
 )

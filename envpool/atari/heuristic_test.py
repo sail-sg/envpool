@@ -56,6 +56,7 @@ from envpool.atari.heuristic import (
     Casino,
     Centipede,
     ChopperCommand,
+    CrazyClimber,
     Crossbow,
     Defender,
     DemonAttack,
@@ -480,6 +481,16 @@ def _shields_intact(obs: np.ndarray) -> bool:
     # The shield bar is full at least seven ticks into the countdown.
     f = obs[-1]
     return bool(f[65, 45] >= 48 and f[75, 44] > 10 and not f[75, 47])
+
+
+def _airlifted(obs: np.ndarray) -> bool:
+    # While waiting for the helicopter, the roof is under our feet.
+    # During the bonus we hang from the skid with open air below.
+    f = obs[-1]
+    if f[74:82].any():
+        return False
+    hull = np.count_nonzero(f[54:60] >= 80)
+    return bool(hull >= 12 and (f[64:69] > 150).any())
 
 
 def _et_back_home(obs: np.ndarray) -> bool:
@@ -981,6 +992,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             (Tetris, _four_rows, (51, 62), 600),
             (Entombed, _refilled, 8, 1600),
             (Et, _et_back_home, 9000, 1250),
+            (CrazyClimber, _airlifted, 25_000, 2100),
             (KingKong, _reunited, (890, 760), 1024),
             (KungFuMaster, _victoria, 100_000, 3800),
             (MrDo, _third_field, 6800, 1800),
