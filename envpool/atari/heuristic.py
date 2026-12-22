@@ -39,6 +39,7 @@ from envpool.atari._golf import MiniatureGolf
 from envpool.atari._gunnery import SpaceWar
 from envpool.atari._haunted import HauntedHouse
 from envpool.atari._invaders import SpaceInvaders
+from envpool.atari._journey import JourneyEscape
 from envpool.atari._letters import Hangman, WordZapper
 from envpool.atari._luggage import LostLuggage
 from envpool.atari._maze import MsPacman
@@ -100,4 +101,5 @@ GAMES: tuple[type[Atari], ...] = (
     Pitfall2,
     Blackjack,
     Casino,
+    JourneyEscape,
 )

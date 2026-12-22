@@ -51,6 +51,7 @@ from envpool.atari.heuristic import (
     Hangman,
     HauntedHouse,
     HumanCannonball,
+    JourneyEscape,
     LostLuggage,
     MiniatureGolf,
     MontezumaRevenge,
@@ -131,10 +132,10 @@ def _patch(
     ]
 
 
-def _ink(frame: np.ndarray) -> np.ndarray:
+def _ink(frame: np.ndarray, margin: int = 72) -> np.ndarray:
     # Column 72 is between the scores in Boxing, Surround and Freeway.
     # The colors can change when the game ends.
-    return np.any(frame != frame[:, 72:73], axis=2)
+    return np.any(frame != frame[:, margin : margin + 1], axis=2)
 
 
 def _ten_to_zero(first: np.ndarray, last: np.ndarray) -> bool:
@@ -765,6 +766,32 @@ class AtariHeuristicTest(parameterized.TestCase):
         else:
             self.assertEqual(run.outcome, "game_over")
             self.assertEqual(awards[-2:], [15000, 10000])  # Rat then Quickclaw.
+
+    @parameterized.named_parameters(_players((JourneyEscape,)))
+    def test_last_ship(self, player: JourneyEscape) -> None:
+        """Get all five aboard and at least double the band's money."""
+        balance = 0
+
+        def finish(info: InfoDict) -> None:
+            nonlocal balance
+            if info["terminated"][0]:
+                self.assertGreater(info["reward"][0], 0)
+                ink = _ink(info["photo"](), margin=18)
+                balance = int(
+                    read_display(
+                        ink,
+                        6,
+                        *range(50, 98, 8),
+                        extra={"3c62603c6666663c": "6"},
+                    )
+                )
+
+        # Catch the first pair of fans at two different heights.
+        seed = 20896 if player.continuous else 18271
+        (run,) = play_for(player, 18000, finish, seed=seed)
+        self.assertEqual(run.outcome, "all_aboard", run)
+        self.assertGreaterEqual(run.score, 50000, run)
+        self.assertEqual(balance, 50000 + run.score, run)
 
     @parameterized.named_parameters(_players((Carnival,)))
     def test_clear_gallery(self, player: Carnival) -> None:

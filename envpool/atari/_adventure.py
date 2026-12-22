@@ -34,7 +34,7 @@ from envpool.atari._controller import (
     with_fire,
 )
 from envpool.atari._paths import distances
-from envpool.atari._vision import coverage
+from envpool.atari._vision import coverage, spans
 
 type _Point = tuple[int, int]
 
@@ -172,8 +172,8 @@ class _Routes:
         reached = distances(floor, here)[interior] < 255
 
         def doors(edge: np.ndarray, axis: np.ndarray) -> np.ndarray:
-            runs = np.flatnonzero(np.diff(np.r_[False, edge, False]))
-            return (axis[runs[::2] + 5] + axis[runs[1::2] + 4]) // 2
+            start, stop = spans(edge).T
+            return (axis[start + 5] + axis[stop + 4]) // 2
 
         clockwise = [
             *((x, -12) for x in doors(reached[0], self.xs)),

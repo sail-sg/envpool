@@ -324,6 +324,12 @@ def window_reduce(
     return pixels
 
 
+def spans(mask: np.ndarray) -> np.ndarray:
+    """Return [start, stop) for each run of True in a line."""
+    padded = np.concatenate(([False], mask, [False]))
+    return np.flatnonzero(padded[1:] != padded[:-1]).reshape(-1, 2)
+
+
 def groups(
     y: np.ndarray, x: np.ndarray, dx: int = 1, dy: int = 1
 ) -> np.ndarray:
