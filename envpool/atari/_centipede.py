@@ -78,32 +78,55 @@ def _read(
     )
 
 
-def _follow(seen: np.ndarray, previous: np.ndarray) -> np.ndarray:
+def _follow(
+    seen: np.ndarray, previous: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
     x, y, w = seen
-    a, b, width, u, v, n = previous
+    a, b, width, u, v, n, age = previous
     error = (
         abs((a + u)[:, None] - x)
         + abs((b + v)[:, None] - y)
         + 0.5 * abs(width[:, None] - w)
     )
-    pairs, _, _ = associate(
+    pairs, lost, _ = associate(
         len(a),
         len(x),
         (
-            (float(error[i, j]), i, j, ())
+            (float(error[i, j] + age[i]), i, j, ())
             for i, j in zip(*np.where(error < 20), strict=True)
         ),
     )
-    tracks = np.zeros((6, len(x)))
+    tracks = np.zeros((7, len(x)))
     tracks[:3] = seen
     for i, j, _ in pairs:
         gain = 0.6 if n[i] else 1
-        tracks[3:, j] = (
+        tracks[3:6, j] = (
             u[i] + gain * (x[j] - a[i] - u[i]),
             v[i] + 0.35 * (y[j] - b[i] - v[i]),
             n[i] + 1,
         )
-    return tracks
+    # When the spider moves into our row, a centipede traveling along
+    # it can disappear for several frames, even at a different x.
+    # Coast only through that occlusion, until the next turn at most.
+    if len(lost) and 179 in y:
+        entered = any(b[i] < y[j] == 179 and n[i] for i, j, _ in pairs)
+        keep = [
+            i
+            for i in lost
+            if b[i] == 179
+            and n[i] >= 3
+            and abs(v[i]) <= 1
+            and abs(u[i]) >= 1
+            and (age[i] or entered)
+            and age[i] < 4
+            and 17 <= a[i] + u[i] <= 142
+        ]
+        if keep:
+            unseen = previous[:, keep]
+            unseen[0] += unseen[3]
+            unseen[6] += 1
+            return np.column_stack((tracks, unseen)), unseen
+    return tracks, tracks[:, :0]
 
 
 class Centipede(Atari):
@@ -114,7 +137,7 @@ class Centipede(Atari):
     def _reset(self) -> None:
         self._x = 77.0
         self._bank = self._held = 0
-        self._bugs = np.empty((6, 0))
+        self._bugs = np.empty((7, 0))
         self._leap: tuple[int, int] | None = None
 
     def _lead(
@@ -127,7 +150,7 @@ class Centipede(Atari):
         cost = 0.2 * abs(spot[:, 0] - 79)
 
         if self._bugs.size:
-            x, y, w, u, v, n = self._bugs
+            x, y, w, u, v, n, age = self._bugs
             height = 176 - y
             flight = np.maximum(0.25, height / 36)
             head = x + np.sign(u) * np.maximum(0, w - 2)
@@ -139,6 +162,7 @@ class Centipede(Atari):
                 abs(spot - aim) / 9
                 + 10 * flight
                 - 1.5 * ((miss <= 2) & (n >= 1))
+                + 32 * age  # Avoid chasing a target we can no longer see.
             )
 
             across = (here + stride * _TIME).clip(17, 141)
@@ -171,31 +195,40 @@ class Centipede(Atari):
 
         return int(cost.argmin()) - 1
 
-    def _cornered(self, here: float, stride: int) -> bool:
-        if min(here - 17, 141 - here) >= 7:
-            return False
-        x, y, w, u, _, n = self._bugs
-        # A last segment coming along the next row can clip the
-        # top of our wand, even before it turns and drops.
+    def _escape(self, here: float, stride: int, unseen: np.ndarray) -> int:
+        corner = min(here - 17, 141 - here) < 7
+        # In the open, stand our ground and shoot if we can see the insect.
+        threats = self._bugs if corner else unseen
+        if not threats.size:
+            return 0
+        x, y, w, u, _, n, _age = threats
         speed = u - 0.5 * stride
-        heads_in = ((here - x) * speed > 0) & (n > 0) & (176 - y < 12)
-        runout = abs(x - here) <= 3 * abs(speed) + w + 2
-        return bool((heads_in & runout).any())
+        distance = abs(x - here) - w - 2
+        close = (176 - y < 12) & (distance <= 3 * abs(speed))
+        approaching = close & (n > 0) & ((here - x) * speed > 0)
+        if not approaching.any():
+            return 0
+        if corner:
+            return 1 if here < 79 else -1
+        i = int(np.argmin(np.where(approaching, distance, np.inf)))
+        return 1 if x[i] > here else -1
 
     def move(self, obs: np.ndarray, step: int) -> int:
-        """Guard the bottom row and climb out of a corner trap."""
+        """Guard the bottom row and climb over insects that block our escape."""
         here, bottom, seen, caps = _read(obs[-1], self._x, self._bank)
-        self._bugs = _follow(seen, self._bugs)
+        self._bugs, unseen = _follow(seen, self._bugs)
         speed = min(12, 1 + 2 * self._held)
         stride = _BANK * speed
         spot = (here + stride).clip(17, 141)
-        if self._leap is None and self._cornered(here, speed * self._bank):
-            self._leap = step, 1 if here < 79 else -1
+        if self._leap is None:
+            jump = self._escape(here, speed * self._bank, unseen)
+            if jump:
+                self._leap = step, jump
 
         bank = None
         vertical = 0
         if self._leap:
-            start, inward = self._leap
+            start, heading = self._leap
             age = step - start
             if bottom and age > 4:
                 self._leap = None
@@ -203,7 +236,7 @@ class Centipede(Atari):
                 # Go up and around. Descend until we see the wand
                 # back in its firing position.
                 if age < 4:
-                    bank = inward
+                    bank = heading
                 vertical = int(age >= 3) - int(age < 2)
         if bank is None:
             bank = self._lead(here, stride, spot, caps)

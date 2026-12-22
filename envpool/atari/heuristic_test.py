@@ -847,7 +847,7 @@ class AtariHeuristicTest(parameterized.TestCase):
         self.assertGreaterEqual(run.score, 4 * 630 + 200)
 
     @parameterized.named_parameters(
-        _players(
+        *_players(
             (VideoChess, _checkmate, 1),
             (Tetris, _four_rows, (51, 62), 600),
             (Entombed, _refilled, 8, 1600),
@@ -871,9 +871,14 @@ class AtariHeuristicTest(parameterized.TestCase):
             (Phoenix, _pilot_down, 6520, 1120),
             (BeamRider, _three_spares, 440, 640),
             (TimePilot, _year_1940, 3800, 450),
-            (Centipede, _second_centipede, 3000, 450),
             (SirLancelot, _red_castle, 13_500, 460),
-        )
+        ),
+        *_players(
+            # With 19 opening NOOPs, the last segment disappears
+            # just as the spider enters its row.
+            (Centipede, _second_centipede, 3000, 450, (0, 9207)),
+            noop_max=30,
+        ),
     )
     def test_milestone(
         self,
@@ -881,6 +886,7 @@ class AtariHeuristicTest(parameterized.TestCase):
         visible: Callable[[np.ndarray], bool],
         score: int | tuple[int, int],
         steps: int | None = None,
+        seeds: tuple[int, int] = (0, 1),
     ) -> None:
         """Catch the event on screen in each scored game."""
         pending = {0, 1, 2}
@@ -893,7 +899,7 @@ class AtariHeuristicTest(parameterized.TestCase):
 
         runs = check_heuristic(
             player,
-            2,
+            seeds,
             max_episode_steps=steps,
             record_step=watch,
             extra_resets=1,
