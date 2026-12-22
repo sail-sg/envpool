@@ -81,6 +81,7 @@ from envpool.atari.heuristic import (
     Koolaid,
     KungFuMaster,
     LostLuggage,
+    MarioBros,
     MiniatureGolf,
     MontezumaRevenge,
     MrDo,
@@ -451,6 +452,13 @@ def _fourth_flag(obs: np.ndarray) -> bool:
     # a row of five. A blank HUD doesn't count as progress.
     before, after = obs[-2:, 8, [10, 19, 29, 38, 48, 57, 67, 76]] > 0
     return bool(before.sum() == 5 and after.sum() == 4 and before[after].all())
+
+
+def _next_phase(obs: np.ndarray) -> bool:
+    # See the PHASE counter change from 1 to 2. At the top of
+    # the digit the center stroke dims and the right one lights up.
+    one, two = obs[[0, -1], 72, 43:45]
+    return bool(one[0] > 170 > one[1] and two[0] < 165 < two[1])
 
 
 def _year_1940(obs: np.ndarray) -> bool:
@@ -969,6 +977,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             (Riverraid, _bridge_fell, 2500, 400, (15393, 9207)),
             (NameThisGame, _breathed, 1300, 600),
             (UpNDown, _fourth_flag, (2800, 3500), 720, (17974, 16838)),
+            (MarioBros, _next_phase, 2400, 280),
         ),
         *_players(
             # With 19 opening NOOPs, the last segment disappears

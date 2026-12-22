@@ -63,6 +63,7 @@ from envpool.atari._koolaid import Koolaid
 from envpool.atari._kung_fu_master import KungFuMaster
 from envpool.atari._letters import Hangman, WordZapper
 from envpool.atari._luggage import LostLuggage
+from envpool.atari._mario_bros import MarioBros
 from envpool.atari._maze import MsPacman
 from envpool.atari._name_this_game import NameThisGame
 from envpool.atari._numbers import BasicMath, HumanCannonball
@@ -175,4 +176,5 @@ GAMES: tuple[type[Atari], ...] = (
     Riverraid,
     NameThisGame,
     UpNDown,
+    MarioBros,
 )
