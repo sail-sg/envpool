@@ -355,21 +355,15 @@ def spans(mask: np.ndarray) -> np.ndarray:
     return np.flatnonzero(padded[1:] != padded[:-1]).reshape(-1, 2)
 
 
-def groups(
-    y: np.ndarray, x: np.ndarray, dx: int = 1, dy: int = 1
-) -> np.ndarray:
-    """Label sparse foreground pixels in row order, such as from np.nonzero.
-
-    Two pixels are neighbors if they differ by at most dx columns and dy
-    rows. This lets one sprite span interlaced scanlines.
-    """
-    if not x.size:
-        return np.empty(0, dtype=np.intp)
+def _label_runs(
+    y: np.ndarray, x: np.ndarray, dx: int, dy: int
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """For nonempty points, return run starts, rows, extents and root indices."""
     split = np.empty(len(x), bool)
     split[0] = True
     split[1:] = (y[1:] != y[:-1]) | ((x[1:] - x[:-1]) > dx)
     row, left = y[split], x[split]
-    right = np.r_[x[:-1][split[1:]], x[-1]]
+    right = np.concatenate((x[:-1][split[1:]], x[-1:]))
 
     # Only compare runs with those in the preceding dy rows.
     first = row.searchsorted(row - dy)
@@ -386,9 +380,26 @@ def groups(
     while True:
         a, b = labels[i], labels[j]
         if np.array_equal(a, b):
-            return np.unique(labels[split.cumsum() - 1], return_inverse=True)[1]
+            # Each root is the index of its component's first run.
+            return split, row, left, right, labels
         np.minimum.at(labels, np.maximum(a, b), np.minimum(a, b))
         labels = labels[labels]
+
+
+def groups(
+    y: np.ndarray, x: np.ndarray, dx: int = 1, dy: int = 1
+) -> np.ndarray:
+    """Label sparse foreground pixels in row order, such as from np.nonzero.
+
+    Two pixels are neighbors if they differ by at most dx columns and dy
+    rows. This lets one sprite span interlaced scanlines.
+    """
+    if not x.size:
+        return np.empty(0, dtype=np.intp)
+    split, row, _, _, labels = _label_runs(y, x, dx, dy)
+    roots = labels == np.arange(row.size)
+    dense = (roots.cumsum(dtype=np.intp) - 1)[labels]
+    return dense[split.cumsum() - 1]
 
 
 def boxes(
@@ -396,12 +407,22 @@ def boxes(
 ) -> Iterator[tuple[int, int, int, int]]:
     """Yield each foreground sprite's left, top, width and height."""
     y, x = np.nonzero(mask)
-    labels = groups(y, x, dx=gap, dy=gap)
-    for label in range(int(labels.max(initial=-1)) + 1):
-        hit = labels == label
-        xs, ys = x[hit], y[hit]
-        left, top = int(xs.min()), int(ys.min())
-        yield left, top, int(xs.max()) - left + 1, int(ys.max()) - top + 1
+    if not x.size:
+        return
+    _, row, left, right, label = _label_runs(y, x, gap, gap)
+    # Fold the bounds into the first run. Its row already gives the top.
+    bottom = row.copy()
+    np.minimum.at(left, label, left)
+    np.maximum.at(right, label, right)
+    np.maximum.at(bottom, label, row)
+    first = label == np.arange(row.size)
+    yield from zip(
+        left[first].tolist(),
+        row[first].tolist(),
+        (right - left + 1)[first].tolist(),
+        (bottom - row + 1)[first].tolist(),
+        strict=True,
+    )
 
 
 def associate[T](
