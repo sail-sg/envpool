@@ -53,6 +53,7 @@ from envpool.atari._haunted import HauntedHouse
 from envpool.atari._invaders import SpaceInvaders
 from envpool.atari._journey import JourneyEscape
 from envpool.atari._king_kong import KingKong
+from envpool.atari._koolaid import Koolaid
 from envpool.atari._kung_fu_master import KungFuMaster
 from envpool.atari._letters import Hangman, WordZapper
 from envpool.atari._luggage import LostLuggage
@@ -145,4 +146,5 @@ GAMES: tuple[type[Atari], ...] = (
     Asteroids,
     Galaxian,
     Phoenix,
+    Koolaid,
 )

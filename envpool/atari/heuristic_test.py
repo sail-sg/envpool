@@ -71,6 +71,7 @@ from envpool.atari.heuristic import (
     HumanCannonball,
     JourneyEscape,
     KingKong,
+    Koolaid,
     KungFuMaster,
     LostLuggage,
     MiniatureGolf,
@@ -624,9 +625,11 @@ class AtariHeuristicTest(parameterized.TestCase):
 
     @parameterized.named_parameters(
         _players(
-            # See paid tile jumps or eaten dots on each distinct board.
+            # Require repeated payouts with each landmark on screen.
             (Qbert, (14, 198, 2, 2), 25, 3, 6000, 8000),  # Cube side color.
             (MsPacman, (124, 173, 13, 11), 10, 2, 6200, 2000),  # Fruit icon.
+            # Score panel during round one, the dive bonus and round two.
+            (Koolaid, (32, 13, 8, 3), 100, 3, 3840, 4800),
         )
     )
     def test_next_round(
@@ -634,7 +637,7 @@ class AtariHeuristicTest(parameterized.TestCase):
         policy: Atari,
         landmark: tuple[int, int, int, int],
         payout: int,
-        rounds: int,
+        screens: int,
         frames: int,
         score: int,
     ) -> None:
@@ -649,7 +652,7 @@ class AtariHeuristicTest(parameterized.TestCase):
 
         (episode,) = play_for(policy, frames, watch)
         self.assertGreaterEqual(
-            sum(n >= 3 for n in boards.values()), rounds, episode
+            sum(n >= 3 for n in boards.values()), screens, episode
         )
         self.assertGreaterEqual(episode.score, score)
         self.assertEqual(episode.outcome, "time_limit", episode)
