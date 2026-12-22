@@ -49,6 +49,7 @@ from envpool.atari.heuristic import (
     Entombed,
     FlagCapture,
     Freeway,
+    Gravitar,
     Hangman,
     HauntedHouse,
     HumanCannonball,
@@ -234,6 +235,17 @@ _RANKS = (
     ".r.q.bnr p.N..kpp p...Q... ........ ....x... P....... .PP..PPP R.B.K.NR"
 )
 _MATE = np.array(list(_RANKS.replace(" ", ""))) != "."
+
+
+def _second_system(obs: np.ndarray) -> bool:
+    # Open space again, with the sun left of centre and the reactor
+    # in the upper right.
+    sky = obs[-1]
+    return bool(
+        np.count_nonzero(sky[16:]) < 400
+        and sky[33:37, 25:30].any()
+        and sky[25:29, 64:69].any()
+    )
 
 
 def _past_boulder(obs: np.ndarray) -> bool:
@@ -656,6 +668,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             (KingKong, _reunited, (890, 760), 1024),
             (MrDo, _third_field, 6800, 1800),
             (Pooyan, _past_boulder, 3300, 2200),
+            (Gravitar, _second_system, 8000, 1024),
         )
     )
     def test_milestone(
