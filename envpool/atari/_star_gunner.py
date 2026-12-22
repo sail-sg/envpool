@@ -22,6 +22,7 @@ from typing import NamedTuple
 import numpy as np
 
 from envpool.atari._controller import FIRE, NOOP, Atari, direction, with_fire
+from envpool.atari._paths import reflect
 from envpool.atari._vision import SpriteLocator, associate, boxes
 
 
@@ -65,15 +66,51 @@ class _Dot(NamedTuple):
     alien: bool
     vx: float = 0
     vy: float = 0
-    tracked: bool = False
-    unseen: bool = False
+    recent: int = 1
+
+    @property
+    def tracked(self) -> bool:
+        return self.recent > 1
+
+    @property
+    def unseen(self) -> bool:
+        return not self.recent & 1
+
+    @property
+    def flickers(self) -> bool:
+        # If drawn every third game frame, an alien appears on two
+        # consecutive observations, then disappears for one.
+        return self.alien and self.recent in {
+            0b110,
+            0b1011,
+            0b1101,
+            0b10110,
+            0b11011,
+            0b101101,
+            0b110110,
+        }
+
+    @property
+    def age(self) -> float:
+        # Of the two sightings, the first is current and the second
+        # is in the earlier frame of the pooled pair.
+        if self.flickers:
+            return 0.25 * bool(self.recent & 2) + self.unseen
+        return 0.125 + self.unseen
 
 
 def _track(previous: list[_Dot], sky: list[_Dot]) -> list[_Dot]:
     # Bridge one missing exposure when a different alien was drawn.
     pairs = []
     for i, old in enumerate(previous):
-        dt = old.unseen + 1
+        # Consecutive sightings can be three TV frames apart,
+        # followed by a gap of nine.
+        missed = old.unseen
+        dt = (
+            0.75 + 1.5 * missed
+            if old.alien and old.recent & 3 != 3
+            else missed + 1
+        )
         for j, new in enumerate(sky):
             dx, dy = new.x - old.x, new.y - old.y
             # The aliens wrap over a wider range than our ship.
@@ -84,7 +121,7 @@ def _track(previous: list[_Dot], sky: list[_Dot]) -> list[_Dot]:
                 + abs(dy - dt * old.vy)
                 + 2 * (new.alien != old.alien)
             )
-            if error <= 16 + 2 * old.unseen:
+            if error <= 18 + 2 * missed:
                 pairs.append((error, i, j, (dx / dt, dy / dt)))
     tracks: list[_Dot] = []
     matched, missing, fresh = associate(len(previous), len(sky), pairs)
@@ -98,14 +135,14 @@ def _track(previous: list[_Dot], sky: list[_Dot]) -> list[_Dot]:
                 new.alien or old.alien and abs(dy - 8) > 2,
                 old.vx + (dx - old.vx) * blend,
                 old.vy + (dy - old.vy) * blend,
-                True,
+                recent=(2 * old.recent + 1) % 64,
             )
         )
     tracks.extend(sky[j] for j in fresh)
     for i in missing:
         old = previous[i]
         if old.tracked and not old.unseen:
-            tracks.append(old._replace(unseen=True))
+            tracks.append(old._replace(recent=2 * old.recent % 64))
     return tracks
 
 
@@ -145,6 +182,7 @@ def _arrivals(
 
 
 # Try each pair of directions over the next eight game frames.
+# Also look ahead to frames ten and twelve to give us room to turn.
 _MOVES = np.array([
     (0, 0),
     (0, -1),
@@ -156,7 +194,8 @@ _MOVES = np.array([
     (1, 1),
     (-1, 1),
 ])
-_TIME = np.arange(1, 9)[:, None, None] / 4
+_TIME = np.array([*range(1, 9), 10, 12])[:, None, None] / 4
+_EMITTER = (np.arange(84) + 0.5) * (160 / 84) - 0.5
 _FIRST = 4 * np.minimum(_TIME, 1)
 _SECOND = 4 * _TIME - _FIRST
 
@@ -182,6 +221,14 @@ def _face(heading: int) -> np.ndarray:
     return np.stack((np.broadcast_to(first[:, None], second.shape), second))
 
 
+@lru_cache
+def _beam(left: int, face: int) -> tuple[np.ndarray, np.ndarray]:
+    advance = 4 * face
+    origin = left + advance - 1
+    front = np.arange(origin + advance, 138 if face > 0 else 8, advance)
+    return np.arange(1, front.size + 1) / 4, front + 4
+
+
 class StarGunner(Atari):
     """Shoot both the flying aliens and the ones about to appear."""
 
@@ -192,6 +239,9 @@ class StarGunner(Atari):
         self._active = self._trigger = False
         self._ship = _Ship(70, 118, 1)
         self._missing = 0
+        self._bobo: float | None = None
+        self._drift = self._reload = 0.0
+        self._fall = 8
         self._tracks: list[_Dot] = []
         self._corners: list[_Pos] = []
         self._incoming: list[_Arrival] = []
@@ -226,6 +276,14 @@ class StarGunner(Atari):
             x, y = (left + w / 2) * 160 / 84, (19 + t + h / 2) * 2.5
             if h <= 3 and 4 <= w <= 9:
                 flashes.append((x, y))
+            if h >= 4 and w >= 7:
+                # A passing beam can merge with an alien in the
+                # pooled image. Use the columns with vertical extent.
+                mask = sky[19 + t : 19 + t + h, left : left + w] > 6
+                core = np.flatnonzero((mask[2:] & mask[:-2]).any(0))
+                if core.size:
+                    w = int(core[-1] - core[0]) + 1
+                    x = (left + core[0].item() + w / 2) * 160 / 84
             if w > 12 or h > 14 or w >= 4 and h < 3:
                 continue
             alien = h >= 4 or h >= 3 and w >= 3
@@ -233,6 +291,19 @@ class StarGunner(Atari):
         self._tracks = _track(self._tracks, dots)
         self._incoming = _arrivals(flashes, self._corners, self._incoming)
         self._corners = flashes
+
+        # Bobo patrols above the playfield. Bombs leave just left
+        # of his center and the next drop waits for this one to reach bottom.
+        cols = sky[15:18].sum(0)
+        light = cols.sum()
+        self._reload -= 1
+        if light > 50:
+            emitter = float(cols @ _EMITTER / light) - 3
+            if self._bobo is not None:
+                self._drift = emitter - self._bobo
+            self._bobo = emitter
+        else:
+            self._bobo = None
 
     def _targets(self) -> Iterable[tuple[_Dot, float]]:
         for dot in self._tracks:
@@ -243,56 +314,91 @@ class StarGunner(Atari):
     def _intercept(self) -> tuple[int, int, bool]:
         """Value a shot after either move and keep clear along the whole path."""
         left, top, face, _, _ = self._ship
-        x, y = left + 3.5, top + 2
+        frames, beam = _beam(left, face)
+        y = top + 2
         xs, ys = _across(left), _climb(top)
-        px = xs[3::4]
-        py: np.ndarray = ys[3::4] + 1
+        px = xs[3:8:4]
+        py: np.ndarray = ys[3:8:4] + 1
         risk = np.zeros((9, 9))
         outbound = np.full((2, 9, 9), 60.0)
         fire = False
         for p, eta in self._targets():
-            # The detected center averages the last two frames.
+            # Advance from the last actual sighting.
             vx, vy = p.vx, p.vy
-            u = p.x + (p.unseen + 0.125) * vx
-            v = p.y + (p.unseen + 0.125) * vy
+            age = p.age
+            u, v = p.x + age * vx, p.y + age * vy
 
-            if abs(v - y) < 35 and eta <= 2.25:
+            closing = 3 * (8 + abs(vy))
+            if abs(v - y) < 22 + closing and eta <= 3.25:
                 dx = abs(xs - u - _TIME * vx)
                 if p.alien and (u < 32 and vx <= 0 or u > 120 and vx >= 0):
                     dx = np.minimum(dx, abs(dx - 125))
-                w, h = (8, 7) if p.alien else (5, 2.5)
-                gap = np.maximum(dx - w, abs(ys - v - _TIME * vy) - h)
+                w, h = (8, 7) if p.alien else (5, 3)
+                rows = v + _TIME * vy
+                if p.alien:
+                    rows = reflect(rows, 54, 185)
+                gap = np.maximum(dx - w, abs(ys - rows) - h)
                 close = np.where(_TIME >= eta - 0.125, 10 + _TIME / 2 - gap, 0)
                 np.maximum(risk, close.max(0), out=risk)
 
             if not p.alien:
+                if p.tracked and abs(vx) < 1 and 7 <= vy <= 17:
+                    # Estimate Bobo's next release from drops of two to
+                    # four rows per frame. Later bombs can fall faster.
+                    self._fall = 4 * round(vy / 4)
+                    self._reload = (181 - p.y) / self._fall - age
                 continue
-            delay = _TIME[3::4] + abs(v - py) / 8
+            delay = _TIME[3:8:4] + abs(v - py) / 8
             off = u + delay * vx - px
             side = np.sign(off)
             dist = abs(off)
-            travel = np.maximum(
-                0.25, (dist - 8) / np.maximum(1, 16 - side * vx)
+            gain = np.maximum(1, 16 - side * vx)
+            travel = np.maximum(0.25, (dist - 8) / gain)
+            period = 3 if p.flickers else 1
+            phase = 4 * age if p.flickers else 0
+            # Aim for the lower body on a frame when it's visible.
+            impact = np.maximum(
+                eta, delay + np.maximum(0.25, (dist - 9) / gain)
             )
-            intercept = v + (delay + travel) * vy
+            exposure = np.round((4 * impact + phase) / period) * period
+            intercept = reflect(v + vy * ((exposure - phase) / 4), 54, 185) + 2
             turns = _face(face) * side < 0
             # Fight at a distance so there's room to dodge.
             cost = (
                 abs(intercept - py) / 8
                 + 0.4 * np.maximum(travel, eta - delay)
                 + 2 * turns
-                + np.maximum(0, 40 - dist) / 12
+                + np.maximum(0, 65 - dist) / 12
             )
             np.minimum(outbound, cost, out=outbound)
 
             # The laser leaves at our current height and heading,
             # even if we turn while pressing the trigger.
-            reach = (u - x) * face
-            if reach > 0:
-                flight = max(0.25, (reach - 8) / max(2, 16 - face * vx))
-                miss = abs(v + vy * flight - y - 1)
-                if flight - 0.25 >= eta and miss <= 3 + 0.3 * abs(vy):
-                    fire = True
+            if not fire and not self._trigger:
+                first = (-int(phase) - 1) % period
+                at, cols = frames[first::period], beam[first::period]
+                line = u + vx * at
+                heights = reflect(v + vy * at, 54, 185) + 2
+                can_hit = (at >= eta) & (abs(cols - line) <= 7)
+                fire = bool(
+                    np.any(
+                        can_hit
+                        & (abs(heights - (y + 1.5)) <= 5 + 0.3 * abs(vy))
+                    )
+                )
+
+        if self._bobo is not None and top < 138:
+            # Near the ceiling a fresh bomb can hit us before we
+            # see it. Trace it back from each position we could fly
+            # through. Could Bobo have dropped one there, then?
+            drop = _TIME - (ys - 48) / self._fall
+            origin = reflect(self._bobo + (drop + 0.125) * self._drift, 12, 134)
+            possible = drop >= max(-1.0, self._reload - 0.5)
+            # Allow for Bobo changing course, but price these guesses
+            # below a bomb we've actually seen.
+            close = 10 + 8 * np.maximum(0, drop) - abs(origin - xs)
+            hazard = np.where(possible, np.minimum(5, close), 0)
+            np.maximum(risk, hazard.max(0), out=risk)
         loss = risk**3 + outbound[0] + 0.7 * outbound[1]
         dx1, dy1 = _MOVES[loss.argmin() // 9]
         return int(dx1), int(dy1), fire
