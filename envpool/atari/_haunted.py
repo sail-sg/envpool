@@ -22,7 +22,7 @@ from typing import NamedTuple
 import numpy as np
 
 from envpool.atari._controller import NOOP, Atari, direction, with_fire
-from envpool.atari._paths import distances
+from envpool.atari._paths import Links, distances
 from envpool.atari._vision import coverage, glyph_reader, groups, read_display
 
 # On our survey of the four floors, one step was a column horizontally
@@ -207,11 +207,11 @@ def _reach(x: float, y: float) -> np.ndarray:
 
 
 @cache
-def _plan() -> tuple[np.ndarray, np.ndarray]:
+def _plan() -> tuple[np.ndarray, Links]:
     pad = np.arange(-6, 6)[:, None, None]  # Leave room for the player.
     vacant = _stripe(_X + pad).min(0) > _walls(_Y + pad).max(0)
     space = np.tile(vacant & (_Y > -120) & (_Y < 136), (4, 1, 1))
-    up = np.zeros_like(space)
+    steps = []
 
     def landing(x: int, y: int, first: int, count: int) -> None:
         if 0 < x < 160:
@@ -226,9 +226,11 @@ def _plan() -> tuple[np.ndarray, np.ndarray]:
     for k, stairs in enumerate(((nw, se), (ne, sw, west), (nw, se, east))):
         for x, y in stairs:
             landing(x, y, k, 2)
-            up[_cell((x, y, k))] = True
+            lower = np.ravel_multi_index(_cell((x, y, k)), space.shape)
+            steps.append((lower, lower + vacant.size))
     landing(*_DOOR, 1)
-    return space, up
+    landings = np.array(steps)
+    return space, Links(landings.ravel(), landings[:, ::-1].ravel())
 
 
 def _walk(
@@ -238,7 +240,7 @@ def _walk(
     scepter: _Place | None,
     targets: Iterable[_Place],
 ) -> int:
-    space, up = _plan()
+    space, stairs = _plan()
     goals = np.zeros_like(space)
     for p in targets:
         goals[_cell(p)] = True
@@ -254,7 +256,7 @@ def _walk(
         clear[k] = np.minimum(clear[k], _reach(x, y))
     for margin in (18, 12, 8, 0):
         miles = distances(
-            base & (clear >= margin) if margin else space, goals, up
+            base & (clear >= margin) if margin else space, goals, stairs
         )[floor]
         options = near & (miles < 255)
         if options.any():

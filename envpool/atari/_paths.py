@@ -44,33 +44,70 @@ def walks(neighbors: np.ndarray, start: list[int], length: int) -> np.ndarray:
     return paths
 
 
+def _bitmap(mask: np.ndarray) -> int:
+    return int.from_bytes(np.packbits(mask, bitorder="little"), "little")
+
+
+class Links:
+    """One-step connections such as stairs or tunnels."""
+
+    def __init__(self, depart: np.ndarray, arrive: np.ndarray) -> None:
+        """Use flat cell indices. For a two-way trip, supply both edges."""
+        self._ends = 0
+        self._from: dict[int, int] = {}
+        for a, b in zip(depart.tolist(), arrive.tolist(), strict=True):
+            self._ends |= 1 << b
+            self._from[b] = self._from.get(b, 0) | (1 << a)
+
+    def predecessors(self, reached: int) -> int:
+        """Places from which we can reach this layer in one move."""
+        cells = 0
+        pending = reached & self._ends
+        # Each landing is visited at most once in the whole search.
+        while pending:
+            end = pending.bit_length() - 1
+            cells |= self._from[end]
+            pending ^= 1 << end
+        return cells
+
+
+# Use one bit per map cell in the search. Eight bitmaps hold the result.
+_POWERS = np.array([1 << k for k in range(8)], np.uint8)
+_BITS = [tuple(k for k in range(8) if depth & (1 << k)) for depth in range(256)]
+
+
 def distances(
-    space: np.ndarray, goal: np.ndarray, stairs: np.ndarray | None = None
+    space: np.ndarray, goal: np.ndarray, links: Links | None = None
 ) -> np.ndarray:
     """Count eight-way steps to the nearest goal, up to 254.
 
     Use boolean masks with a closed border so the shifts below can't wrap
-    around the map. On a multi-floor map (floor, y, x), mark each stair's
-    lower landing. One step takes you up or down at the same (y, x).
+    around the map. Unreachable cells have distance 255.
     """
-    stride = 8 * space.shape[-1]
-    level = stride * space.shape[-2]
-    up = int.from_bytes(stairs.tobytes(), "little") if stairs is not None else 0
-    free = int.from_bytes(space.tobytes(), "little")
-    front = int.from_bytes(goal.tobytes(), "little") & free
-    costs = (1 << (8 * space.size)) - 1
-    for update in range(255, 0, -1):
+    stride = space.shape[-1]
+    free = _bitmap(space)
+    front = _bitmap(goal) & free
+    saved = [0] * 8
+    # Write 255 - distance, so unvisited cells can start at zero.
+    for savings in range(255, 0, -1):
         if not front:
             break
-        costs -= front * update  # Write the whole layer at once.
+        for bit in _BITS[savings]:
+            saved[bit] |= front
         free ^= front
-        span = front >> 8 | front | front << 8
+        span = front >> 1 | front | front << 1
         neighbors = span >> stride | span | span << stride
-        if up:
-            neighbors |= ((front & up) << level) | ((front >> level) & up)
+        if links is not None:
+            neighbors |= links.predecessors(front)
         front = neighbors & free
-    result = costs.to_bytes(space.size, "little")
-    return np.frombuffer(result, np.uint8).reshape(space.shape)
+    width = (space.size + 7) // 8
+    bits = b"".join(k.to_bytes(width, "little") for k in saved)
+    planes = np.frombuffer(bits, np.uint8).reshape(8, width)
+    bits_by_cell = np.unpackbits(planes, axis=1, bitorder="little")
+    # Label eight cells at a time. The weighted sum for each cell
+    # fits in its own byte, so there's no carry into the next one.
+    values = (_POWERS @ bits_by_cell.view(np.uint64)).view(np.uint8)
+    return (255 - values[: space.size]).reshape(space.shape)
 
 
 @dataclass(frozen=True)
