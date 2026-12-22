@@ -230,6 +230,7 @@ class SpriteLocator:
         """
         rows, self.dy = _alignments(height, photos.shape[1])
         cols, self.dx = _alignments(160, photos.shape[2])
+        self.weights = rows, cols
         atlas = (
             rows.swapaxes(1, 2)[:, None, None] @ photos @ cols[None, :, None]
         )
@@ -269,6 +270,21 @@ class SpriteLocator:
         self.keys, self.ids = divmod(np.unique(entries[varied]), n)
         self.starts = np.zeros(65536, bool)
         self.starts[self.keys >> 16] = True
+
+    def project(
+        self, photo: np.ndarray, left: int, top: int
+    ) -> tuple[slice, slice, np.ndarray]:
+        """Print a pose of the same size at a known TV position.
+
+        Return row and column slices and their grayscale values at
+        observation scale. Keep the whole photo on screen.
+        """
+        rows, cols = self.weights
+        y = (top * 84 + self.height - 1) // self.height
+        x = (left * 84 + 159) // 160
+        ink = rows[top % len(rows)].T @ photo @ cols[left % len(cols)]
+        h, w = ink.shape
+        return slice(y, y + h), slice(x, x + w), ink
 
     def __call__(
         self, image: np.ndarray

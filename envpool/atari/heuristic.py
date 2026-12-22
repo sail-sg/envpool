@@ -62,6 +62,7 @@ from envpool.atari._pyramid import MontezumaRevenge
 from envpool.atari._road import Enduro
 from envpool.atari._robotank import Robotank
 from envpool.atari._skiing import Skiing
+from envpool.atari._star_gunner import StarGunner
 from envpool.atari._surround import Surround
 from envpool.atari._tennis import Tennis
 from envpool.atari._tetris import Tetris
@@ -130,4 +131,5 @@ GAMES: tuple[type[Atari], ...] = (
     ChopperCommand,
     Assault,
     Backgammon,
+    StarGunner,
 )

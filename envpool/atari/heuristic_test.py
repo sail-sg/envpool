@@ -26,7 +26,13 @@ import envpool.atari.registration  # noqa: F401
 from envpool.atari._card_table import Play, table
 from envpool.atari._entombed import DIGITS
 from envpool.atari._road import RaceResult
-from envpool.atari._vision import coverage, print_glyphs, read_display, spans
+from envpool.atari._vision import (
+    boxes,
+    coverage,
+    print_glyphs,
+    read_display,
+    spans,
+)
 from envpool.atari.heuristic import (
     Adventure,
     AirRaid,
@@ -77,6 +83,7 @@ from envpool.atari.heuristic import (
     Skiing,
     SpaceInvaders,
     SpaceWar,
+    StarGunner,
     Surround,
     Tennis,
     Tetris,
@@ -311,6 +318,20 @@ def _split_aliens(obs: np.ndarray) -> bool:
         if len(ships) >= 2 and ships[-1, 0] - ships[0, 1] > 8:
             return True
     return False
+
+
+def _second_swarm(obs: np.ndarray) -> bool:
+    # In wave two, pooling reveals both alternating aliens at
+    # once. Their tall bodies are brighter than our ship (128).
+    sky = obs[-1, 19:75]
+    return (
+        sum(
+            sky[y : y + h, x : x + w].max() > 130
+            for x, y, w, h in boxes(sky > 0)
+            if 4 <= w <= 7 and 5 <= h <= 6
+        )
+        >= 2
+    )
 
 
 def _next_wave(obs: np.ndarray) -> bool:
@@ -741,6 +762,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             (VideoPinball, _flipper_save, 2000, 200),
             # Ten kills worth 21 points in each of the first four waves.
             (Assault, _split_aliens, 840, 1024),
+            (StarGunner, _second_swarm, 4000, 900),
             (ChopperCommand, _next_wave, 2500, 1100),
             (WizardOfWor, _second_dungeon, 1500, 600),
         )
