@@ -69,6 +69,7 @@ from envpool.atari.heuristic import (
     Pooyan,
     PrivateEye,
     Qbert,
+    Robotank,
     Seaquest,
     Skiing,
     SpaceInvaders,
@@ -252,6 +253,15 @@ def _both_towers(_: np.ndarray, last: np.ndarray) -> bool:
 def _two_carrots(_: np.ndarray, last: np.ndarray) -> bool:
     # Look for orange roots under the leaves in the three beds.
     return bool((last[170, (64, 80, 96), 1] == 83).sum() >= 2)
+
+
+def _squadron(obs: np.ndarray) -> bool:
+    # Five lines, from ENEMY to 1 TANK, with a blank row between them.
+    rows = obs[-1, 23:50, 31:53].max(1)
+    return bool(
+        (rows[[1, 6, 11, 17, 23]] >= 55).all()
+        and not rows[[4, 9, 15, 20, 26]].any()
+    )
 
 
 def _second_dungeon(obs: np.ndarray) -> bool:
@@ -687,6 +697,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             (MrDo, _third_field, 6800, 1800),
             (Pooyan, _past_boulder, 3300, 2200),
             (Gravitar, _second_system, 8000, 1024),
+            (Robotank, _squadron, 12, 1100),
             (Frogger, _five_homes, 480, 550),
             (WizardOfWor, _second_dungeon, 1500, 600),
         )
