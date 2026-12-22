@@ -83,6 +83,7 @@ from envpool.atari.heuristic import (
     VideoCheckers,
     VideoChess,
     VideoCube,
+    VideoPinball,
     WizardOfWor,
     WordZapper,
 )
@@ -268,6 +269,17 @@ def _second_dungeon(obs: np.ndarray) -> bool:
     # The second map has two short walls hanging from the ceiling.
     f = obs[-1]
     return bool((f[11:14, 26] > 50).all() and (f[11:14, 57] > 50).all())
+
+
+def _flipper_save(obs: np.ndarray) -> bool:
+    # On the same side, see the ball near the drain, the white flipper
+    # raised, then the ball back up the table.
+    for x in (32, 42):
+        if obs[-2, 71:73, x : x + 10].max() > 110:
+            before, _, now = obs[-3:, 59:70, x : x + 10]
+            if before[-3:].any() and now[:4].any() and not now[-3:].any():
+                return True
+    return False
 
 
 def _five_homes(obs: np.ndarray) -> bool:
@@ -698,6 +710,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             (Pooyan, _past_boulder, 3300, 2200),
             (Gravitar, _second_system, 8000, 1024),
             (Robotank, _squadron, 12, 1100),
+            (VideoPinball, _flipper_save, 2000, 200),
             (Frogger, _five_homes, 480, 550),
             (WizardOfWor, _second_dungeon, 1500, 600),
         )
