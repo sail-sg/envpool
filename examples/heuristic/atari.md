@@ -1382,79 +1382,86 @@ bazel test //envpool/atari:heuristic_test --test_filter='*bank_prize*'
 
 ## Would you turn the car around?
 
-Look at the hat in the last column. Would you head for the precinct
-in both games?
+One of these detectives is on the wrong street. Both clocks read
+2:44 and both scores still read 1,100. Which jump earned 15,000?
 
-![In the second game, the hat was missing one step ago.](yellow-hat.png)
+![Both jumped. Only the street on the right ends in a yellow barricade.](cash-window.png)
 
-In the bottom row, we skipped a single jump. The dagger hit, the
-prisoner escaped and the hat started blinking. **−25,000**. Watch for
-the blink across all four frames and you can make one turn to the left
-and catch him again for **+25,000**. We also tried this with just the
-latest frame. That player got him back too, after changing direction on
-the stick 17 times.
-
-Here’s how to earn all **100,800** on a [Case 1](https://www.atariage.com/2600/manuals_old/private_eye.html)
-patrol. We consulted the [Case 1 map in the booklet](https://www.digitpress.com/library/manuals/atari2600/private%20eye.pdf#page=2)
-while planning this route.
-
-Start at the precinct. Each dot or symbol between barricades
-is one block. At A or B, press ↑ to come out at the same letter on the
-other street. Jump at all eight ? windows for 100 each.
+Where did we find the cash? Use our map. Each mark between barricades
+is a block. Hold ↑ at A or B to cross to the matching alley.
 
 ```text
-        6 Precinct      4 Bank         1 Gun
-           +25k          +20k           +5k
-             │             │             │
-     ║ A─?─·─●─B─?─·─?─·─?─●─?─·─?─·─?─·─● ║
+          Police                Bank                  Gun
+           +25k                 +20k                  +5k
+             │                    │                    │
+  ║ A──?──·──●──B──?──·──?──·──?──●──?──·──?──·──?──·──● ║
 
-  5 Le Fiend    2 Gun store 3 Cash
-     +25k          +10k      +15k
-       │             │         │
-     ║ ●─·─·─B─·─·─·─●─?─A─·─·─● ║
+  ║ ●──·──·──B──·──·──·──●──?──A──·──·──● ║
+    │                    │              │
+ Arrest              Gun store        Cash
+  +25k                 +10k           +15k
 ```
 
-Try the first ? just past B on the top street. Jump the pothole at
-full speed. As soon as your wheels touch down, jump again and release
-the stick. You’ll reach the window before you drive past it.
-
-**Check the last step.** The screen still reads 76,800 as the booking
-reward comes in. Add that 25,000 to get **101,800** including your
-starting 1,000. That matches the human world record listed in
-[GDI’s table](https://easychair.org/publications/preprint/w8wP/open#page=60).
-
-[PrivateEye](../../envpool/atari/_detective.py) closed the case for full
-points on [all 30 openings](#replay-the-same-opening), on both sticks.
-The final clock reads 0:35. Skip the first → + FIRE on the way back
-with the prisoner (the bottom row) and you finish with 0:30 and the
-same score. Both sets of games matched ALE at every step.
+We used the [booklet map](https://www.digitpress.com/library/manuals/atari2600/private%20eye.pdf#page=2)
+for our first policy. To plan a quicker patrol we drove up and down
+both streets. At each marked window we tried the same approach twice.
+Pressing FIRE earned the reward. Each ? paid 100.
 
 <details>
-<summary>Reproduce the two decisions in the picture</summary>
+<summary>Look along the road</summary>
 
-On Linux x86-64 this prints the brightest pixel in each of the four
-hat images, the player's decision and the final result.
+See the yellow barricade on the right? That's the cash window at the
+end of the street. Get the cash first, via A, and you can bank it on
+the way to the gun. With no opening wait that saved us 180 decisions.
+
+At A we thought we'd turned because the car narrowed to six dark
+pixels. But look at tire height (row 67). All six are still on the
+road. We replayed the turn one TV frame at a time. Holding ↑ for one
+extra frame got us to the cash window. Every other button press matched.
+
+</details>
+
+### Back to the precinct
+
+Think you still have Le Fiend? His hat is lit in both games.
+
+![One step ago the hat in game B was missing.](yellow-hat.png)
+
+In B we skipped a jump. A dagger hit, we lost 25,000 and his hat
+started blinking. Turn left and you can catch him again for +25,000.
+
+Count the last reward. The screen still reads 76,800 as you receive
+25,000 for the booking. That's **101,800** including your starting
+1,000, matching the human record listed in [GDI](https://easychair.org/publications/preprint/w8wP/open#page=60).
+
+<details>
+<summary>Try both mistakes</summary>
+
+Now let the [player](../../envpool/atari/_detective.py) look where it
+is after you miss a press. On Linux x86-64 it found the alley again
+and finished nine decisions late. Letting Le Fiend escape cost 76.
+Both patrols still earned the full episode return of **100,800**.
 
 ```python
+from envpool.atari._controller import NOOP, RIGHT
 from envpool.atari.heuristic import PrivateEye
-from envpool.atari._controller import RIGHT
 
 
-class TakeTwo(PrivateEye):
-    miss = False
+def miss_a_press(when, substitute):
+    car = PrivateEye()
 
-    def move(self, obs, step):
-        key = super().move(obs, step)
-        if step == 2075:
-            hat = obs[:, 15:19, 73:79].max((1, 2))
-            print(hat, "right" if key == RIGHT else "left")
-        return RIGHT if self.miss and step == 2066 else key
+    def drive(obs, step):
+        buttons = car(obs, step)
+        if step == when:
+            buttons.fill(substitute)
+        return buttons
+
+    return car.evaluate([8347], drive)[0]
 
 
-player = TakeTwo()
-print(*player.evaluate([32140124]))
-player.miss = True
-print(*player.evaluate([32140124]))
+print(*PrivateEye().evaluate([8347]))
+print(miss_a_press(125, NOOP))
+print(miss_a_press(1881, RIGHT))
 ```
 
 </details>
