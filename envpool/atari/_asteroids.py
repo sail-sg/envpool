@@ -30,20 +30,22 @@ from envpool.atari._controller import (
     direction,
     with_fire,
 )
-from envpool.atari._vision import SpriteLocator, associate, boxes, coverage
+from envpool.atari._vision import (
+    SpriteLocator,
+    associate,
+    bitmap,
+    boxes,
+    coverage,
+)
 
 # The sixteen attitudes clockwise from twelve o'clock.
-_CODE = np.unpackbits(
-    np.frombuffer(
-        bytes.fromhex(
-            "101038387c 040c1c3c0c 020c3c1808 00027c3830"
-            " 20383f3820 30387c0200 08183c0c02 0c3c1c0c04"
-            " 3e1c1c0808 303c383020 10183c3040 0c1c3e4000"
-            " 041cfc1c04 00403e1c0c 40303c1810 2030383c30"
-        ),
-        dtype=np.uint8,
-    )
-).reshape(16, 5, 8)
+_CODE = bitmap(
+    "101038387c 040c1c3c0c 020c3c1808 00027c3830"
+    " 20383f3820 30387c0200 08183c0c02 0c3c1c0c04"
+    " 3e1c1c0808 303c383020 10183c3040 0c1c3e4000"
+    " 041cfc1c04 00403e1c0c 40303c1810 2030383c30",
+    (16, 5, 8),
+)
 _HULL = np.pad(np.repeat(_CODE, 2, axis=1), ((0, 0), (4, 4), (3, 3))) * 161
 
 

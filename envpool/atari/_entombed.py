@@ -29,7 +29,13 @@ from envpool.atari._controller import (
     Atari,
     with_fire,
 )
-from envpool.atari._vision import SpriteLocator, coverage, glyph_reader, groups
+from envpool.atari._vision import (
+    SpriteLocator,
+    bitmap,
+    coverage,
+    glyph_reader,
+    groups,
+)
 
 type _Point = tuple[float, float]
 type _Track = tuple[float, float, float, float]
@@ -75,10 +81,7 @@ _tens, _ones, _section = (
 @cache
 def _walker() -> SpriteLocator:
     # A moving leg can lose or gain one scanline.
-    poses = bytes.fromhex("20a0f828207058c0 2028f8a02070d018")
-    bits = np.unpackbits(np.frombuffer(poses, np.uint8)).reshape(2, 8, 8)[
-        :, :, :5
-    ]
+    bits = bitmap("20a0f828207058c0 2028f8a02070d018", (2, 8, 8))[:, :, :5]
     photos = [np.pad(bits, ((0, 0), (0, 1), (0, 0)))]
     for i in range(8):
         photos.append(np.insert(bits, i, bits[:, i], axis=1))

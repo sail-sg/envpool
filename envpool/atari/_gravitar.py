@@ -29,17 +29,17 @@ from envpool.atari._controller import (
     UP,
     JoystickSequence,
 )
-from envpool.atari._vision import coverage
+from envpool.atari._vision import bitmap, coverage
 
 # Silhouettes photographed while turning in place. Heading zero points
 # down. Each click left advances one of the 16 headings.
-_HULL = bytes.fromhex(
+_TILES = bitmap(
     "001c1c0808080808 00041c0c04040404 0008183028080404 001010181e262000 "
     "0020203c3c202000 000020261e181010 0004040828301808 00040404040c1c04 "
     "0008080808081c1c 0020202020303820 00202010140c1810 0000046478180808 "
-    "0004043c3c040400 0008081878640400 0010180c14102020 0020383020202020"
+    "0004043c3c040400 0008081878640400 0010180c14102020 0020383020202020",
+    (16, 8, 8),
 )
-_TILES = np.unpackbits(np.frombuffer(_HULL, np.uint8)).reshape(16, 8, 8)
 
 
 def _film(screen: int, period: int, span: int) -> np.ndarray:

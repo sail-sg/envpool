@@ -30,6 +30,7 @@ from envpool.atari._controller import (
 )
 from envpool.atari._vision import (
     associate,
+    bitmap,
     boxes,
     coverage,
     print_tiles,
@@ -55,17 +56,13 @@ _INK = {141: 98, 95: 0, 142: 68}
 
 @lru_cache
 def _photos() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    shapes = np.unpackbits(
-        np.frombuffer(
-            bytes.fromhex(
-                "10103838286c7cfefe5410387c10"
-                "000001071b72fefe3cfccc4c0000"
-                "000020b0f8feff3c783020000000"
-                "0000206c7c3cfef2fa3f0f030000"
-            ),
-            np.uint8,
-        )
-    ).reshape(4, 14, 8)
+    shapes = bitmap(
+        "10103838286c7cfefe5410387c10"
+        "000001071b72fefe3cfccc4c0000"
+        "000020b0f8feff3c783020000000"
+        "0000206c7c3cfef2fa3f0f030000",
+        (4, 14, 8),
+    )
     # Point the same plane south, then mirror the three easterly poses.
     shapes = np.concatenate((shapes, shapes[:1, ::-1], shapes[:0:-1, :, ::-1]))
     pairs = [

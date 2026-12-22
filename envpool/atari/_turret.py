@@ -27,6 +27,7 @@ from envpool.atari._controller import (
 )
 from envpool.atari._vision import (
     associate,
+    bitmap,
     boxes,
     coverage,
     print_tiles,
@@ -71,9 +72,7 @@ def _silhouettes(
     # Both animation frames may be present in a pooled exposure.
     poses = np.zeros((len(gun.poses), 25, 18), np.uint8)
     for patch, (anchor, glyph) in zip(poses, gun.poses, strict=True):
-        light = np.unpackbits(
-            np.frombuffer(bytes.fromhex(glyph), np.uint8)
-        ).reshape(-1, 8)
+        light = bitmap(glyph, (-1, 8))
         patch[7 : 7 + len(light), 8 - anchor : 16 - anchor] = light * gun.gray
     if laser.dock is not None:
         # When the previous shot clears, a new round appears in

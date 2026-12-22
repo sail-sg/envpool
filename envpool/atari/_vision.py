@@ -102,6 +102,12 @@ def print_tiles(
     return y[:, :, None], x[:, None, :], stamps
 
 
+def bitmap(ink: bytes | str, shape: tuple[int, ...]) -> np.ndarray:
+    """Read a row-major monochrome image, most significant bit first."""
+    packed = bytes.fromhex(ink) if isinstance(ink, str) else ink
+    return np.unpackbits(np.frombuffer(packed, np.uint8)).reshape(shape)
+
+
 def print_glyphs(
     glyphs: bytes,
     left: np.ndarray,
@@ -113,7 +119,7 @@ def print_glyphs(
     Return y and x indices entirely inside each box, and the fraction
     of each pixel covered by ink. Ignore pixels shared with other glyphs.
     """
-    bits = np.unpackbits(np.frombuffer(glyphs, np.uint8)).reshape(-1, 8, 8)
+    bits = bitmap(glyphs, (-1, 8, 8))
     return print_tiles(bits, left, top, row_height)
 
 

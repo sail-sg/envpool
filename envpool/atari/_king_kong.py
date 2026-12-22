@@ -48,7 +48,7 @@ from envpool.atari._controller import (
     UP,
     Atari,
 )
-from envpool.atari._vision import _ROUNDING, _print_axis, print_tiles
+from envpool.atari._vision import _ROUNDING, _print_axis, bitmap, print_tiles
 
 type _Point = tuple[int, int]
 type _Pose = tuple[int, int, int]
@@ -542,13 +542,13 @@ def _position(origin: _Point, d: int, n: int, paid: int) -> tuple[_Point, int]:
 @cache
 def _poses() -> np.ndarray:
     # Paired left/right silhouettes observed jumping, walking and climbing.
-    ink = bytes.fromhex(
+    paint = np.array([175, 161, 159, 159, 159, 64, 64], np.uint8)
+    silhouettes = bitmap(
         "38994a3c083c42 1c99523c103c42 38180c0a0c0808 1c183050301010"
         "38180c5a2e0814 1c18305a741028 38184e7a0a382e 1c18725e501c74"
-        "1c98927e183c00 1c19517e183c00 3819497e183c00 38988a7e183c00"
+        "1c98927e183c00 1c19517e183c00 3819497e183c00 38988a7e183c00",
+        (-1, 7, 8),
     )
-    paint = np.array([175, 161, 159, 159, 159, 64, 64], np.uint8)
-    silhouettes = np.unpackbits(np.frombuffer(ink, np.uint8)).reshape(-1, 7, 8)
     return (silhouettes * paint[:, None]).repeat(2, 1)
 
 

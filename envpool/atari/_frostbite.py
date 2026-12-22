@@ -22,7 +22,7 @@ import numpy as np
 
 from envpool.atari._controller import NOOP, Atari, direction, with_fire
 from envpool.atari._paths import bit_range, shift_bits
-from envpool.atari._vision import SpriteLocator, coverage, spans
+from envpool.atari._vision import SpriteLocator, bitmap, coverage, spans
 
 # The odd and even rows start out drifting in opposite directions. Each has three
 # identical floes. On even levels the two halves of a floe move apart.
@@ -214,16 +214,13 @@ _GOOSE, _CLAM, _CRAB, _FISH = range(1, 5)
 @cache
 def _pictures(stride: int) -> tuple[SpriteLocator, np.ndarray]:
     # Two poses each. The others are their reflections.
-    bits = np.frombuffer(
-        bytes.fromhex(
-            "0207fc783060c000 e436fc7830400000 "
-            "3c7effabd5ff7e3c 3c7eab8080d57e3c "
-            "42e7c381bd6aebff 81a5c381bd6aebff "
-            "0cdefd3fffde0c00 9cce7d3f7ecf9c00"
-        ),
-        np.uint8,
+    sprite = bitmap(
+        "0207fc783060c000 e436fc7830400000 "
+        "3c7effabd5ff7e3c 3c7eab8080d57e3c "
+        "42e7c381bd6aebff 81a5c381bd6aebff "
+        "0cdefd3fffde0c00 9cce7d3f7ecf9c00",
+        (4, 2, 8, 8),
     )
-    sprite = np.unpackbits(bits).reshape(4, 2, 8, 8)
     art = np.pad(sprite, ((0, 0), (0, 0), (4, 0), (0, stride)))
     pages, keys = [], []
     for j, color in enumerate((153, 193, 148, 169)):

@@ -20,7 +20,7 @@ from typing import NamedTuple
 
 import numpy as np
 
-from envpool.atari._vision import Cell, fixed_display
+from envpool.atari._vision import Cell, bitmap, fixed_display
 
 # A through K as printed on white card stock, one byte per row.
 _TALL = (
@@ -47,8 +47,7 @@ _WORDS = dict(d="DBLE", s="STAY", h="HIT", x="SPLIT", p="PASS", i="INSR")
 
 
 def _dots(glyphs: str, rows: int = 5, cols: int = 8) -> np.ndarray:
-    bits = np.frombuffer(bytes.fromhex(glyphs), np.uint8)
-    return np.unpackbits(bits).reshape(-1, rows, cols).repeat(2, axis=1)
+    return bitmap(glyphs, (-1, rows, cols)).repeat(2, axis=1)
 
 
 def _style(

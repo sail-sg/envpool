@@ -23,7 +23,7 @@ import numpy as np
 
 from envpool.atari._controller import DOWN, LEFT, NOOP, RIGHT, UP, Atari
 from envpool.atari._paths import bit_range, shift_bits
-from envpool.atari._vision import coverage, fixed_display
+from envpool.atari._vision import bitmap, coverage, fixed_display
 
 # One bit for each possible x at each height. Padding keeps a jump from
 # spilling into the next lane. A jump moves eight screen pixels, even
@@ -150,9 +150,7 @@ _INK = bytes.fromhex(
     "0060c0800000000000a0e00000"  # Tips of the jaws
     "00065cb8f0e0c080d5fff80000"  # Open jaws
 )
-_TILES = np.unpackbits(np.frombuffer(bytes(13) + _INK, np.uint8)).reshape(
-    5, 13, 8
-)
+_TILES = bitmap(bytes(13) + _INK, (5, 13, 8))
 _TILES = 32 + _TILES * np.array([0, 72, 100, 100, 100])[:, None, None]
 _READ = fixed_display((x, 13, ".f*<>", _TILES) for x in range(12, 160, 32))
 

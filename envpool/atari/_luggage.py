@@ -22,7 +22,7 @@ from itertools import product
 import numpy as np
 
 from envpool.atari._controller import EIGHT_WAY, NOOP, Atari, direction
-from envpool.atari._vision import SpriteLocator
+from envpool.atari._vision import SpriteLocator, bitmap
 
 _TINTS = (
     85,
@@ -48,8 +48,7 @@ _EXPOSURES = tuple(product(_TINTS, (-1, 0, 1), range(3)))
 def _scanner() -> SpriteLocator:
     # Photograph of a case, including its handle. A fast, dark case
     # leaves only the overlap of two successive silhouettes.
-    bits = np.frombuffer(bytes.fromhex("7848fcfcfcfcfc"), np.uint8)
-    case = np.unpackbits(bits).reshape(7, 8)[:, :6]
+    case = bitmap("7848fcfcfcfcfc", (7, 8))[:, :6]
     photos = []
     for ink, dx, dy in _EXPOSURES:
         tile = np.full((11, 10), 200, np.uint8)

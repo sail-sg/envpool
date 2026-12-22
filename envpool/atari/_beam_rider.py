@@ -35,7 +35,7 @@ from envpool.atari._controller import (
     with_fire,
 )
 from envpool.atari._turret import fire_from, lanes
-from envpool.atari._vision import associate, boxes, coverage
+from envpool.atari._vision import associate, bitmap, boxes, coverage
 
 
 @lru_cache
@@ -52,9 +52,7 @@ def _pods(row: int, height: int) -> np.ndarray:
         (114, 156, "50507070f8f888"),
     ]:
         if low - 5 <= depth <= high:
-            glyph = np.unpackbits(
-                np.frombuffer(bytes.fromhex(bits), np.uint8)
-            ).reshape(-1, 8)
+            glyph = bitmap(bits, (-1, 8))
             tile = np.pad(glyph, ((3, 0), (1, 1)))
             light = coverage(top + np.arange(len(tile)), 1, 210) * (
                 172 * 84 / 160
