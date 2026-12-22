@@ -40,6 +40,7 @@ from envpool.atari._flags import FlagCapture
 from envpool.atari._freeway import Freeway
 from envpool.atari._frogger import Frogger
 from envpool.atari._golf import MiniatureGolf
+from envpool.atari._gopher import Gopher
 from envpool.atari._gravitar import Gravitar
 from envpool.atari._gunnery import SpaceWar
 from envpool.atari._haunted import HauntedHouse
@@ -118,4 +119,5 @@ GAMES: tuple[type[Atari], ...] = (
     Frogger,
     Trondead,
     WizardOfWor,
+    Gopher,
 )

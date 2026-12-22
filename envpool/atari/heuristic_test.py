@@ -50,6 +50,7 @@ from envpool.atari.heuristic import (
     FlagCapture,
     Freeway,
     Frogger,
+    Gopher,
     Gravitar,
     Hangman,
     HauntedHouse,
@@ -240,6 +241,19 @@ _RANKS = (
 _MATE = np.array(list(_RANKS.replace(" ", ""))) != "."
 
 
+def _both_towers(_: np.ndarray, last: np.ndarray) -> bool:
+    # The towers scroll together, 80 pixels apart. Look for walls
+    # at least 20 pixels high to exclude passing ships and rubble.
+    brick = (last[178:210] != last[140, 0]).any(axis=2)
+    wall = brick.sum(axis=0) >= 20
+    return bool(np.any(wall[:80] & wall[80:]))
+
+
+def _two_carrots(_: np.ndarray, last: np.ndarray) -> bool:
+    # Look for orange roots under the leaves in the three beds.
+    return bool((last[170, (64, 80, 96), 1] == 83).sum() >= 2)
+
+
 def _second_dungeon(obs: np.ndarray) -> bool:
     # The second map has two short walls hanging from the ceiling.
     f = obs[-1]
@@ -400,21 +414,6 @@ class AtariHeuristicTest(parameterized.TestCase):
             )
 
         check_heuristic(policy, (20896, 18271), check_render=judge)
-
-    @parameterized.named_parameters(_players((AirRaid,), noop_max=0))
-    def test_defend_city(self, player: AirRaid) -> None:
-        """Score 1,000 points while both towers still have upper floors."""
-
-        def judge(run: Episode, first: np.ndarray, last: np.ndarray) -> None:
-            # The towers scroll together, 80 pixels apart. Look for walls
-            # at least 20 pixels high to exclude passing ships and rubble.
-            brick = (last[178:210] != last[140, 0]).any(axis=2)
-            wall = brick.sum(axis=0) >= 20
-            self.assertTrue(np.any(wall[:80] & wall[80:]), run)
-            self.assertGreaterEqual(run.score, 1000, run)
-            self.assertEqual(run.outcome, "time_limit", run)
-
-        check_heuristic(player, 2, check_render=judge, max_episode_steps=400)
 
     @parameterized.named_parameters(_players((Bowling,)))
     def test_last_pin(self, player: Bowling) -> None:
@@ -1042,9 +1041,8 @@ class AtariHeuristicTest(parameterized.TestCase):
 
     @parameterized.named_parameters(
         *_players(
-            # Game, second seed, return, expected finish. For some games
-            # we can read this directly from the final observation. For
-            # others (e.g., the K in KO) use the native render.
+            # Game, second seed, return (or bounds), expected finish.
+            # Use the native render for details such as the K in KO.
             (Tennis, 2, 24, ("00", "60"), _set_score),
             (Surround, 2, 10, True, _ten_to_zero),
             (Boxing, 2, 100, (" 0", "K0"), _boxing_result),
@@ -1078,10 +1076,14 @@ class AtariHeuristicTest(parameterized.TestCase):
                 lambda _, last: TicTacToe3d.shows_four_x(last),
             ),
             (VideoCheckers, 12187, 1, "captured_all"),
+            # Waiting to swing until the gopher surfaces still scores 2,480
+            # on seed 4279 (Linux), but leaves only one carrot.
+            (Gopher, 4279, (1400, np.inf), True, _two_carrots, 2016),
             noop_max=30,
         ),
         *_players(
             (Asterix, 2, 400, 8, _prizes, 26),
+            (AirRaid, 1, (1000, np.inf), True, _both_towers, 400),
             noop_max=0,
         ),
     )
@@ -1089,7 +1091,7 @@ class AtariHeuristicTest(parameterized.TestCase):
         self,
         policy: Atari,
         second: int,
-        score: int,
+        score: int | tuple[int, float],
         expected: object,
         read: Callable[[np.ndarray, np.ndarray], object] | None = None,
         steps: int | None = None,
@@ -1108,8 +1110,9 @@ class AtariHeuristicTest(parameterized.TestCase):
             max_episode_steps=steps,
         )
         outcome = "game_over" if steps is None else "time_limit"
+        low, high = score if isinstance(score, tuple) else (score, score)
         for run in runs:
-            self.assertEqual(run.score, score, str(run))
+            self.assertBetween(run.score, low, high, str(run))
             self.assertEqual(
                 run.outcome, outcome if read else expected, str(run)
             )
