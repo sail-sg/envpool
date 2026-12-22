@@ -22,7 +22,7 @@ from typing import NamedTuple
 import numpy as np
 
 from envpool.atari._controller import FIRE, NOOP, Atari, direction, with_fire
-from envpool.atari._vision import SpriteLocator, boxes
+from envpool.atari._vision import SpriteLocator, associate, boxes
 
 
 class _Ship(NamedTuple):
@@ -85,14 +85,10 @@ def _track(previous: list[_Dot], sky: list[_Dot]) -> list[_Dot]:
                 + 2 * (new.alien != old.alien)
             )
             if error <= 16 + 2 * old.unseen:
-                pairs.append((error, i, j, dx / dt, dy / dt))
+                pairs.append((error, i, j, (dx / dt, dy / dt)))
     tracks: list[_Dot] = []
-    matched: set[int] = set()
-    seen: set[int] = set()
-
-    for _, i, j, dx, dy in sorted(pairs):
-        if i in matched or j in seen:
-            continue
+    matched, missing, fresh = associate(len(previous), len(sky), pairs)
+    for i, j, (dx, dy) in matched:
         old, new = previous[i], sky[j]
         blend = 0.55 if old.tracked else 1.0
         tracks.append(
@@ -105,14 +101,11 @@ def _track(previous: list[_Dot], sky: list[_Dot]) -> list[_Dot]:
                 True,
             )
         )
-        matched.add(i)
-        seen.add(j)
-    tracks.extend(new for j, new in enumerate(sky) if j not in seen)
-    tracks.extend(
-        old._replace(unseen=True)
-        for i, old in enumerate(previous)
-        if i not in matched and old.tracked and not old.unseen
-    )
+    tracks.extend(sky[j] for j in fresh)
+    for i in missing:
+        old = previous[i]
+        if old.tracked and not old.unseen:
+            tracks.append(old._replace(unseen=True))
     return tracks
 
 

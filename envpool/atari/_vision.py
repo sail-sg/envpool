@@ -402,3 +402,24 @@ def boxes(
         xs, ys = x[hit], y[hit]
         left, top = int(xs.min()), int(ys.min())
         yield left, top, int(xs.max()) - left + 1, int(ys.max()) - top + 1
+
+
+def associate[T](
+    before: int,
+    after: int,
+    candidates: Iterable[tuple[float, int, int, T]],
+) -> tuple[list[tuple[int, int, T]], list[int], list[int]]:
+    """Match sightings in ascending (error, old index, new index) order.
+
+    Return the matches, missing old indices and unmatched new indices.
+    Each match keeps the measurement supplied in its candidate.
+    """
+    missing = set(range(before))
+    fresh = set(range(after))
+    pairs = []
+    for _, i, j, measurement in sorted(candidates, key=lambda p: p[:3]):
+        if i in missing and j in fresh:
+            pairs.append((i, j, measurement))
+            missing.remove(i)
+            fresh.remove(j)
+    return pairs, sorted(missing), sorted(fresh)
