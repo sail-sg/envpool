@@ -63,6 +63,7 @@ from envpool.atari.heuristic import (
     Freeway,
     Frogger,
     Frostbite,
+    Galaxian,
     Gopher,
     Gravitar,
     Hangman,
@@ -77,6 +78,7 @@ from envpool.atari.heuristic import (
     MrDo,
     MsPacman,
     Othello,
+    Phoenix,
     Pitfall,
     Pitfall2,
     Pong,
@@ -345,6 +347,18 @@ def _over_city(obs: np.ndarray) -> bool:
         and np.ptp(roofs) > 0
         and np.array_equal(roofs[:42], roofs[42:])
     )
+
+
+def _second_wave(obs: np.ndarray) -> bool:
+    # The 2 in the wave counter has a bottom-left stroke.
+    return bool(obs[-1, 77, 72] > 128)
+
+
+def _pilot_down(obs: np.ndarray) -> bool:
+    # After the pilot explodes, look for white between the two wings.
+    f = obs[-1, 20:64]
+    wings = (f[:, 37] == 157) & (f[:, 46] == 157)
+    return bool(wings.sum() >= 3 and (f[wings, 41:43] == 236).all())
 
 
 def _fifth_ship(obs: np.ndarray) -> bool:
@@ -822,6 +836,8 @@ class AtariHeuristicTest(parameterized.TestCase):
             (ChopperCommand, _next_wave, 2500, 1100),
             (WizardOfWor, _second_dungeon, 1500, 600),
             (Asteroids, _fifth_ship, 5000, 640),
+            (Galaxian, _second_wave, 1280, 840),
+            (Phoenix, _pilot_down, 6520, 1120),
         )
     )
     def test_milestone(

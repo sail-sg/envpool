@@ -196,6 +196,7 @@ class Turret(Atari):
     field: tuple[slice, slice]
     fall = 6.4
     drift = 12.0
+    dive_spread = 0.0
     alternate = False
     margin = 7
     lead = 5
@@ -328,9 +329,13 @@ class Turret(Atari):
         close = y + h + np.maximum(2, vy) * (_STEPS + 1) >= self.gun.top - 16
         if not close.any():
             return np.zeros((_STEPS, 3, len(sites)))
-        x, y, w, h, _, u, v = scene[:, close]
+        x, y, w, h, ship, u, v = scene[:, close]
         path = (sites + _FRAMES * _KEYS).clip(self.gun.left, self.gun.right)
         across = abs(x + u * _TIME - path[:, :, :, None]) - w
+        if self.dive_spread:
+            # Leave room on either side of the extrapolated dive.
+            # A ship can speed up or turn before crossing our row.
+            across -= self.dive_spread * _TIME * ship
         radius = len(bytes.fromhex(self.gun.poses[0][1])) / 2
         above = abs(y + v * _TIME - (self.gun.top + radius)) - h - radius
         miss = np.maximum(across, above).min(axis=(1, 4))
@@ -410,6 +415,21 @@ class Turret(Atari):
             return self._press(0, True)
         side, pull, _ = self._plan()
         return self._press(side, pull)
+
+
+class Galaxian(Turret):
+    """Line up early on a diver and let it fly into our beam."""
+
+    task = "Galaxian-v5"
+    gun = Mount(170, 236, ((4, "183c5a183c1899bdffffdb998181"),), 20, 140)
+    laser = Laser(167, 3, 167, 6, 2, -1, dock=167)
+    field = (slice(7, 74), slice(9, 75))
+    # Bombs fall straight down. Only the ships gain sideways speed.
+    drift = 0.0
+    fall = 5.0
+    margin = 4
+    defer = 1
+    dive_spread = 2.6
 
 
 @lru_cache

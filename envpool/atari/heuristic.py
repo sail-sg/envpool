@@ -60,6 +60,7 @@ from envpool.atari._maze import MsPacman
 from envpool.atari._numbers import BasicMath, HumanCannonball
 from envpool.atari._othello import Othello
 from envpool.atari._paddle import Breakout, Pong
+from envpool.atari._phoenix import Phoenix
 from envpool.atari._pitfall import Pitfall, Pitfall2
 from envpool.atari._pooyan import Pooyan
 from envpool.atari._pyramid import MontezumaRevenge
@@ -71,7 +72,7 @@ from envpool.atari._surround import Surround
 from envpool.atari._tennis import Tennis
 from envpool.atari._tetris import Tetris
 from envpool.atari._turmoil import Turmoil
-from envpool.atari._turret import DemonAttack
+from envpool.atari._turret import DemonAttack, Galaxian
 from envpool.atari._video_cube import VideoCube
 from envpool.atari._video_pinball import VideoPinball
 from envpool.atari._wizard_of_wor import WizardOfWor
@@ -142,4 +143,6 @@ GAMES: tuple[type[Atari], ...] = (
     Defender,
     DemonAttack,
     Asteroids,
+    Galaxian,
+    Phoenix,
 )
