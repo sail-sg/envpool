@@ -22,6 +22,7 @@ from typing import NamedTuple
 import numpy as np
 
 from envpool.atari._controller import DOWN, LEFT, NOOP, RIGHT, UP, Atari
+from envpool.atari._paths import bit_range, shift_bits
 from envpool.atari._vision import coverage, fixed_display
 
 # One bit for each possible x at each height. Padding keeps a jump from
@@ -50,22 +51,14 @@ _SPEED = (
 )
 
 
-def _strip(a: int, b: int) -> int:
-    return (1 << b) - (1 << a)
-
-
-def _shift(x: int, n: int) -> int:
-    return x << n if n >= 0 else x >> -n
-
-
 def _motion(t: int, v: int) -> int:
     pixels = -(-t // (8 // abs(v)))
     return pixels if v > 0 else -pixels
 
 
 def _repeat(width: int, *starts: int) -> int:
-    strip = sum(_strip(x, x + width) for x in starts)
-    strip = (strip | strip >> 160) & _strip(0, 160)
+    strip = sum(bit_range(x, x + width) for x in starts)
+    strip = (strip | strip >> 160) & bit_range(0, 160)
     return strip | strip << 160 | strip << 320
 
 
@@ -183,8 +176,8 @@ def _snake(f: np.ndarray) -> int:
 
 # Safe to ride on the tail. Leave the front of the crocodile clear.
 _CROC_AND_LOG = _repeat(20, 37) | _repeat(32, 117)
-_BANK = _strip(11, 143)
-_INNER = _strip(8, 144)
+_BANK = bit_range(11, 143)
+_INNER = bit_range(8, 144)
 _Front = tuple[int, ...]
 
 
@@ -218,16 +211,16 @@ class _Hop(NamedTuple):
             row = 6
         else:
             return bits
-        affected = bits & _strip(row * _W, (row + 1) * _W)
-        return (bits ^ affected) | _shift(affected, direction)
+        affected = bits & bit_range(row * _W, (row + 1) * _W)
+        return (bits ^ affected) | shift_bits(affected, direction)
 
     def land(self, bits: int, button: int) -> int:
         if not bits:
             return 0
-        target = self._boarding(_shift(bits, _JUMPS[button]), button, 1)
+        target = self._boarding(shift_bits(bits, _JUMPS[button]), button, 1)
         after = 0
         for safe, drift in self.drifts:
-            after |= _shift(target & safe, drift)
+            after |= shift_bits(target & safe, drift)
         return after
 
     def forward(self, positions: _Front) -> _Front:
@@ -240,8 +233,8 @@ class _Hop(NamedTuple):
             origin = 0
             if wins[i]:
                 for safe, drift in self.drifts:
-                    origin |= _shift(wins[i], -drift) & safe
-                origin = _shift(self._boarding(origin, i, -1), -dx)
+                    origin |= shift_bits(wins[i], -drift) & safe
+                origin = shift_bits(self._boarding(origin, i, -1), -dx)
             good.append(origin)
         return tuple(good)
 
@@ -351,7 +344,9 @@ class Frogger(Atari):
                 positions = field >> (160 - (first + offsets[j]) % 160)
                 if row <= 5:
                     # Cover both landing and the next chance to jump.
-                    positions |= _shift(positions, _motion(t + 5, v) - first)
+                    positions |= shift_bits(
+                        positions, _motion(t + 5, v) - first
+                    )
                     allowed = _INNER & ~positions
                     dx = 0
                 else:
@@ -362,7 +357,7 @@ class Frogger(Atari):
             avoid = 0
             if self._stage >= 3:
                 x = (snake + _motion(frame, speed[-1])) % 160
-                avoid = _strip(max(0, x - 19), min(160, x + 16)) << (6 * _W)
+                avoid = bit_range(max(0, x - 19), min(160, x + 16)) << (6 * _W)
             if self._stage >= 4:
                 # The snake on the long log slithers from end to end.
                 center = (59 + _motion(frame, speed[7]) + offsets[7]) % 160
@@ -373,9 +368,9 @@ class Frogger(Atari):
                         else max(114, 2 * center - 160)
                     )
                     gap = 13 if self._stage >= 9 else 12
-                    avoid |= _strip(max(0, x - gap - 5), min(160, x + gap)) << (
-                        9 * _W
-                    )
+                    avoid |= bit_range(
+                        max(0, x - gap - 5), min(160, x + gap)
+                    ) << (9 * _W)
             yield _Hop(
                 tuple((mask & ~avoid, dx) for dx, mask in safe.items()),
                 t % 4 == 2,

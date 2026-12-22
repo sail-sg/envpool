@@ -61,6 +61,7 @@ from envpool.atari.heuristic import (
     FlagCapture,
     Freeway,
     Frogger,
+    Frostbite,
     Gopher,
     Gravitar,
     Hangman,
@@ -297,6 +298,15 @@ def _second_dungeon(obs: np.ndarray) -> bool:
     # The second map has two short walls hanging from the ceiling.
     f = obs[-1]
     return bool((f[11:14, 26] > 50).all() and (f[11:14, 57] > 50).all())
+
+
+def _entered_igloo(obs: np.ndarray) -> bool:
+    # The floes stop drifting during the entry bonus. Catch the
+    # last block disappearing as the game pays for the house.
+    before, after = obs[-2:, 21, 60] != obs[-2:, 21, 10]
+    return bool(
+        before and not after and np.array_equal(obs[0, 32:72], obs[2, 32:72])
+    )
 
 
 def _flipper_save(obs: np.ndarray) -> bool:
@@ -795,6 +805,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             (Pooyan, _past_boulder, 3300, 2200),
             (Gravitar, _second_system, 8000, 1024),
             (Robotank, _squadron, 12, 1100),
+            (Frostbite, _entered_igloo, 320, 340),
             (VideoPinball, _flipper_save, 2000, 200),
             # Ten kills worth 21 points in each of the first four waves.
             (Assault, _split_aliens, 840, 1024),

@@ -44,6 +44,16 @@ def walks(neighbors: np.ndarray, start: list[int], length: int) -> np.ndarray:
     return paths
 
 
+def bit_range(start: int, stop: int) -> int:
+    """Mark positions from start up to, but excluding, stop."""
+    return (1 << stop) - (1 << start)
+
+
+def shift_bits(mask: int, offset: int) -> int:
+    """Move every marked position by a signed offset."""
+    return mask << offset if offset >= 0 else mask >> -offset
+
+
 def _bitmap(mask: np.ndarray) -> int:
     return int.from_bytes(np.packbits(mask, bitorder="little"), "little")
 
