@@ -81,6 +81,7 @@ from envpool.atari.heuristic import (
     Koolaid,
     Krull,
     KungFuMaster,
+    LaserGates,
     LostLuggage,
     MarioBros,
     MiniatureGolf,
@@ -472,6 +473,12 @@ def _back_at_the_wedding(obs: np.ndarray) -> bool:
         and (aisle[61:66, 37:43] > 92).sum() >= 6  # Colwyn
         and (aisle[64:67, 44:47] > 100).sum() >= 7  # Lyssa's skirt
     )
+
+
+def _shields_intact(obs: np.ndarray) -> bool:
+    # The shield bar is full at least seven ticks into the countdown.
+    f = obs[-1]
+    return bool(f[65, 45] >= 48 and f[75, 44] > 10 and not f[75, 47])
 
 
 def _year_1940(obs: np.ndarray) -> bool:
@@ -991,6 +998,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             (NameThisGame, _breathed, 1300, 600),
             (UpNDown, _fourth_flag, (2800, 3500), 720, (17974, 16838)),
             (MarioBros, _next_phase, 2400, 280),
+            (LaserGates, _shields_intact, 1600, 480),
         ),
         *_players(
             # With 19 opening NOOPs, the last segment disappears

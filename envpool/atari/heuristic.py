@@ -62,6 +62,7 @@ from envpool.atari._king_kong import KingKong
 from envpool.atari._koolaid import Koolaid
 from envpool.atari._krull import Krull
 from envpool.atari._kung_fu_master import KungFuMaster
+from envpool.atari._laser_gates import LaserGates
 from envpool.atari._letters import Hangman, WordZapper
 from envpool.atari._luggage import LostLuggage
 from envpool.atari._mario_bros import MarioBros
@@ -179,4 +180,5 @@ GAMES: tuple[type[Atari], ...] = (
     UpNDown,
     MarioBros,
     Krull,
+    LaserGates,
 )
