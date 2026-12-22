@@ -60,6 +60,7 @@ from envpool.atari._journey import JourneyEscape
 from envpool.atari._kangaroo import Kangaroo
 from envpool.atari._king_kong import KingKong
 from envpool.atari._koolaid import Koolaid
+from envpool.atari._krull import Krull
 from envpool.atari._kung_fu_master import KungFuMaster
 from envpool.atari._letters import Hangman, WordZapper
 from envpool.atari._luggage import LostLuggage
@@ -177,4 +178,5 @@ GAMES: tuple[type[Atari], ...] = (
     NameThisGame,
     UpNDown,
     MarioBros,
+    Krull,
 )

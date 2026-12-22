@@ -79,6 +79,7 @@ from envpool.atari.heuristic import (
     Kangaroo,
     KingKong,
     Koolaid,
+    Krull,
     KungFuMaster,
     LostLuggage,
     MarioBros,
@@ -459,6 +460,18 @@ def _next_phase(obs: np.ndarray) -> bool:
     # the digit the center stroke dims and the right one lights up.
     one, two = obs[[0, -1], 72, 43:45]
     return bool(one[0] > 170 > one[1] and two[0] < 165 < two[1])
+
+
+def _back_at_the_wedding(obs: np.ndarray) -> bool:
+    # See both Colwyn and Lyssa back at the wedding after the cell empties.
+    cell, aisle = obs[-2:]
+    return bool(
+        cell[7, 22] == cell[7, 62] == 110
+        and not cell[9:15, 26:58].any()
+        and aisle[36, 20] == 40
+        and (aisle[61:66, 37:43] > 92).sum() >= 6  # Colwyn
+        and (aisle[64:67, 44:47] > 100).sum() >= 7  # Lyssa's skirt
+    )
 
 
 def _year_1940(obs: np.ndarray) -> bool:
@@ -985,6 +998,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             (Centipede, _second_centipede, 3000, 450, (0, 9207)),
             # With 12 NOOPs a barrel rolls over the top of the ladder.
             (DonkeyKong, _rivet_board, 4300, 390, (0, 38088)),
+            (Krull, _back_at_the_wedding, 4700, 1520, (1002, 8347)),
             noop_max=30,
         ),
     )
