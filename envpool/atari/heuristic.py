@@ -50,6 +50,7 @@ from envpool.atari._numbers import BasicMath, HumanCannonball
 from envpool.atari._othello import Othello
 from envpool.atari._paddle import Breakout, Pong
 from envpool.atari._pitfall import Pitfall, Pitfall2
+from envpool.atari._pooyan import Pooyan
 from envpool.atari._pyramid import MontezumaRevenge
 from envpool.atari._road import Enduro
 from envpool.atari._skiing import Skiing
@@ -108,4 +109,5 @@ GAMES: tuple[type[Atari], ...] = (
     AirRaid,
     KingKong,
     MrDo,
+    Pooyan,
 )

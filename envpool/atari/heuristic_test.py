@@ -63,6 +63,7 @@ from envpool.atari.heuristic import (
     Pitfall,
     Pitfall2,
     Pong,
+    Pooyan,
     PrivateEye,
     Qbert,
     Seaquest,
@@ -233,6 +234,13 @@ _RANKS = (
     ".r.q.bnr p.N..kpp p...Q... ........ ....x... P....... .PP..PPP R.B.K.NR"
 )
 _MATE = np.array(list(_RANKS.replace(" ", ""))) != "."
+
+
+def _past_boulder(obs: np.ndarray) -> bool:
+    # After the uphill wave, a 3 replaces the score (which ends
+    # in 0 or 5). Read the 3 by its top bar and open left side.
+    left = obs[-1, 1:4, 50]
+    return bool(left[0] > 100 and left[1:].max() < 100)
 
 
 def _third_field(obs: np.ndarray) -> bool:
@@ -647,6 +655,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             (Entombed, _refilled, 8, 1600),
             (KingKong, _reunited, (890, 760), 1024),
             (MrDo, _third_field, 6800, 1800),
+            (Pooyan, _past_boulder, 3300, 2200),
         )
     )
     def test_milestone(
