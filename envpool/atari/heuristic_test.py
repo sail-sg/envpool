@@ -739,7 +739,8 @@ class AtariHeuristicTest(parameterized.TestCase):
             (Gravitar, _second_system, 8000, 1024),
             (Robotank, _squadron, 12, 1100),
             (VideoPinball, _flipper_save, 2000, 200),
-            (Assault, _split_aliens, 980, 1100),
+            # Ten kills worth 21 points in each of the first four waves.
+            (Assault, _split_aliens, 840, 1024),
             (ChopperCommand, _next_wave, 2500, 1100),
             (WizardOfWor, _second_dungeon, 1500, 600),
         )
