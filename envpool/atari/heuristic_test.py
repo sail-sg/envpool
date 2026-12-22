@@ -55,6 +55,7 @@ from envpool.atari.heuristic import (
     Casino,
     Centipede,
     ChopperCommand,
+    Crossbow,
     Defender,
     DemonAttack,
     DonkeyKong,
@@ -402,6 +403,16 @@ def _finish_line(obs: np.ndarray) -> bool:
     # END OF LEVEL banner above a blank road.
     f = obs[-1]
     return bool((f[38:41, 43] > 180).all() and not f[50:65, 8:76].any())
+
+
+def _escorted_pair(obs: np.ndarray) -> bool:
+    # Two different coats, in succession, on the *left* podium.
+    # A person on the right can be a new recruit.
+    return bool(
+        obs[0, 44, 24] == 142
+        and obs[-1, 44, 24] == 170
+        and not obs[:, 44, 18:21].any()
+    )
 
 
 def _year_1940(obs: np.ndarray) -> bool:
@@ -915,6 +926,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             (Kangaroo, _third_tree, 3600, 950),
             (Zaxxon, _zaxxon_fuel, 800, 480),
             (RoadRunner, _finish_line, 30_000, 860),
+            (Crossbow, _escorted_pair, 4900, 780),
         ),
         *_players(
             # With 19 opening NOOPs, the last segment disappears
