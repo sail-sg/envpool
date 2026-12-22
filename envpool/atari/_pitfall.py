@@ -333,7 +333,8 @@ _PERIODS = {"b": 16, "c": 32}
 _OPENINGS = ((52, 64), (76, 84), (96, 108))
 _Y = np.arange(84) * 2.5 + 0.75
 
-# Our trail, one floor per row from the surface to bedrock.
+# Our trail, one floor per row from the surface to bedrock. See
+# examples/heuristic/atari.md for the route guides we consulted.
 # ─ links parts of our route on the same floor. Follow ↓ ladders down
 # the east and ↑ back up the west. From balloon landings take ↕ up and back.
 #

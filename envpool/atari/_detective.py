@@ -27,6 +27,7 @@ class _Window(NamedTuple):
     coast: bool = False
 
 
+# See the Case 1 booklet map linked in examples/heuristic/atari.md.
 # Number the blocks eastward from the precinct. Run out to the park
 # barricade and get the gun on the way back, while that street is
 # still safe. Thugs come out as soon as we verify it.

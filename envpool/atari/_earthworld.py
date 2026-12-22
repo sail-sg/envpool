@@ -146,7 +146,9 @@ _OBJECTS = (
 ).split()
 
 # At each sign, drop the listed items you're carrying and pick up the
-# others. The first nine visits set up three clues in one doorway.
+# others. Item placements come from the solution linked in
+# examples/heuristic/atari.md. Our first nine visits set up
+# three clues in one doorway.
 # Keep the necklace when carrying the amulet so it doesn't scramble
 # the exits. Borrow armor, cloak and talisman to pass the obstacles.
 _ROUTE = """

@@ -36,8 +36,13 @@ with the paddle.
 At runtime the players receive just the observation and the episode step.
 You can check their scores and milestones from the screens, rewards, lives
 and end flags. Try [playing a matched pair](#replay-the-same-opening).
-We're still checking how some of the early strategies themselves
-were developed.
+
+Some players had help during development. For instance, when the
+Earthworld player carries the ring to Aquarius, we know it belongs
+there from a published solution. In the rapids the player watches
+the rafts go by to decide when to jump. We've
+[listed outside sources and the moves they influenced](https://github.com/sail-sg/envpool/pull/462#user-content-strategy-sources),
+including earlier use of emulator internals. That audit is ongoing.
 
 ## How do I know I cleared the maze?
 
@@ -1278,8 +1283,8 @@ right up to the time limit. The last river crossing, clue and prize
 are all unscored. The console may show its title if left idle long
 enough. Press FIRE to resume with the sword still in the bag.
 
-To play along, start with the [clue placements](https://www.ataricompendium.com/archives/articles/swordquest_archive_of_adventure/swordquest_earthworld_solution.html)
-and the [itinerary](../../envpool/atari/_earthworld.py).
+We planned [the itinerary](../../envpool/atari/_earthworld.py) using
+[the published clue placements](https://www.ataricompendium.com/archives/articles/swordquest_archive_of_adventure/swordquest_earthworld_solution.html).
 The ring makes quite a trip. You pick it up in Cancer, use it for
 a clue in Aquarius, carry it to Virgo, then Taurus, then Libra.
 Leave your armor in Aquarius and take the cloak with you. You'll
@@ -1390,7 +1395,10 @@ latest frame. That player got him back too, after changing direction on
 the stick 17 times.
 
 Here’s how to earn all **100,800** on a [Case 1](https://www.atariage.com/2600/manuals_old/private_eye.html)
-patrol. Start at the precinct. Each dot or symbol between barricades
+patrol. We consulted the [Case 1 map in the booklet](https://www.digitpress.com/library/manuals/atari2600/private%20eye.pdf#page=2)
+while planning this route.
+
+Start at the precinct. Each dot or symbol between barricades
 is one block. At A or B, press ↑ to come out at the same letter on the
 other street. Jump at all eight ? windows for 100 each.
 
@@ -1697,7 +1705,9 @@ TV column 24 to 32, go two more rooms left for a prize.
 In one circuit of all 255
 screens, this sign predicted all 32 prizes with no false alarms.
 
-To make it before the time runs out, start down the first ladder.
+You'll also need shortcuts to make it before time runs out. We'd
+read [a walkthrough with directions to the tunnels](https://forums.atari.io/topic/509-pitfall-walkthrough-kill-screen/).
+It starts by running right. For our route, start down the first ladder.
 After treasures 2, 7, 18 and 31, take the next westbound tunnel
 with rolling logs. You'll see one prize go by *above your head*
 on the third shortcut. Turn right when you surface to go back
@@ -1727,6 +1737,11 @@ Both beat the game. Only the second reaches the
 You start with 4,000, collect 28 bars worth 5,000 each, earn 10,000 for
 each rescue, 20,000 for the diamond and 15,000 for the rat.
 Even a hard landing costs points.
+
+To find your way to this ladder, start with
+[the room-by-room directions](https://atariage.com/2600/archives/strategy_pitfall2_tips.html).
+We consulted those and [a speedrunner’s route notes](https://speeddemosarchive.com/Pitfall2.html)
+while planning our trail.
 
 ![199000 on the TV beside three strips of the gray observation.
 Two outlined pixels in the first 9 brighten on the last step.](last-rescue.png)

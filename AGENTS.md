@@ -361,8 +361,9 @@ and oracle checks in the family tests.
 
 Derive the strategy from your own games. If you need a map, explore and
 draw it yourself. Limit external research to task rules and score references.
-If you've already seen a hint that influenced a decision, say which one
-in the PR and cite its source.
+If you encounter a solution or a hint, record the source at the time.
+In the PR, say what it gave away and which decisions it influenced,
+even if you later work them out yourself.
 
 You can build your own model, for example by measuring how far a player
 moves after each action. Check its predictions against observations, rewards
