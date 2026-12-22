@@ -300,12 +300,12 @@ def _second_dungeon(obs: np.ndarray) -> bool:
 
 
 def _flipper_save(obs: np.ndarray) -> bool:
-    # On the same side, see the ball near the drain, the white flipper
-    # raised, then the ball back up the table.
-    for x in (32, 42):
-        if obs[-2, 71:73, x : x + 10].max() > 110:
-            before, _, now = obs[-3:, 59:70, x : x + 10]
-            if before[-3:].any() and now[:4].any() and not now[-3:].any():
+    # The ball and the raised flipper meet in one column. Then a
+    # strip of black reappears between them as the ball rises.
+    for x in (35, 44):
+        touch, after = obs[-2:, :, x : x + 5]
+        if touch[71].max() > 110 and touch[69:73].all(0).any():
+            if not after[69].any() and after[59:69].any():
                 return True
     return False
 
