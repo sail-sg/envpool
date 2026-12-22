@@ -66,6 +66,7 @@ from envpool.atari.heuristic import (
     HumanCannonball,
     JourneyEscape,
     KingKong,
+    KungFuMaster,
     LostLuggage,
     MiniatureGolf,
     MontezumaRevenge,
@@ -372,6 +373,18 @@ def _reunited(obs: np.ndarray) -> bool:
     # See both characters, head to toe, standing beside the score.
     roof = obs[-1, 7:13] > 12
     return all(roof[:, x : x + 3].any(axis=1).all() for x in (44, 50))
+
+
+def _victoria(obs: np.ndarray) -> bool:
+    # On floor five, both characters stand at the left end of the
+    # hall while the game adds the remaining time to the score.
+    f = obs[-1]
+    return bool(
+        f[13, 32] == 68
+        and f[17, 26] == f[20, 26] == 64  # Both energy bars are empty.
+        and (f[53:62, 13:17] < 40).any()
+        and (f[53:62, 18:23] > 176).any()
+    )
 
 
 def _checkmate(obs: np.ndarray) -> bool:
@@ -755,6 +768,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             (Tetris, _four_rows, (51, 62), 600),
             (Entombed, _refilled, 8, 1600),
             (KingKong, _reunited, (890, 760), 1024),
+            (KungFuMaster, _victoria, 100_000, 3800),
             (MrDo, _third_field, 6800, 1800),
             (Pooyan, _past_boulder, 3300, 2200),
             (Gravitar, _second_system, 8000, 1024),
