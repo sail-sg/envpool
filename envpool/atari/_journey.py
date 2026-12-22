@@ -48,17 +48,18 @@ class _Pace(NamedTuple):
     lane: int
     roadie: int
     hurry: int
+    berth: int = 0
 
 
-# For each leg I tested which lane to return to, how much to risk
-# to reach a roadie and how much each backward step should cost.
+# Weigh a roadie's protection against the time spent backing up.
+# For each musician I also tuned the return lane and boarding position.
 # The next musician starts with the time the previous one saved.
 _SS, _JC, _RV, _NS, _SP = 238, 218, 209, 258, 244
 _PACE = {
     _SS: _Pace(104, 150, 400),
     _JC: _Pace(80, 3000, 125),
-    _RV: _Pace(72, 1200, 500),
-    _NS: _Pace(128, 1200, 80),
+    _RV: _Pace(72, 1200, 500, -4),
+    _NS: _Pace(128, 1200, 80, -16),
     _SP: _Pace(40, 500, 100),
 }
 
@@ -156,12 +157,14 @@ def _crowd(f: np.ndarray, x: float, y: float, rows: list[_Row]) -> list[_Row]:
                 (b - a for b in new.xs for a in old.xs),
                 key=lambda d: abs(d - speed),
             )
-            if abs(shift - speed) < 6:
+            # The light marks the door even when the ship turns mid-approach.
+            door = new.stake == _SHIP
+            if door or abs(shift - speed) < 6:
                 seen.remove(new)
                 end, dx, speed = new.bottom, shift, (speed + 2 * shift) / 3
                 # Once alongside, the runner can hide part of a row.
                 # Track the shape we saw when it was farther away.
-                if new.bottom < y - 2 or new.stake == _SHIP:
+                if door or new.bottom < y - 2:
                     # Remember the bonus or, failing that, the highest fee.
                     stake = max(
                         old.stake, new.stake, key=lambda v: (v > 0, abs(v))
@@ -181,32 +184,40 @@ def _crowd(f: np.ndarray, x: float, y: float, rows: list[_Row]) -> list[_Row]:
 
 
 @cache
-def _lanes(start: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, list[int]]:
+def _lanes(
+    start: int, boarding: bool
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, list[int]]:
     """Lateral position and progress in TV pixels by route and time.
 
     Sprint to a gap, with the option of swerving again in four steps.
-    Try backing up for the first two. Each step, traffic approaches
-    our head by 8 pixels if we run forward, 0 if we hold DOWN. With FIRE we
-    can even move back 4 pixels. FIRE also doubles our side step.
+    Try backing up for two steps. At the door, we can also run
+    through a gap *then* brake to let the ship draw alongside.
+    Each step, traffic approaches our head by 8 pixels if we run forward,
+    0 if we hold DOWN. With FIRE we can move back 4 pixels. FIRE also
+    doubles our side step.
     """
-    sides = range(max(-8, -start), min(8, 34 - start) + 1)
-    dx, turn, wait = np.array(
-        list(product(sides, (-8, 0, 8), (0, 2))), dtype=np.float32
+    bend = 4
+    stride = 2 * bend
+    sides = range(max(-stride, -start), min(stride, 34 - start) + 1)
+    never = len(_FUTURE)
+    delays = (never, 0, bend) if boarding else (never, 0)
+    dx, turn, brake = np.array(
+        list(product(sides, (-stride, 0, stride), delays)), dtype=np.float32
     ).T
-    turns = [direction(x, t - 1) for x, t in zip(dx, wait, strict=True)]
-    buttons = [
-        with_fire(b) if abs(d) >= 2 else b
-        for d, b in zip(dx, turns, strict=True)
-    ]
-    back = np.minimum(_FUTURE, wait[:, None])
-    fast = np.minimum(back, np.abs(dx[:, None]) // 2)
+    buttons = []
+    for sideways, delay in zip(dx, brake, strict=True):
+        b = direction(sideways, 1 if delay == 0 else -1)
+        buttons.append(with_fire(b) if abs(sideways) >= 2 else b)
+    back = np.clip(_FUTURE - brake[:, None], 0, 2)
+    steer = np.where(brake == bend, turn, dx)
+    fast = np.minimum(back, np.abs(steer[:, None]) // 2)
     y = 8 * (_FUTURE - back) - 4 * fast
     reach = 2 * _FUTURE
     first = np.clip(dx[:, None], -reach, reach)
-    later = np.maximum(0, reach - 8)
+    later = np.maximum(0, reach - stride)
     second = np.clip(turn[:, None], -later, later)
     x = 12.5 + 4 * np.clip(start + first + second, 0, 34)
-    return x, y, wait, buttons
+    return x, y, back[:, -1], buttons
 
 
 def _initials(f: np.ndarray) -> int:
@@ -215,13 +226,16 @@ def _initials(f: np.ndarray) -> int:
 
 
 def _flash(f: np.ndarray) -> bool:
-    return bool(f[14:69:6, 8:76:4].min() > 5)
+    # The backdrop lights up on boarding. A photographer can stay black.
+    return bool(np.median(f[14:69:6, 8:76:4]) > 5)
 
 
 def _route(
     x: float, y: float, crowd: list[_Row], pace: _Pace
 ) -> tuple[int, float, float]:
-    lane, gain, back, buttons = _lanes(min(34, max(0, round((x - 12.5) / 4))))
+    start = min(34, max(0, round((x - 12.5) / 4)))
+    arriving = any(r.stake == _SHIP and y - r.bottom <= 16 for r in crowd)
+    lane, gain, back, buttons = _lanes(start, arriving)
     cash = -back * (5000 if y > 160 else pace.hurry) - np.abs(
         lane[:, -1] - pace.lane
     )
@@ -229,6 +243,10 @@ def _route(
     covered = np.zeros_like(clear, bool)
     for r in sorted(crowd, reverse=True):
         approach = lane - r.leftmost(_FUTURE)
+        if r.stake == _SHIP and r.bottom < y:
+            # Aim ahead of or behind the light. When we board affects who
+            # the next musician meets. Once alongside, aim for the door.
+            approach -= pace.berth * np.sign(r.speed)
         dx = np.abs(approach)
         for u in r.xs[1:]:
             np.minimum(dx, np.abs(approach - (u - r.xs[0])), out=dx)

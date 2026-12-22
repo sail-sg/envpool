@@ -769,7 +769,7 @@ class AtariHeuristicTest(parameterized.TestCase):
 
     @parameterized.named_parameters(_players((JourneyEscape,)))
     def test_last_ship(self, player: JourneyEscape) -> None:
-        """Get all five aboard and at least double the band's money."""
+        """Get all five aboard and bring home at least $130,000."""
         balance = 0
 
         def finish(info: InfoDict) -> None:
@@ -786,11 +786,11 @@ class AtariHeuristicTest(parameterized.TestCase):
                     )
                 )
 
-        # Catch the first pair of fans at two different heights.
+        # With one reset NOOP, the last ship reverses in front of SP.
         seed = 20896 if player.continuous else 18271
         (run,) = play_for(player, 18000, finish, seed=seed)
         self.assertEqual(run.outcome, "all_aboard", run)
-        self.assertGreaterEqual(run.score, 50000, run)
+        self.assertGreaterEqual(run.score, 80000, run)
         self.assertEqual(balance, 50000 + run.score, run)
 
     @parameterized.named_parameters(_players((Carnival,)))

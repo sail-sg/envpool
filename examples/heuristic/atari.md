@@ -1779,6 +1779,28 @@ The perfect games took 11m37s to 11m56s across all 31 no-op openings
 on both sticks. If you're racing, there's a
 [9m47s perfect-score run on console](https://speeddemosarchive.com/Pitfall2.html).
 
+## Has the last ship turned?
+
+Run `python examples/heuristic JourneyEscape-v5 --seed 20896 --episodes 1`.
+When SP runs for the ship, look at the light on the door.
+
+![In three consecutive observations the light moves from column 37 to 35, then back to 37. SP is still to its left.](read-the-turn.png)
+
+After the first two frames you'd expect the door at column 33,
+almost straight ahead. Do you trust the third sighting?
+
+| How I read the light | First button | Did SP board? | Last reward |
+| --- | --- | --- | ---: |
+| Reject sightings that disagree with its previous motion | Up | Missed | \$0 |
+| Use the new sighting | Up-right with FIRE | Aboard, 38 seconds to spare | \$3,800 |
+
+I replayed the same game and changed how I tracked the door from
+this moment on. SP could still make it if I reacted one decision
+later. He earned \$3,700 then. Waiting 16 decisions stranded him.
+
+The losing game still shows \$128,300. To tell the endings apart,
+look for SP's initials, the boarding flash and the last payment.
+
 ## Replay the same opening
 
 On Linux x86-64 the seeds below give default opening waits of
