@@ -69,6 +69,7 @@ from envpool.atari._pooyan import Pooyan
 from envpool.atari._pyramid import MontezumaRevenge
 from envpool.atari._road import Enduro
 from envpool.atari._robotank import Robotank
+from envpool.atari._sir_lancelot import SirLancelot
 from envpool.atari._skiing import Skiing
 from envpool.atari._star_gunner import StarGunner
 from envpool.atari._surround import Surround
@@ -153,4 +154,5 @@ GAMES: tuple[type[Atari], ...] = (
     BeamRider,
     TimePilot,
     Centipede,
+    SirLancelot,
 )

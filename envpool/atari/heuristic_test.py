@@ -90,6 +90,7 @@ from envpool.atari.heuristic import (
     Qbert,
     Robotank,
     Seaquest,
+    SirLancelot,
     Skiing,
     SpaceInvaders,
     SpaceWar,
@@ -351,6 +352,12 @@ def _over_city(obs: np.ndarray) -> bool:
         and np.ptp(roofs) > 0
         and np.array_equal(roofs[:42], roofs[42:])
     )
+
+
+def _red_castle(obs: np.ndarray) -> bool:
+    # Back outdoors, with the second castle on the horizon.
+    f = obs[-1]
+    return bool(not f[3, 40] and (f[58:61, 38:46] == 87).all())
 
 
 def _second_centipede(obs: np.ndarray) -> bool:
@@ -865,6 +872,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             (BeamRider, _three_spares, 440, 640),
             (TimePilot, _year_1940, 3800, 450),
             (Centipede, _second_centipede, 3000, 450),
+            (SirLancelot, _red_castle, 13_500, 460),
         )
     )
     def test_milestone(
