@@ -75,6 +75,7 @@ from envpool.atari.heuristic import (
     Tennis,
     Tetris,
     TicTacToe3d,
+    Trondead,
     Turmoil,
     VideoCheckers,
     VideoChess,
@@ -704,6 +705,28 @@ class AtariHeuristicTest(parameterized.TestCase):
             else:
                 self.assertGreaterEqual(run.score, target, run)
                 self.assertEqual(run.outcome, "time_limit", run)
+
+    @parameterized.named_parameters(_players((Trondead,)))
+    def test_defeat_gold(self, player: Trondead) -> None:
+        """Score an 800-point hit in the highest wave."""
+        gold = False
+
+        def watch(info: InfoDict) -> None:
+            nonlocal gold
+            if not gold and info["reward"][0] == 800:
+                # Other gold warriors are still standing in the arena.
+                arena = info["photo"]()[50:160, 20:138]
+                gold = (arena == [187, 159, 71]).all(axis=2).sum() >= 36
+
+        # The old player died before scoring an 800 on both starts.
+        # Give one game longer to check he can keep fighting at this level.
+        seed, frames, target = (
+            (82088, 5520, 4385) if player.continuous else (60291, 7200, 12000)
+        )
+        (run,) = play_for(player, frames, watch, seed=seed)
+        self.assertTrue(gold, run)
+        self.assertGreaterEqual(run.score, target, run)
+        self.assertEqual(run.outcome, "time_limit", run)
 
     @parameterized.named_parameters(_players((Turmoil,)))
     def test_bank_prize(self, player: Turmoil) -> None:

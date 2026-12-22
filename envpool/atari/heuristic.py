@@ -32,6 +32,7 @@ from envpool.atari._clown import MrDo
 from envpool.atari._controller import Atari
 from envpool.atari._cubes import Qbert
 from envpool.atari._detective import PrivateEye
+from envpool.atari._discs import Trondead
 from envpool.atari._diving import Seaquest
 from envpool.atari._earthworld import Earthworld
 from envpool.atari._entombed import Entombed
@@ -112,4 +113,5 @@ GAMES: tuple[type[Atari], ...] = (
     MrDo,
     Pooyan,
     Gravitar,
+    Trondead,
 )
