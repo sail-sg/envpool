@@ -63,6 +63,7 @@ from envpool.atari._luggage import LostLuggage
 from envpool.atari._maze import MsPacman
 from envpool.atari._numbers import BasicMath, HumanCannonball
 from envpool.atari._othello import Othello
+from envpool.atari._pacman import Pacman
 from envpool.atari._paddle import Breakout, Pong
 from envpool.atari._phoenix import Phoenix
 from envpool.atari._pitfall import Pitfall, Pitfall2
@@ -157,4 +158,5 @@ GAMES: tuple[type[Atari], ...] = (
     Centipede,
     SirLancelot,
     DonkeyKong,
+    Pacman,
 )

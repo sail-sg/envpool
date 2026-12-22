@@ -82,6 +82,7 @@ from envpool.atari.heuristic import (
     MrDo,
     MsPacman,
     Othello,
+    Pacman,
     Phoenix,
     Pitfall,
     Pitfall2,
@@ -369,6 +370,11 @@ def _second_centipede(obs: np.ndarray) -> bool:
 def _rivet_board(obs: np.ndarray) -> bool:
     # A solid floor connects the outer ladders on the second board.
     return bool(obs[-1, 69, 24:56].min() > 35)
+
+
+def _four_pacmen(obs: np.ndarray) -> bool:
+    # Emptying the maze adds one life beside the score.
+    return bool((obs[-1, 73, 5:18:4] >= 100).all())
 
 
 def _year_1940(obs: np.ndarray) -> bool:
@@ -878,6 +884,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             (BeamRider, _three_spares, 440, 640),
             (TimePilot, _year_1940, 3800, 450),
             (SirLancelot, _red_castle, 13_500, 460),
+            (Pacman, _four_pacmen, 1286, 980),
         ),
         *_players(
             # With 19 opening NOOPs, the last segment disappears
