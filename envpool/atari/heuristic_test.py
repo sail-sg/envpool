@@ -53,6 +53,7 @@ from envpool.atari.heuristic import (
     HauntedHouse,
     HumanCannonball,
     JourneyEscape,
+    KingKong,
     LostLuggage,
     MiniatureGolf,
     MontezumaRevenge,
@@ -231,6 +232,12 @@ _RANKS = (
     ".r.q.bnr p.N..kpp p...Q... ........ ....x... P....... .PP..PPP R.B.K.NR"
 )
 _MATE = np.array(list(_RANKS.replace(" ", ""))) != "."
+
+
+def _reunited(obs: np.ndarray) -> bool:
+    # See both characters, head to toe, standing beside the score.
+    roof = obs[-1, 7:13] > 12
+    return all(roof[:, x : x + 3].any(axis=1).all() for x in (44, 50))
 
 
 def _checkmate(obs: np.ndarray) -> bool:
@@ -630,6 +637,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             (VideoChess, _checkmate, 1),
             (Tetris, _four_rows, (51, 62), 600),
             (Entombed, _refilled, 8, 1600),
+            (KingKong, _reunited, (890, 760), 1024),
         )
     )
     def test_milestone(

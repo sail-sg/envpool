@@ -73,11 +73,14 @@ def coverage(starts: np.ndarray, width: int, screen: int) -> np.ndarray:
 def _print_axis(
     edge: np.ndarray, n: int, pitch: int, screen: int
 ) -> tuple[np.ndarray, np.ndarray]:
+    # Sprites on a lane share an edge. Project each such row or column once.
+    edge, index = np.unique(edge, return_inverse=True)
     lo = (edge * 84 + screen - 1) // screen
     hi = (edge + pitch * n) * 84 // screen
     sample = lo[:, None] + np.arange((hi - lo).min())
     ink = coverage(edge[:, None] + pitch * np.arange(n), pitch, screen)
-    return sample, np.take_along_axis(ink, sample[:, None], axis=2)
+    weights = np.take_along_axis(ink, sample[:, None], axis=2)
+    return sample[index], weights[index]
 
 
 def print_tiles(
@@ -85,10 +88,16 @@ def print_tiles(
     left: np.ndarray,
     top: np.ndarray,
     row_height: int = 1,
+    *,
+    screen_height: int = 210,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Project small pictures. Read only pixels entirely inside their borders."""
-    x, u = _print_axis(left, tiles.shape[2], 1, 160)
-    y, v = _print_axis(top, tiles.shape[1], row_height, 210)
+    """Project photos and read only pixels entirely inside their borders.
+
+    Pass tiles as (photo, row, column). Include a leading position axis
+    if the photos depend on where they're taken, e.g. over a ladder.
+    """
+    x, u = _print_axis(left, tiles.shape[-1], 1, 160)
+    y, v = _print_axis(top, tiles.shape[-2], row_height, screen_height)
     stamps = v[:, None].swapaxes(2, 3) @ tiles @ u[:, None]
     return y[:, :, None], x[:, None, :], stamps
 
