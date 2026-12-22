@@ -154,11 +154,14 @@ class _Octopus:
             rate += 0.35 * (value / cost).max(1) / (1 + 0.05 * after)
         cut = np.flatnonzero((after == 0) & (abs(spots - gun) < 2.2))
         best = len(rate) - 1 - int(rate[::-1].argmax())
-        return (
-            float(rate[best]),
-            float(spots[best]),
-            int(arms[cut[0]]) if len(cut) else -1,
-        )
+        send = -1
+        if len(cut):
+            here = int(cut[0])
+            # A spear spent in transit may still be in the water when
+            # we reach the tentacle we want to cut.
+            if here == best or after[best] >= 0.8 * (flight[here] + 0.5):
+                send = int(arms[here])
+        return float(rate[best]), float(spots[best]), send
 
 
 _LANES = (40 + 14 * np.arange(7)) * 2 // 5
@@ -218,13 +221,13 @@ class _Shark:
                     fire = True
                 wait = max(start, (gun - intercept) / v)
                 if (
-                    j >= 3
+                    j >= 5
                     and due == np.inf
                     and -0.25 <= wait < 8
                     and wait <= end + 0.2
                 ):
                     due = wait
-                    if j >= 5 and wait < 4:
+                    if wait < 4:
                         turn = 0
                     if j == 6 and wait <= reload + 1:
                         turn = sign
@@ -275,7 +278,7 @@ class NameThisGame(Atari):
         )
         tube = (f[40:55] > 90).sum(0).max() >= 7
         air = np.count_nonzero(f[76] < 140) / 67
-        need = 0.4 * tube + 10 * max(0.0, 0.8 - air) ** 2 * (
+        need = 4 * tube + 10 * max(0.0, 0.8 - air) ** 2 * (
             3 if tube or air < 0.35 else 0.25
         )
         if need / (abs(breathe - gun) / 4 + 4) > rate:
