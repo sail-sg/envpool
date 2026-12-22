@@ -62,6 +62,7 @@ from envpool.atari._tennis import Tennis
 from envpool.atari._tetris import Tetris
 from envpool.atari._turmoil import Turmoil
 from envpool.atari._video_cube import VideoCube
+from envpool.atari._wizard_of_wor import WizardOfWor
 
 GAMES: tuple[type[Atari], ...] = (
     Pong,
@@ -116,4 +117,5 @@ GAMES: tuple[type[Atari], ...] = (
     Gravitar,
     Frogger,
     Trondead,
+    WizardOfWor,
 )

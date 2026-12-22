@@ -81,6 +81,7 @@ from envpool.atari.heuristic import (
     VideoCheckers,
     VideoChess,
     VideoCube,
+    WizardOfWor,
     WordZapper,
 )
 from envpool.heuristic import Episode, rollout
@@ -237,6 +238,12 @@ _RANKS = (
     ".r.q.bnr p.N..kpp p...Q... ........ ....x... P....... .PP..PPP R.B.K.NR"
 )
 _MATE = np.array(list(_RANKS.replace(" ", ""))) != "."
+
+
+def _second_dungeon(obs: np.ndarray) -> bool:
+    # The second map has two short walls hanging from the ceiling.
+    f = obs[-1]
+    return bool((f[11:14, 26] > 50).all() and (f[11:14, 57] > 50).all())
 
 
 def _five_homes(obs: np.ndarray) -> bool:
@@ -682,6 +689,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             (Pooyan, _past_boulder, 3300, 2200),
             (Gravitar, _second_system, 8000, 1024),
             (Frogger, _five_homes, 480, 550),
+            (WizardOfWor, _second_dungeon, 1500, 600),
         )
     )
     def test_milestone(
