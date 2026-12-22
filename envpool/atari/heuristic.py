@@ -46,6 +46,7 @@ from envpool.atari._donkey_kong import DonkeyKong
 from envpool.atari._earthworld import Earthworld
 from envpool.atari._elevator_action import ElevatorAction
 from envpool.atari._entombed import Entombed
+from envpool.atari._et import Et
 from envpool.atari._flags import FlagCapture
 from envpool.atari._freeway import Freeway
 from envpool.atari._frogger import Frogger
@@ -181,4 +182,5 @@ GAMES: tuple[type[Atari], ...] = (
     MarioBros,
     Krull,
     LaserGates,
+    Et,
 )

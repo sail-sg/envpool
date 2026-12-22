@@ -65,6 +65,7 @@ from envpool.atari.heuristic import (
     ElevatorAction,
     Enduro,
     Entombed,
+    Et,
     FlagCapture,
     Freeway,
     Frogger,
@@ -479,6 +480,18 @@ def _shields_intact(obs: np.ndarray) -> bool:
     # The shield bar is full at least seven ticks into the countdown.
     f = obs[-1]
     return bool(f[65, 45] >= 48 and f[75, 44] > 10 and not f[75, 47])
+
+
+def _et_back_home(obs: np.ndarray) -> bool:
+    # The saucer also takes off empty at the start of a game.
+    # Look for E.T. at Elliott's house afterward. He stands six or
+    # seven rows tall if he made it home. Otherwise he wilts.
+    f = obs[-1]
+    return bool(
+        f[25, 22] == f[25, 61] == 32
+        and f[25, 42] == 49
+        and (f[50:59, 40:44] > 120).any(1).sum() >= 6
+    )
 
 
 def _year_1940(obs: np.ndarray) -> bool:
@@ -967,6 +980,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             (VideoChess, _checkmate, 1),
             (Tetris, _four_rows, (51, 62), 600),
             (Entombed, _refilled, 8, 1600),
+            (Et, _et_back_home, 9000, 1250),
             (KingKong, _reunited, (890, 760), 1024),
             (KungFuMaster, _victoria, 100_000, 3800),
             (MrDo, _third_field, 6800, 1800),
