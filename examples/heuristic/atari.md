@@ -28,7 +28,9 @@ each original RGB frame. Try `--raw` with any of the games in
 [the comparison](#does-changing-the-input-help).
 
 Both modes allow 108,000 game frames with unclipped rewards and no sticky
-actions. Raw also lets you choose the first action yourself.
+actions. Raw also lets you choose the first action yourself. For Backgammon
+we set `difficulty=3` so the console rolls everyone's dice. The default
+switches let you choose your roll with the paddle.
 
 At runtime the players receive just the observation and the episode step.
 You can check their scores and milestones from the screens, rewards, lives

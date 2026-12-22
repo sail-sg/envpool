@@ -81,14 +81,14 @@ def check_heuristic(
     reference: str | None = None,
     score_atol: float = 1e-4,
     max_episode_steps: int | None = None,
-    repeat_reset: bool = False,
+    extra_resets: int = 0,
     record_step: Callable[[GymnasiumStepReturn], None] | None = None,
     check_render: Callable[[Episode, np.ndarray, np.ndarray], None]
     | None = None,
 ) -> list[Episode]:
     """Score at least two seeds, or a range of that size starting at zero.
 
-    With repeat_reset, play the duplicated seed from its second reset.
+    Apply extra resets only to the duplicated seed before scoring.
     Use record_step to watch every active slot through its final transition.
     Optionally check a pair of RGB frames (reset and finish) per episode.
     Use max_episode_steps to score a prefix of a longer game.
@@ -127,7 +127,7 @@ def check_heuristic(
         ) as dm,
     ):
         space = pool.action_space
-        if repeat_reset:
+        for _ in range(extra_resets):
             check_pair(pool.reset(np.arange(2)))
         initial = pool.reset()
         obs, info = initial

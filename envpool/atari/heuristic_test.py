@@ -36,6 +36,7 @@ from envpool.atari.heuristic import (
     Atari,
     Atlantis,
     Atlantis2,
+    Backgammon,
     BasicMath,
     Blackjack,
     Bowling,
@@ -157,6 +158,13 @@ def _second_road(_first: np.ndarray, last: np.ndarray) -> tuple[bool, int]:
     cars = np.all(last[124] == [198, 89, 179], axis=1)
     spares = last[184, :40, 0] == 236
     return bool(cars.sum() > 2 * 8), int((spares[1:] & ~spares[:-1]).sum())
+
+
+def _borne_off(_first: np.ndarray, last: np.ndarray) -> bool:
+    board = last[38:194, 24:136]
+    white = np.all(board == 236, axis=2)
+    red = np.all(board == [214, 92, 92], axis=2)
+    return bool(not white.any() and red.any())
 
 
 def _ten_to_zero(first: np.ndarray, last: np.ndarray) -> bool:
@@ -610,9 +618,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             already_paid = start + (1 if start % 5 == 2 else 2)
             self.assertEqual(run.score, already_paid - finish, str(run))
 
-        check_heuristic(
-            player, (31, 1590), repeat_reset=True, check_render=judge
-        )
+        check_heuristic(player, (31, 1590), extra_resets=1, check_render=judge)
 
     @parameterized.named_parameters(_players((Earthworld,), noop_max=0))
     def test_warriors_sword(self, player: Earthworld) -> None:
@@ -759,7 +765,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             2,
             max_episode_steps=steps,
             record_step=watch,
-            repeat_reset=True,
+            extra_resets=1,
         )
         self.assertFalse(pending, visible.__name__)
         target = score[player.continuous] if isinstance(score, tuple) else score
@@ -1095,6 +1101,8 @@ class AtariHeuristicTest(parameterized.TestCase):
             (Boxing, 2, 100, (" 0", "K0"), _boxing_result),
             (Freeway, 1590, 34, 34, _crossings),
             (Frogger, 1, (630, np.inf), (True, 4), _second_road, 710),
+            # On the third reset the computer can play first.
+            (Backgammon, 12438, 1, True, _borne_off, None, 2),
             (Othello, 2, 64, "all_white"),
             # After the last missile, all that remains is to let the
             # ten-minute match clock run out.
@@ -1143,6 +1151,7 @@ class AtariHeuristicTest(parameterized.TestCase):
         expected: object,
         read: Callable[[np.ndarray, np.ndarray], object] | None = None,
         steps: int | None = None,
+        extra_resets: int = 1,
     ) -> None:
         """Check the game's own result as well as its return."""
 
@@ -1153,7 +1162,7 @@ class AtariHeuristicTest(parameterized.TestCase):
         runs = check_heuristic(
             policy,
             (31, second),
-            repeat_reset=True,
+            extra_resets=extra_resets,
             check_render=judge if read else None,
             max_episode_steps=steps,
         )

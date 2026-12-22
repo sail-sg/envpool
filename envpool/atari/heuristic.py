@@ -20,6 +20,7 @@ from envpool.atari._amidar import Amidar
 from envpool.atari._assault import Assault
 from envpool.atari._asterix import Asterix
 from envpool.atari._atlantis import Atlantis, Atlantis2
+from envpool.atari._backgammon import Backgammon
 from envpool.atari._basketball import DoubleDunk
 from envpool.atari._board import TicTacToe3d
 from envpool.atari._bowling import Bowling
@@ -128,4 +129,5 @@ GAMES: tuple[type[Atari], ...] = (
     VideoPinball,
     ChopperCommand,
     Assault,
+    Backgammon,
 )
