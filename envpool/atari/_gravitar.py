@@ -154,10 +154,12 @@ def _course(*, outbound: bool) -> np.ndarray:
         [62, 85],
         [62, 102],
         [75, 118],
-        [82, 127],
+        [79, 127],
     ])
 
     if outbound:
+        # Stay above the lip of the chamber until the tail is clear.
+        path[15:18] = [[129, 81], [115, 66], [100, 64]]
         path = np.vstack((path[::-1], [30, 33]))
     else:
         # Approach the upper right bend wide on the way in.
@@ -284,8 +286,8 @@ class Gravitar(JoystickSequence):
     """Activate the reactor and escape through the spiral in each system."""
 
     task = "Gravitar-v5"
-    cruise = (2.2, 0.08, 0.6)
-    sprint = (2.8, 0.10, 0.85)
+    cruise = (2.663359, 0.098438, 0.7634)
+    sprint = (2.7728, 0.0795, 0.7316)
 
     def _tunnel(self) -> bool:
         # Countdown digits, also present in the two dark galaxies.
@@ -302,7 +304,13 @@ class Gravitar(JoystickSequence):
     ) -> Iterator[int]:
         start = self.step
         heading = 8
-        burns = ((12, 18), (13, 10)) if system % 12 == 6 else _BURNS[system % 6]
+        burns = _BURNS[system % 6]
+        if system % 12 == 6:
+            burns = ((12, 18), (13, 10))
+        elif system and system % 12 == 0:
+            # On later laps, coast a beat longer to let gravity pull
+            # us up before we cross the first base.
+            burns = ((12, 15),)
         for aim, duration in burns:
             while (
                 heading != aim and not self._tunnel() and self.step - start < 40
@@ -359,13 +367,14 @@ class Gravitar(JoystickSequence):
             pilot = _Pilot(*(self.sprint if system % 6 == 5 else self.cruise))
             compass = _Compass()
             while self._tunnel():
-                if 10 < pilot.x[0] < 151 and 16 < pilot.x[1] < 190:
+                # Leave room for the full matching window. Keep the clock
+                # moving through a collision, even if the ship disappears.
+                heading, key = compass.aim, NOOP
+                if 8 <= pilot.x[0] <= 152 and 7 <= pilot.x[1] <= 202:
                     point, heading = compass.observe(self.obs[-1], pilot.x)
                     key = pilot.fly(point, heading)
-                    compass.turn(heading, key)
-                    yield key
-                else:
-                    yield NOOP
+                compass.turn(heading, key)
+                yield key
             phase = int(compass.phase[compass.error.argmin()])
             # Each successive portal is in a different place. If we
             # reappear at the same one, we still need to clear this base.
