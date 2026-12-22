@@ -12,141 +12,146 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Solve the Safecracker Suite in Private Eye."""
+"""Solve the Safecracker Suite by picking up the cash first.
 
-from typing import NamedTuple
+Start outside the precinct. Count blocks east (+) or west (-) from
+there. Across the alley to its right, start a new count at zero.
+Addresses come from driving both streets and jumping at each marked
+window. We had previously seen the booklet map (see the example).
+"""
+
+from collections.abc import Iterator
 
 import numpy as np
 
-from envpool.atari._controller import FIRE, NOOP, Atari, direction, with_fire
-
-
-class _Window(NamedTuple):
-    block: int
-    x: int
-    coast: bool = False
-
-
-# See the Case 1 booklet map linked in examples/heuristic/atari.md.
-# Number the blocks eastward from the precinct. Run out to the park
-# barricade and get the gun on the way back, while that street is
-# still safe. Thugs come out as soon as we verify it.
-_ALLEYS = {1: 19, 25: 29, 19: 1}
-_PATROL = (
-    (
-        1,
-        15,
-        (
-            _Window(2, 136, coast=True),
-            _Window(4, 24, coast=True),
-            _Window(6, 24),
-            _Window(8, 72),
-        ),
-    ),
-    (-1, 1, (_Window(14, 136), _Window(12, 88), _Window(10, 24))),
-    (1, 28, (_Window(24, 24, coast=True),)),  # Via gun store.
-    (-1, 25, (_Window(28, 40, coast=True),)),  # Cash, then brick alley.
-    (1, 7, (_Window(30, 72),)),  # Bank.
-    (-1, 1, ()),
-    (1, 19, ()),
-    (-1, None, ()),  # Back to the precinct.
+from envpool.atari._controller import (
+    NOOP,
+    RIGHT,
+    UP,
+    JoystickSequence,
+    direction,
+    with_fire,
 )
+
 _X = (np.arange(5, 84) + 0.5) * 160 / 84
+_JUMP = 19
 
 
-class PrivateEye(Atari):
-    """Catch the whole gang and book Le Fiend with both pieces of evidence."""
+class PrivateEye(JoystickSequence):
+    """Collect both pieces of evidence and book Le Fiend."""
 
     task = "PrivateEye-v5"
 
-    def _reset(self) -> None:
+    def play(self) -> Iterator[int]:
+        """Visit all ten windows and file both pieces of evidence."""
+        self._block = self._seen = self._land = 0
         self._car = 36.0
-        self._block = 0
-        self._leg = 0
-        self._middle = 0
-        self._land_at = 0
-        self._coast_until = 0
+        route = self._patrol()
+        while True:
+            self._locate()
+            yield next(route, NOOP)
 
-    def _launch(
-        self, frames: np.ndarray, dx: int, calls: tuple[_Window, ...]
-    ) -> int | None:
-        """If we need to jump, return how long to ease off the gas."""
-        x, n = self._car, self._block
-        for block, window, coast in calls:
-            # Can we reach into that window at the apex? Use a short
-            # leap when we need two takeoffs on one stretch of road.
-            ahead = dx * ((block - n) * 128 + window - x)
-            if ahead % (32 * 128) <= (12 if coast else 36):
-                return 10 if coast else 0
-
-        # Thread the two volleys of flowerpots.
-        if n == 3 and dx > 0 and 74 <= x < 89:
-            return 5
-        if n in (15, 28):  # Ignore barricades.
-            return None
-
-        gap = dx * (_X - x)
-        road = frames[-1, 70]
-        rat = road > 159
-        pothole = road < 45
-        # If we're chasing a rat, jump as it's about to turn back.
-        corner = (_X >= 140) if dx > 0 else (_X <= 28)
-        if np.any(
-            (gap > 13)
-            & (((rat | pothole) & (gap <= 39)) | (rat & corner & (gap <= 58)))
-        ):
-            return 0
-
-        # On blocks with thugs, watch the curb just ahead of us.
-        # The blade makes a new dark spot as it's thrown.
-        if n in (6, 17, 27, 31):
-            curb = frames[:, 64:68]
-            flash = (curb[-1] < 118) & (curb[-1].astype(int) + 63 < curb[-3])
-            if np.any(flash & (gap > 15) & (gap < 64)):
-                return 0
-        return None
-
-    def move(self, obs: np.ndarray, step: int) -> int:
-        """Count blocks as the roadster crosses the edge of the screen."""
-        view = obs[:, :, 5:]
-        car = np.count_nonzero(view[-1, 57:70] < 19, axis=0)
+    def _locate(self) -> None:
+        car = np.count_nonzero(self.obs[-1, 57:70, 5:] < 19, axis=0)
         if car.any():
             x = float(car @ _X / car.sum())
-            self._block = (self._block + round((self._car - x) / 128)) % 32
-            self._car = x
+            n = round((self._car - x) / 128)
+            # On a crossing, the pooled image can show two cars.
+            dt = self.step - self._seen
+            if abs(n * 128 + x - self._car) <= 5 * dt + 8:
+                self._car, self._seen = x, self.step
+                self._block += n
 
-        dx, goal, calls = _PATROL[self._leg]
-        # In the park, keep searching to the west until we have Le
-        # Fiend in custody. If he escapes, his hat icon blinks.
-        hats = obs[:, 15:19, 73:79]
-        if goal == 19 and not np.all(np.ptp(hats, axis=(1, 2)) >= 80):
-            dx, goal = -1, None
-        if self._block == goal:
-            if goal in _ALLEYS:
-                # Check that the car has turned into the alley.
-                self._middle = (
-                    self._middle + 1 if abs(self._car - 80) < 4 else 0
-                )
-                if self._middle < 3:
-                    return direction(dx, -1)
-                self._middle = 0
-                self._block = _ALLEYS[goal]
-                self._leg += 1
-            elif dx * (self._car - (70 if dx > 0 else 40)) >= 0:
-                self._leg += 1
-            dx, _, calls = _PATROL[self._leg]
+    def _gap(self, block: int, address: int) -> float:
+        return (block - self._block) * 128 + address - self._car
 
-        if step < self._coast_until:
-            return NOOP
-        key = direction(dx, 0)
-        if (
-            step >= self._land_at
-            and (coast := self._launch(view, dx, calls)) is not None
-        ):
-            self._land_at = step + 18
-            self._coast_until = step + coast
-            return FIRE if coast else with_fire(key)
-        return key
+    def _danger(self, dx: float) -> bool:
+        ahead = (_X - self._car) * (1 if dx > 0 else -1)
+        road = self.obs[-1, 70, 5:]
+        if np.any(((road < 45) | (road > 159)) & (ahead > 13) & (ahead < 40)):
+            return True
+
+        then, now = self.obs[-3::2, 64:68, 5:].astype(int)
+        blade = (now < 118) & (then - now >= 64) & (ahead < 64)
+        # We won't always see the blade before it hits. Watch
+        # for the thug's shirt dropping as he winds up.
+        duck = (then[0] < 98) & (now[0] - then[0] >= 65) & (ahead < 51)
+        return bool(np.any((blade | duck) & (ahead > 14)))
+
+    def _drive(
+        self,
+        block: int,
+        address: int = 80,
+        coast: tuple[int, int] | None = None,
+        escort: bool = False,
+    ) -> Iterator[int]:
+        while True:
+            d = self._gap(block, address)
+            hats = self.obs[:, 15:19, 73:79]
+            if escort and not np.all(np.ptp(hats, axis=(1, 2)) >= 80):
+                d = -np.inf  # His hat blinks. Search farther west.
+            grounded = self.step >= self._land
+            if grounded and abs(d) <= 5:
+                return
+            if coast and self._block == coast[0]:
+                for _ in range(coast[1]):
+                    yield NOOP
+                coast = None
+                continue
+            stick = direction(d, 0)
+            if grounded and self._danger(d):
+                self._land = self.step + _JUMP
+                stick = with_fire(stick)
+            yield stick
+
+    def _window(
+        self, block: int, x: int, coast: tuple[int, int] | None = None
+    ) -> Iterator[int]:
+        # A running jump carries us about 28 pixels on the way up.
+        yield from self._drive(block, x - 28, coast)
+        self._land = self.step + _JUMP
+        yield with_fire(RIGHT)
+        while self.step < self._land:
+            yield RIGHT
+
+    def _on_road(self) -> bool:
+        # The roadster lifts off this line when we turn
+        # into an alley. Its width alone can vary as we drive.
+        return bool(np.any(self.obs[-1, 67, 5:] < 19))
+
+    def _alley(self, block: int, exit_block: int) -> Iterator[int]:
+        yield from self._drive(block)
+        while self._on_road():
+            d = self._gap(block, 80)
+            yield UP if abs(d) < 6 else direction(d, 0)
+        while not self._on_road():
+            yield NOOP
+        self._block = exit_block
+
+    def _patrol(self) -> Iterator[int]:
+        yield from self._window(-2, 72)
+        yield from self._alley(-3, 6)
+        yield from self._window(9, 40)  # Stolen cash
+        yield from self._alley(6, -3)
+
+        yield from self._window(2, 136)
+        yield from self._window(4, 24, coast=(3, 5))  # Wait out the flowerpots
+        yield from self._window(6, 24)
+        # Deliver the cash as we pass the bank (7).
+        yield from self._window(8, 72)
+        yield from self._window(10, 24)
+        # Graze the east edge so we clear the lower window as we fall.
+        yield from self._window(12, 88 + 7)
+        yield from self._window(14, 136)  # Gun
+
+        yield from self._alley(1, 0)
+        yield from self._window(5, 24)  # Pass the gun store (4).
+        # Head west to the park. Let the bird fly over us before we
+        # jump the pothole. Make sure Le Fiend's still with us on
+        # our way back to the alley.
+        yield from self._drive(0, coast=(1, 16), escort=True)
+        yield from self._alley(0, 1)
+        yield from self._drive(0)
 
     def _outcome(self, obs: np.ndarray, reward: float, terminated: bool) -> str:
         # The arrest in the park pays the same as the booking. Look
