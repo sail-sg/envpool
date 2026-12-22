@@ -23,6 +23,7 @@ from envpool.atari._asteroids import Asteroids
 from envpool.atari._atlantis import Atlantis, Atlantis2
 from envpool.atari._backgammon import Backgammon
 from envpool.atari._basketball import DoubleDunk
+from envpool.atari._beam_rider import BeamRider
 from envpool.atari._board import TicTacToe3d
 from envpool.atari._bowling import Bowling
 from envpool.atari._boxing import Boxing
@@ -147,4 +148,5 @@ GAMES: tuple[type[Atari], ...] = (
     Galaxian,
     Phoenix,
     Koolaid,
+    BeamRider,
 )

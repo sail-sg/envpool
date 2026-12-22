@@ -157,22 +157,29 @@ def fire_from(
     shot: np.ndarray,
     park: np.ndarray,
     hold: float | np.ndarray,
-) -> tuple[int, bool]:
-    """Choose where and when to shoot.
+) -> tuple[int, bool, float]:
+    """Return the move, trigger and cost of the best route.
 
-    Both costs are per turn, move and site. Keep pricing the route
-    after the shot. The target can hit us before our laser reaches it.
+    Keep pricing the route after the shot. The target can hit us
+    before our laser reaches it. Prices can be per destination
+    (turn, site) or per leg (turn, move, origin).
     """
+    # Add each destination's cost once. All legs leading there
+    # can share it. For leg prices, gather the onward costs first.
+    by_site = travel.ndim == 2
+    all_sites = slice(None)
+    onward, legs = (all_sites, links) if by_site else (links, all_sites)
+    first = links[:, at] if by_site else at
     fired, ready = park, park + hold
     for leg, cost in zip(travel[::-1], shot[::-1], strict=True):
-        go = leg + fired[links]
+        go = leg + fired[onward]
         now = go + cost
-        later = leg + ready[links]
-        ready = np.minimum(now, later).min(0)
-        fired = go.min(0)
-    choose = np.stack([now[:, at], later[:, at]])
+        later = leg + ready[onward]
+        ready = np.minimum(now, later)[legs].min(0)
+        fired = go[legs].min(0)
+    choose = np.stack([now[..., first], later[..., first]])
     wait, key = divmod(int(choose.argmin()), len(links))
-    return key, not wait
+    return key, not wait, float(choose[wait, key])
 
 
 class _Mark(NamedTuple):
@@ -397,7 +404,7 @@ class Turret(Atari):
         travel = risk + 0.001 * abs(x[links] - 80)
         if self.approach:
             travel += self.approach * np.minimum(100, shot)
-        k, trigger = fire_from(
+        k, trigger, _ = fire_from(
             links, start, travel, shot, 0.05 * abs(x - 80), decline
         )
         return k - 1, trigger, float(risk[0, k, start])

@@ -45,6 +45,7 @@ from envpool.atari.heuristic import (
     Atlantis2,
     Backgammon,
     BasicMath,
+    BeamRider,
     Blackjack,
     Bowling,
     Boxing,
@@ -366,6 +367,14 @@ def _fifth_ship(obs: np.ndarray) -> bool:
     # Read the 5 in the reserve counter. Upper left lit, upper right and lower left dark.
     f = obs[-1]
     return bool(f[2, 70] >= 80 and f[3, 74] < 50 and f[4, 70] < 50)
+
+
+def _three_spares(obs: np.ndarray) -> bool:
+    # Each rescued yellow pod adds a ship to the two we start with.
+    hangar = obs[-1, 74]
+    return bool(
+        (hangar[[18, 22, 27]] > 150).all() and not hangar[[20, 25]].any()
+    )
 
 
 def _fifth_cannon(obs: np.ndarray) -> bool:
@@ -841,6 +850,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             (Asteroids, _fifth_ship, 5000, 640),
             (Galaxian, _second_wave, 1280, 840),
             (Phoenix, _pilot_down, 6520, 1120),
+            (BeamRider, _three_spares, 440, 640),
         )
     )
     def test_milestone(
