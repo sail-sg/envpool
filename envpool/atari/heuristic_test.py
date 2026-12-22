@@ -73,6 +73,7 @@ from envpool.atari.heuristic import (
     HauntedHouse,
     HumanCannonball,
     JourneyEscape,
+    Kangaroo,
     KingKong,
     Koolaid,
     KungFuMaster,
@@ -375,6 +376,11 @@ def _rivet_board(obs: np.ndarray) -> bool:
 def _four_pacmen(obs: np.ndarray) -> bool:
     # Emptying the maze adds one life beside the score.
     return bool((obs[-1, 73, 5:18:4] >= 100).all())
+
+
+def _third_tree(obs: np.ndarray) -> bool:
+    # Only the third tree has a branch across the middle.
+    return bool(np.count_nonzero(obs[-1, 43:45, 33:43] == 96) >= 15)
 
 
 def _year_1940(obs: np.ndarray) -> bool:
@@ -885,6 +891,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             (TimePilot, _year_1940, 3800, 450),
             (SirLancelot, _red_castle, 13_500, 460),
             (Pacman, _four_pacmen, 1286, 980),
+            (Kangaroo, _third_tree, 3600, 950),
         ),
         *_players(
             # With 19 opening NOOPs, the last segment disappears

@@ -55,6 +55,7 @@ from envpool.atari._gunnery import SpaceWar
 from envpool.atari._haunted import HauntedHouse
 from envpool.atari._invaders import SpaceInvaders
 from envpool.atari._journey import JourneyEscape
+from envpool.atari._kangaroo import Kangaroo
 from envpool.atari._king_kong import KingKong
 from envpool.atari._koolaid import Koolaid
 from envpool.atari._kung_fu_master import KungFuMaster
@@ -159,4 +160,5 @@ GAMES: tuple[type[Atari], ...] = (
     SirLancelot,
     DonkeyKong,
     Pacman,
+    Kangaroo,
 )
