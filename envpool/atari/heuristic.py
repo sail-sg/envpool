@@ -73,6 +73,7 @@ from envpool.atari._star_gunner import StarGunner
 from envpool.atari._surround import Surround
 from envpool.atari._tennis import Tennis
 from envpool.atari._tetris import Tetris
+from envpool.atari._time_pilot import TimePilot
 from envpool.atari._turmoil import Turmoil
 from envpool.atari._turret import DemonAttack, Galaxian
 from envpool.atari._video_cube import VideoCube
@@ -149,4 +150,5 @@ GAMES: tuple[type[Atari], ...] = (
     Phoenix,
     Koolaid,
     BeamRider,
+    TimePilot,
 )

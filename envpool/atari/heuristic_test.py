@@ -97,6 +97,7 @@ from envpool.atari.heuristic import (
     Tennis,
     Tetris,
     TicTacToe3d,
+    TimePilot,
     Trondead,
     Turmoil,
     VideoCheckers,
@@ -349,6 +350,11 @@ def _over_city(obs: np.ndarray) -> bool:
         and np.ptp(roofs) > 0
         and np.array_equal(roofs[:42], roofs[42:])
     )
+
+
+def _year_1940(obs: np.ndarray) -> bool:
+    # The sky turns turquoise once we've shot down the 1910 boss.
+    return bool(np.count_nonzero(obs[-1, 14:70] == 141) > 2000)
 
 
 def _second_wave(obs: np.ndarray) -> bool:
@@ -851,6 +857,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             (Galaxian, _second_wave, 1280, 840),
             (Phoenix, _pilot_down, 6520, 1120),
             (BeamRider, _three_spares, 440, 640),
+            (TimePilot, _year_1940, 3800, 450),
         )
     )
     def test_milestone(
