@@ -26,11 +26,12 @@ import envpool.atari.registration  # noqa: F401
 from envpool.atari._card_table import Play, table
 from envpool.atari._entombed import DIGITS
 from envpool.atari._road import RaceResult
-from envpool.atari._vision import coverage, print_glyphs, read_display
+from envpool.atari._vision import coverage, print_glyphs, read_display, spans
 from envpool.atari.heuristic import (
     Adventure,
     AirRaid,
     Amidar,
+    Assault,
     Asterix,
     Atari,
     Atlantis,
@@ -288,6 +289,19 @@ def _flipper_save(obs: np.ndarray) -> bool:
             before, _, now = obs[-3:, 59:70, x : x + 10]
             if before[-3:].any() and now[:4].any() and not now[-3:].any():
                 return True
+    return False
+
+
+def _split_aliens(obs: np.ndarray) -> bool:
+    # Ignore afterimages of teleporting aliens. Look for two ships
+    # in the same lane in both exposures.
+    lanes = obs[-2:, 21:51].reshape(2, 3, 10, 84)[:, :, :4].sum(2)
+    for row in lanes.min(0):
+        runs = spans(row > 75)
+        width = runs[:, 1] - runs[:, 0]
+        ships = runs[(3 <= width) & (width <= 6)]
+        if len(ships) >= 2 and ships[-1, 0] - ships[0, 1] > 8:
+            return True
     return False
 
 
@@ -719,6 +733,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             (Gravitar, _second_system, 8000, 1024),
             (Robotank, _squadron, 12, 1100),
             (VideoPinball, _flipper_save, 2000, 200),
+            (Assault, _split_aliens, 980, 1100),
             (ChopperCommand, _next_wave, 2500, 1100),
             (WizardOfWor, _second_dungeon, 1500, 600),
         )

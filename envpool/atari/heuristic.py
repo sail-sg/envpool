@@ -17,6 +17,7 @@
 from envpool.atari._adventure import Adventure
 from envpool.atari._air_raid import AirRaid
 from envpool.atari._amidar import Amidar
+from envpool.atari._assault import Assault
 from envpool.atari._asterix import Asterix
 from envpool.atari._atlantis import Atlantis, Atlantis2
 from envpool.atari._basketball import DoubleDunk
@@ -126,4 +127,5 @@ GAMES: tuple[type[Atari], ...] = (
     Robotank,
     VideoPinball,
     ChopperCommand,
+    Assault,
 )
