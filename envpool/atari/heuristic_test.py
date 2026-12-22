@@ -57,6 +57,7 @@ from envpool.atari.heuristic import (
     ChopperCommand,
     Defender,
     DemonAttack,
+    DonkeyKong,
     DoubleDunk,
     Earthworld,
     Enduro,
@@ -363,6 +364,11 @@ def _red_castle(obs: np.ndarray) -> bool:
 def _second_centipede(obs: np.ndarray) -> bool:
     # The stripe below the mushrooms turns blue for the second wave.
     return bool((obs[-1, 73, 9:75] == 87).all())
+
+
+def _rivet_board(obs: np.ndarray) -> bool:
+    # A solid floor connects the outer ladders on the second board.
+    return bool(obs[-1, 69, 24:56].min() > 35)
 
 
 def _year_1940(obs: np.ndarray) -> bool:
@@ -877,6 +883,8 @@ class AtariHeuristicTest(parameterized.TestCase):
             # With 19 opening NOOPs, the last segment disappears
             # just as the spider enters its row.
             (Centipede, _second_centipede, 3000, 450, (0, 9207)),
+            # With 12 NOOPs a barrel rolls over the top of the ladder.
+            (DonkeyKong, _rivet_board, 4300, 390, (0, 38088)),
             noop_max=30,
         ),
     )

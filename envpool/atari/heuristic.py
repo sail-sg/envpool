@@ -41,6 +41,7 @@ from envpool.atari._defender import Defender
 from envpool.atari._detective import PrivateEye
 from envpool.atari._discs import Trondead
 from envpool.atari._diving import Seaquest
+from envpool.atari._donkey_kong import DonkeyKong
 from envpool.atari._earthworld import Earthworld
 from envpool.atari._entombed import Entombed
 from envpool.atari._flags import FlagCapture
@@ -155,4 +156,5 @@ GAMES: tuple[type[Atari], ...] = (
     TimePilot,
     Centipede,
     SirLancelot,
+    DonkeyKong,
 )
