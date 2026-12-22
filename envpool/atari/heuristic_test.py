@@ -29,6 +29,7 @@ from envpool.atari._road import RaceResult
 from envpool.atari._vision import coverage, print_glyphs, read_display
 from envpool.atari.heuristic import (
     Adventure,
+    AirRaid,
     Amidar,
     Asterix,
     Atari,
@@ -345,6 +346,21 @@ class AtariHeuristicTest(parameterized.TestCase):
             )
 
         check_heuristic(policy, (20896, 18271), check_render=judge)
+
+    @parameterized.named_parameters(_players((AirRaid,), noop_max=0))
+    def test_defend_city(self, player: AirRaid) -> None:
+        """Score 1,000 points while both towers still have upper floors."""
+
+        def judge(run: Episode, first: np.ndarray, last: np.ndarray) -> None:
+            # The towers scroll together, 80 pixels apart. Look for walls
+            # at least 20 pixels high to exclude passing ships and rubble.
+            brick = (last[178:210] != last[140, 0]).any(axis=2)
+            wall = brick.sum(axis=0) >= 20
+            self.assertTrue(np.any(wall[:80] & wall[80:]), run)
+            self.assertGreaterEqual(run.score, 1000, run)
+            self.assertEqual(run.outcome, "time_limit", run)
+
+        check_heuristic(player, 2, check_render=judge, max_episode_steps=400)
 
     @parameterized.named_parameters(_players((Bowling,)))
     def test_last_pin(self, player: Bowling) -> None:

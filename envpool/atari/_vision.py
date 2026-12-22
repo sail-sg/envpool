@@ -14,7 +14,7 @@
 
 """Spatial filters for locating sprites in an Atari observation."""
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from functools import lru_cache
 from itertools import groupby, product
 from math import gcd
@@ -364,3 +364,16 @@ def groups(
             return np.unique(labels[split.cumsum() - 1], return_inverse=True)[1]
         np.minimum.at(labels, np.maximum(a, b), np.minimum(a, b))
         labels = labels[labels]
+
+
+def boxes(
+    mask: np.ndarray, gap: int = 1
+) -> Iterator[tuple[int, int, int, int]]:
+    """Yield each foreground sprite's left, top, width and height."""
+    y, x = np.nonzero(mask)
+    labels = groups(y, x, dx=gap, dy=gap)
+    for label in range(int(labels.max(initial=-1)) + 1):
+        hit = labels == label
+        xs, ys = x[hit], y[hit]
+        left, top = int(xs.min()), int(ys.min())
+        yield left, top, int(xs.max()) - left + 1, int(ys.max()) - top + 1

@@ -15,6 +15,7 @@
 """Play single-player Atari from public screen observations."""
 
 from envpool.atari._adventure import Adventure
+from envpool.atari._air_raid import AirRaid
 from envpool.atari._amidar import Amidar
 from envpool.atari._asterix import Asterix
 from envpool.atari._atlantis import Atlantis, Atlantis2
@@ -102,4 +103,5 @@ GAMES: tuple[type[Atari], ...] = (
     Blackjack,
     Casino,
     JourneyEscape,
+    AirRaid,
 )
