@@ -30,6 +30,7 @@ from envpool.atari._boxing import Boxing
 from envpool.atari._cards import Blackjack, Casino
 from envpool.atari._cards import BreakTheBank as BreakTheBank
 from envpool.atari._carnival import Carnival
+from envpool.atari._centipede import Centipede
 from envpool.atari._checkers import VideoCheckers
 from envpool.atari._chess import VideoChess
 from envpool.atari._chopper_command import ChopperCommand
@@ -151,4 +152,5 @@ GAMES: tuple[type[Atari], ...] = (
     Koolaid,
     BeamRider,
     TimePilot,
+    Centipede,
 )

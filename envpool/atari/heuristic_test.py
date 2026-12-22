@@ -53,6 +53,7 @@ from envpool.atari.heuristic import (
     BreakTheBank,
     Carnival,
     Casino,
+    Centipede,
     ChopperCommand,
     Defender,
     DemonAttack,
@@ -350,6 +351,11 @@ def _over_city(obs: np.ndarray) -> bool:
         and np.ptp(roofs) > 0
         and np.array_equal(roofs[:42], roofs[42:])
     )
+
+
+def _second_centipede(obs: np.ndarray) -> bool:
+    # The stripe below the mushrooms turns blue for the second wave.
+    return bool((obs[-1, 73, 9:75] == 87).all())
 
 
 def _year_1940(obs: np.ndarray) -> bool:
@@ -858,6 +864,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             (Phoenix, _pilot_down, 6520, 1120),
             (BeamRider, _three_spares, 440, 640),
             (TimePilot, _year_1940, 3800, 450),
+            (Centipede, _second_centipede, 3000, 450),
         )
     )
     def test_milestone(
