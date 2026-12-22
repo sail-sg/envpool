@@ -43,6 +43,7 @@ from envpool.atari.heuristic import (
     BreakTheBank,
     Carnival,
     Casino,
+    ChopperCommand,
     DoubleDunk,
     Earthworld,
     Enduro,
@@ -280,6 +281,15 @@ def _flipper_save(obs: np.ndarray) -> bool:
             if before[-3:].any() and now[:4].any() and not now[-3:].any():
                 return True
     return False
+
+
+def _next_wave(obs: np.ndarray) -> bool:
+    # After the last kill and convoy bonus, see the empty scanner
+    # fill up with new contacts. Omit the row showing our trucks.
+    radar = obs[:, 71:74, 30:54]
+    return bool(
+        radar[:-1].max() <= 131 and np.count_nonzero(radar[-1] > 131) >= 10
+    )
 
 
 def _five_homes(obs: np.ndarray) -> bool:
@@ -711,6 +721,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             (Gravitar, _second_system, 8000, 1024),
             (Robotank, _squadron, 12, 1100),
             (VideoPinball, _flipper_save, 2000, 200),
+            (ChopperCommand, _next_wave, 2500, 1100),
             (Frogger, _five_homes, 480, 550),
             (WizardOfWor, _second_dungeon, 1500, 600),
         )
