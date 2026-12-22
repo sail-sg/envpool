@@ -85,6 +85,7 @@ from envpool.atari.heuristic import (
     MontezumaRevenge,
     MrDo,
     MsPacman,
+    NameThisGame,
     Othello,
     Pacman,
     Phoenix,
@@ -430,6 +431,18 @@ def _bridge_fell(obs: np.ndarray) -> bool:
     f = obs[-1, :64]
     road = (f[:, 18] == 170) & (f[:, 63] == 170)
     return bool(((f[road, 36:48] == 68).sum(1) >= 9).any())
+
+
+def _breathed(obs: np.ndarray) -> bool:
+    # Treasure intact and the hose is down. See two small rises
+    # in the air gauge so losing a life can't count as a breath.
+    change = np.diff((obs[:, 76] < 140).sum(1))
+    return bool(
+        (obs[:, 65, 41:43] == 128).all()
+        and (obs[-2, 12:50] >= 71).sum(0).max() >= 24
+        and np.all((change >= 0) & (change <= 6))
+        and np.count_nonzero(change >= 3) >= 2
+    )
 
 
 def _year_1940(obs: np.ndarray) -> bool:
@@ -946,6 +959,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             (Crossbow, _escorted_pair, 4900, 780),
             (ElevatorAction, _file_on_19, 700, 600, (0, 12187)),
             (Riverraid, _bridge_fell, 2500, 400, (15393, 9207)),
+            (NameThisGame, _breathed, 1300, 600),
         ),
         *_players(
             # With 19 opening NOOPs, the last segment disappears

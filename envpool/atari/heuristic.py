@@ -64,6 +64,7 @@ from envpool.atari._kung_fu_master import KungFuMaster
 from envpool.atari._letters import Hangman, WordZapper
 from envpool.atari._luggage import LostLuggage
 from envpool.atari._maze import MsPacman
+from envpool.atari._name_this_game import NameThisGame
 from envpool.atari._numbers import BasicMath, HumanCannonball
 from envpool.atari._othello import Othello
 from envpool.atari._pacman import Pacman
@@ -171,4 +172,5 @@ GAMES: tuple[type[Atari], ...] = (
     Crossbow,
     ElevatorAction,
     Riverraid,
+    NameThisGame,
 )
