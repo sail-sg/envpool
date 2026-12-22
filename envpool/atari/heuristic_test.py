@@ -39,6 +39,7 @@ from envpool.atari.heuristic import (
     Amidar,
     Assault,
     Asterix,
+    Asteroids,
     Atari,
     Atlantis,
     Atlantis2,
@@ -344,6 +345,12 @@ def _over_city(obs: np.ndarray) -> bool:
         and np.ptp(roofs) > 0
         and np.array_equal(roofs[:42], roofs[42:])
     )
+
+
+def _fifth_ship(obs: np.ndarray) -> bool:
+    # Read the 5 in the reserve counter. Upper left lit, upper right and lower left dark.
+    f = obs[-1]
+    return bool(f[2, 70] >= 80 and f[3, 74] < 50 and f[4, 70] < 50)
 
 
 def _fifth_cannon(obs: np.ndarray) -> bool:
@@ -814,6 +821,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             (Defender, _over_city, 7000, 480),
             (ChopperCommand, _next_wave, 2500, 1100),
             (WizardOfWor, _second_dungeon, 1500, 600),
+            (Asteroids, _fifth_ship, 5000, 640),
         )
     )
     def test_milestone(
