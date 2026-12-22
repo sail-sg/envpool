@@ -150,6 +150,14 @@ def _ink(frame: np.ndarray, margin: int = 72) -> np.ndarray:
     return np.any(frame != frame[:, margin : margin + 1], axis=2)
 
 
+def _second_road(_first: np.ndarray, last: np.ndarray) -> tuple[bool, int]:
+    # Two pink cars, each eight pixels long, become four after we
+    # fill all five homes. One car can be offscreen.
+    cars = np.all(last[124] == [198, 89, 179], axis=1)
+    spares = last[184, :40, 0] == 236
+    return bool(cars.sum() > 2 * 8), int((spares[1:] & ~spares[:-1]).sum())
+
+
 def _ten_to_zero(first: np.ndarray, last: np.ndarray) -> bool:
     # Both units still show the zeros from reset. A vertical stroke
     # has appeared in the winner's tens column.
@@ -290,16 +298,6 @@ def _next_wave(obs: np.ndarray) -> bool:
     return bool(
         radar[:-1].max() <= 131 and np.count_nonzero(radar[-1] > 131) >= 10
     )
-
-
-def _five_homes(obs: np.ndarray) -> bool:
-    # A fly can light up an empty home. Look for the frog's body
-    # and two feet with a gap between them, even after pooling.
-    f = obs[-1]
-    x = np.array([8, 25, 42, 59, 76])
-    gap = np.minimum(f[9, x - 1], f[9, x])
-    feet = np.minimum(f[9, x - 2], f[9, x + 1])
-    return bool(((f[7, x] >= 85) & (feet >= 65) & (gap <= 55)).all())
 
 
 def _second_system(obs: np.ndarray) -> bool:
@@ -722,7 +720,6 @@ class AtariHeuristicTest(parameterized.TestCase):
             (Robotank, _squadron, 12, 1100),
             (VideoPinball, _flipper_save, 2000, 200),
             (ChopperCommand, _next_wave, 2500, 1100),
-            (Frogger, _five_homes, 480, 550),
             (WizardOfWor, _second_dungeon, 1500, 600),
         )
     )
@@ -1082,6 +1079,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             (Surround, 2, 10, True, _ten_to_zero),
             (Boxing, 2, 100, (" 0", "K0"), _boxing_result),
             (Freeway, 1590, 34, 34, _crossings),
+            (Frogger, 1, (630, np.inf), (True, 4), _second_road, 710),
             (Othello, 2, 64, "all_white"),
             # After the last missile, all that remains is to let the
             # ten-minute match clock run out.
