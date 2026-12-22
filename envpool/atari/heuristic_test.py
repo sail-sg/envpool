@@ -94,6 +94,7 @@ from envpool.atari.heuristic import (
     Pooyan,
     PrivateEye,
     Qbert,
+    Riverraid,
     RoadRunner,
     Robotank,
     Seaquest,
@@ -421,6 +422,14 @@ def _file_on_19(obs: np.ndarray) -> bool:
     # A door can disappear just because the floor scrolled away.
     before, after = (obs[-2:, 24:33, 29:32] == 107).sum((1, 2))
     return bool(before >= 18 and after <= 3 and floor_number(obs[-1]) == 19)
+
+
+def _bridge_fell(obs: np.ndarray) -> bool:
+    # Look through the gap between the grey approach roads
+    # while the river is still flashing red.
+    f = obs[-1, :64]
+    road = (f[:, 18] == 170) & (f[:, 63] == 170)
+    return bool(((f[road, 36:48] == 68).sum(1) >= 9).any())
 
 
 def _year_1940(obs: np.ndarray) -> bool:
@@ -936,6 +945,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             (RoadRunner, _finish_line, 30_000, 860),
             (Crossbow, _escorted_pair, 4900, 780),
             (ElevatorAction, _file_on_19, 700, 600, (0, 12187)),
+            (Riverraid, _bridge_fell, 2500, 400, (15393, 9207)),
         ),
         *_players(
             # With 19 opening NOOPs, the last segment disappears

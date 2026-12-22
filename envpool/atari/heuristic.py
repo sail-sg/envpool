@@ -72,6 +72,7 @@ from envpool.atari._phoenix import Phoenix
 from envpool.atari._pitfall import Pitfall, Pitfall2
 from envpool.atari._pooyan import Pooyan
 from envpool.atari._pyramid import MontezumaRevenge
+from envpool.atari._river_raid import Riverraid
 from envpool.atari._road import Enduro
 from envpool.atari._road_runner import RoadRunner
 from envpool.atari._robotank import Robotank
@@ -169,4 +170,5 @@ GAMES: tuple[type[Atari], ...] = (
     RoadRunner,
     Crossbow,
     ElevatorAction,
+    Riverraid,
 )
