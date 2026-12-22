@@ -86,6 +86,7 @@ from envpool.atari._tetris import Tetris
 from envpool.atari._time_pilot import TimePilot
 from envpool.atari._turmoil import Turmoil
 from envpool.atari._turret import DemonAttack, Galaxian
+from envpool.atari._up_n_down import UpNDown
 from envpool.atari._video_cube import VideoCube
 from envpool.atari._video_pinball import VideoPinball
 from envpool.atari._wizard_of_wor import WizardOfWor
@@ -173,4 +174,5 @@ GAMES: tuple[type[Atari], ...] = (
     ElevatorAction,
     Riverraid,
     NameThisGame,
+    UpNDown,
 )

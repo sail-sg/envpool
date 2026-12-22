@@ -111,6 +111,7 @@ from envpool.atari.heuristic import (
     TimePilot,
     Trondead,
     Turmoil,
+    UpNDown,
     VideoCheckers,
     VideoChess,
     VideoCube,
@@ -443,6 +444,13 @@ def _breathed(obs: np.ndarray) -> bool:
         and np.all((change >= 0) & (change <= 6))
         and np.count_nonzero(change >= 3) >= 2
     )
+
+
+def _fourth_flag(obs: np.ndarray) -> bool:
+    # Icons for flags we still need. Watch one vanish from
+    # a row of five. A blank HUD doesn't count as progress.
+    before, after = obs[-2:, 8, [10, 19, 29, 38, 48, 57, 67, 76]] > 0
+    return bool(before.sum() == 5 and after.sum() == 4 and before[after].all())
 
 
 def _year_1940(obs: np.ndarray) -> bool:
@@ -960,6 +968,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             (ElevatorAction, _file_on_19, 700, 600, (0, 12187)),
             (Riverraid, _bridge_fell, 2500, 400, (15393, 9207)),
             (NameThisGame, _breathed, 1300, 600),
+            (UpNDown, _fourth_flag, (2800, 3500), 720, (17974, 16838)),
         ),
         *_players(
             # With 19 opening NOOPs, the last segment disappears
