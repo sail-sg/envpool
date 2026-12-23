@@ -93,7 +93,9 @@ def _rotor(frame: np.ndarray) -> float | None:
     if not 12 < lit < 230:
         return None
     y, x = np.nonzero(sky)
-    if np.ptp(x) >= 23 or y[-1] - y[0] < 7:
+    # A two-window tower reaches 22 pixels across here. From the
+    # same ledge the helicopter fills 14 to 18 columns.
+    if np.ptp(x) >= 20 or y[-1] - y[0] < 7:
         return None
     return float(np.average(_PIXELS, weights=sky[y[0]]))
 
