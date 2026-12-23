@@ -119,9 +119,7 @@ def _motion_table(*, slow: bool) -> np.ndarray:
 
 
 _MOTION = tuple(_motion_table(slow=w) for w in (False, True))
-PROFILE = True
 WATERLINE = 137
-MEASURED = True
 
 
 def _contact(
@@ -170,12 +168,10 @@ def _pairs(mask: np.ndarray) -> np.ndarray:
 class _Airspace:
     """Flight positions, laser sight lines and clearance from hot rock."""
 
-    def __init__(self, cave: _Cave, river: bool) -> None:
-        if MEASURED:
-            river = cave.flooded
+    def __init__(self, cave: _Cave) -> None:
         # Walking off a riverbank under a solid roof, we measured
         # a terminal descent of one scanline per game frame.
-        slow = PROFILE and cave.flooded and not cave.lanes[0]
+        slow = cave.flooded and not cave.lanes[0]
         self.motion = _MOTION[slow]
         self.braking = _BRAKE - (7 - _SPIN).clip(0) if slow else _BRAKE
         clear = ~_contact(cave.stone)
@@ -188,7 +184,7 @@ class _Airspace:
         edge = np.minimum.reduce([_X + 8, 168 - _X, _Y + 12, 148 - _Y])
         self.risk = np.zeros(_X.size, np.float32)
         for pad, cost in ((3, 0.06), (2, 0.16), (1, 0.25), (0, np.inf)):
-            hot = _contact(cave.hot, pad, hot=True, river=river)
+            hot = _contact(cave.hot, pad, hot=True, river=cave.flooded)
             self.risk[hot.ravel() | (edge <= pad)] = cost
         self.free = clear.ravel() & np.isfinite(self.risk)
         self.landing = False
@@ -418,7 +414,7 @@ class _Passage:
                 & (_Y >= 59)
                 & (_Y <= 76)
             )
-        air = _Airspace(cave, turn in "<>M")
+        air = _Airspace(cave)
         if not np.any(goal & air.free):
             return None
         border = (_X <= 16) | (_X >= 151) | (_Y <= -5) | (_Y >= 136)
