@@ -230,14 +230,14 @@ def _launch(
 def _stock(shelves: list[_Shelf], ammo: int, out: int) -> np.ndarray:
     pay = np.full((3, _RANGE + 2 * _SHIFT), -1)
     boxes = sum(target.refill for target in shelves)
-    refill = 50 if ammo <= 33 else 5
-    if boxes == 1 and ammo > 9 and (out or len(shelves) > 1):
+    refill = 25 if ammo <= 33 else 0
+    if boxes == 1 and ammo > 8 and (out or len(shelves) > 1):
         refill = 0
     for row, x, extra, flying in shelves:
-        value = refill if extra else 1500 if flying else (100, 254, 290)[row]
+        value = refill if extra else 4800 if flying else (100, 254, 350)[row]
         mid = round(3 * (x - 0.15)) + _SHIFT
-        pay[row, mid - 16 : mid + 17] = 0  # glancing shot or obstruction
-        pay[row, mid - 7 : mid + 8] = value
+        pay[row, mid - 12 : mid + 13] = 0  # glancing shot or obstruction
+        pay[row, mid - 8 : mid + 9] = value
     return pay[:, _SHIFT:-_SHIFT]
 
 

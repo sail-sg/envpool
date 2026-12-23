@@ -1450,13 +1450,13 @@ class AtariHeuristicTest(parameterized.TestCase):
             if delta := info["reward"][0]:
                 prizes.append(delta)
 
-        (run,) = play_for(player, 6000, watch)
+        (run,) = play_for(player, 6800, watch)
         self.assertEqual(prizes.count(800), 7)
         self.assertIn(500, prizes)
         # After the very last target, pay out for the unused bullets.
         payout = itertools.takewhile(lambda p: p in (50, 100), reversed(prizes))
-        self.assertEqual(sum(payout), 39 * 50)
-        self.assertGreaterEqual(run.score, 9400)
+        self.assertEqual(sum(payout), 32 * 50)
+        self.assertGreaterEqual(run.score, 9900)
         self.assertEqual(run.outcome, "game_over")
 
     @parameterized.named_parameters(_players((HauntedHouse,)))

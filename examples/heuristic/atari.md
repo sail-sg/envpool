@@ -1272,17 +1272,21 @@ the two frames in an observation. It aims at the end of a spoke and
 predicts the color that will be on screen when it scores. We checked
 these predictions against 1,949 real shots.
 
-Both joysticks averaged **9,654** (SD 92, range 9,430–9,730) across
-the 30 starts. In every game the gallery emptied, the eight pipes paid
-the full 5,800, the sign paid 500 and the remaining bullets paid 1,950.
-ALE 0.12.1 ended every game during that payout. We saw no second rack.
+Try the default FIRE reset with a 17-frame wait. We used to
+collect 50 points for each of 39 spare bullets after the last
+target fell. Freeing up some shots for animals gave us 15 more
+60-point hits and eight more 40s on this start. We cashed in
+32 bullets and finished on **10,320**.
 
-Those were our goals for a clear. Among strategies that met them we
-optimized score on ten development starts. After the last improvement
-we tried 116 more distinct shot sequences in qualifying without a gain.
-Leaving a rack uncleared can bring out more animals. These scores don't
-establish an upper bound.
+Both sticks cleared the gallery on every start. They averaged
+10,356 across the 30 default starts and 10,400 with manual openings.
+ALE still ends the game during the payout. We haven’t seen a second rack.
 
+The previous player had also cleared the gallery on every start
+(9,654 on average with the FIRE reset). We tried 116 distinct
+shot sequences in qualifying without an improvement before we
+learned to make better use of the spare bullets. These scores
+don’t establish a ceiling.
 ## I've earned every point. Have I found the sword?
 
 Look in the bottom left of the last inventory screen. The green strip in
