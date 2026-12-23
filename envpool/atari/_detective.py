@@ -26,7 +26,6 @@ import numpy as np
 
 from envpool.atari._controller import (
     NOOP,
-    RIGHT,
     UP,
     JoystickSequence,
     direction,
@@ -108,11 +107,13 @@ class PrivateEye(JoystickSequence):
         self, block: int, x: int, coast: tuple[int, int] | None = None
     ) -> Iterator[int]:
         # A running jump carries us about 28 pixels on the way up.
-        yield from self._drive(block, x - 28, coast)
+        dx = 1 if self._gap(block, x) >= 0 else -1
+        stick = direction(dx, 0)
+        yield from self._drive(block, x - 28 * dx, coast)
         self._land = self.step + _JUMP
-        yield with_fire(RIGHT)
+        yield with_fire(stick)
         while self.step < self._land:
-            yield RIGHT
+            yield stick
 
     def _on_road(self) -> bool:
         # The roadster lifts off this line when we turn
