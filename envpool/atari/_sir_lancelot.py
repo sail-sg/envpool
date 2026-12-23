@@ -288,6 +288,27 @@ def _meet(
     ux, uy, turned, width, rise, lance = _reach(buttons, face)
     sx = np.clip(ux + us.vx, -3.125, 3.125)
     sy = np.clip(uy + us.vy, -3.125, 3.125)
+    if room and tactics is _DISCRETE:
+        dragon = foes[0]
+        gap = us.y - tactics.dragon
+        dy = np.sqrt(0.09 + 0.017 * abs(gap)) * (-1 if gap >= -2 else 1)
+        if gap > 0:
+            # Fly up beside the dragon. If we'd hit a wall going
+            # around him, take the other side.
+            x = dragon.x + 8 * dragon.vx
+            edge = 28 * np.sign(dragon.vx or us.x - dragon.x)
+            aim = x + edge if 8 <= x + edge <= 152 else x - edge
+            dx = (aim - us.x) / 8
+        else:
+            aim = dragon.x + 8 * (dragon.vx - us.vx)
+            dx = dragon.vx + (aim - us.x) / 12
+        side = 1 if aim >= us.x else -1
+        penalty = (
+            5 * abs(sy.ravel() - dy)
+            + abs(sx.ravel() - dx)
+            + 2.5 * (lance.ravel() != side)
+        )
+        return buttons[penalty.argmin()]
     fx, fy, vx, vy = np.array(foes).T[:, :, None, None]
     approach = (us.y > fy + 2) & (not room)
     tx = fx + vx * _T + _SIDE * (5 + tactics.side * approach)
@@ -297,6 +318,10 @@ def _meet(
         else fy + vy * _T - (tactics.height + 11 * approach)
     )
     y = us.y + (sy + 0.0043 * (_T + 1)) * _T
+    if tactics is _DISCRETE:
+        # Include the return trip after a bounce off the ceiling.
+        y = 28 + abs(y - 28)
+        ty = np.maximum(ty, 28)
     dx = abs(_wrap(tx - (us.x + sx * _GLIDE)))
     lift = y - ty
     miss = np.maximum(

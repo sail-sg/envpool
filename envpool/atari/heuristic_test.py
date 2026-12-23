@@ -1201,7 +1201,9 @@ class AtariHeuristicTest(parameterized.TestCase):
             (TimePilot, _year_1940, 3800, 450),
             (Darkchambers, _unlocked_while_armed, 1150, 2550),
             (Tutankham, _second_tomb, 240, 850),
-            (SirLancelot, _red_castle, 13_500, 460),
+            # On the second start, allow for the ceiling bounce on
+            # the way in and flank the dragon to make it back out.
+            (SirLancelot, _red_castle, 13_500, 400, (31660, 6794)),
             (Pacman, _four_pacmen, 1286, 980),
             (Kangaroo, _third_tree, 3600, 950),
             (Zaxxon, _zaxxon_fuel, 800, 480),
