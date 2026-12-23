@@ -133,11 +133,7 @@ class HumanCannonball(Atari):
     def move(self, obs: np.ndarray, step: int) -> int:
         """Use the cannon's one- and ten-degree adjustments."""
         a, b, c, d, hits, misses = self._digits.read(obs[-1])
-        if (
-            a < 2
-            or min(b, c, d, hits, misses) < 0
-            or hits + misses == self._fired
-        ):
+        if min(a, b, c, d, hits, misses) < 0 or hits + misses == self._fired:
             return NOOP
         angle = 10 * c + d
         error = self._angle(10 * a + b) - angle
