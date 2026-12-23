@@ -105,34 +105,18 @@ class _Ship(Aisles):
         plan = np.array(list(map(list, _LEVEL.split())))
         below = (plan == "v") | (plan == "V")
         eggs = (plan == ".") | (plan == "V")
-        # Put sites at eggs, turns and junctions, plus every 16 pixels
-        # along long empty halls. These suffice to sample both our
-        # path and the path of someone coming the opposite way.
-        steps = (plan != "#") & (
-            eggs | below | np.roll(below, 1, 0) | (np.arange(40) % 2 == 0)
-        )
-        rows, cols = np.nonzero(steps)
-        where = dict(
-            zip(
-                zip(rows.tolist(), cols.tolist(), strict=True),
-                range(len(rows)),
-                strict=True,
-            )
-        )
+        # Check encounters every four horizontal pixels, including
+        # along the empty stretches between eggs.
+        rows, cols = np.nonzero(plan != "#")
+        sites = np.full(plan.shape, -1)
+        sites[rows, cols] = np.arange(len(rows))
         exits = np.full((len(rows), 4), -1)
-        for (i, j), site in where.items():
-            if below[i, j]:
-                next_ = where[i + 1, j]
-                exits[site, 2] = next_
-                exits[next_, 0] = site
-            look = (j + 1) % 40
-            while plan[i, look] != "#":
-                if (i, look) in where:
-                    next_ = where[i, look]
-                    exits[site, 1] = next_
-                    exits[next_, 3] = site
-                    break
-                look = (look + 1) % 40
+        exits[:, 1] = sites[rows, (cols + 1) % plan.shape[1]]
+        exits[:, 3] = sites[rows, cols - 1]
+        y, x = np.nonzero(below)
+        north, south = sites[y, x], sites[y + 1, x]
+        exits[north, 2] = south
+        exits[south, 0] = north
         self.x, self.y = cols * 4, 21 + 12 * rows
         super().__init__(
             exits,
@@ -143,8 +127,8 @@ class _Ship(Aisles):
             lookahead=horizon,
             reach=4,
         )
-        self.pills = [where[y, x] for y, x in ((0, 20), (10, 8), (10, 32))]
-        self.prize = where[4, 20]
+        self.pills = [sites[y, x] for y, x in ((0, 20), (10, 8), (10, 32))]
+        self.prize = sites[4, 20]
         self.eggs = eggs[rows, cols]
         self.order = _circuit(self.dist, self.eggs)
         green = np.add.outer([26, 56, 89, 118], [0, 8, 16]).ravel()
@@ -441,7 +425,7 @@ class _Hunt:
         merit = -(self.trail[route] * discount).sum(1)
         merit += (paid * discount).sum(1) * 3
         finished = count >= left
-        merit += (finished * discount).max(1) * 100.0
+        merit += (finished * discount).max(1) * 15.0
         merit -= 0.07 * remaining
         eaten = 106 - left
         if self.shown or eaten < 82:
@@ -488,7 +472,7 @@ class _Hunt:
             )
             moves = covered * speed[:, None, None]
             hit = board.encounters(
-                future, moves, edges[:-1], used[:-1], np.where(h < 0, 0.5, 0.04)
+                future, moves, edges[:-1], used[:-1], np.where(h < 0, 0.5, 0.02)
             )
             safe = lit | (weak & (t < self.powered_until - self.t - 3))
             chance = hit * discount
