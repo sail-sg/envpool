@@ -758,6 +758,7 @@ class _Gate:
 
 class _Watch:
     def __init__(self, cave: _Cave, mine: int) -> None:
+        self.facing = 0
         self.gate = _Gate() if _gate(cave.hot[1]) else None
         self.lanes = cave.lanes
         # Measured by tracking each insect across consecutive pictures.
@@ -780,6 +781,8 @@ class _Watch:
     def changed(
         self, image: np.ndarray, here: _Point, facing: int, hit: bool
     ) -> bool:
+        # We can turn before the points for a laser shot appear.
+        previous, self.facing = self.facing, facing
         self.now += self.speed
         alarm = hit
         if self.gate:
@@ -788,10 +791,9 @@ class _Watch:
         if hit:
             for band, track in list(self.tracks.items()):
                 u, v = track.at(self.now)
-                if (
-                    -4 < facing * (u - here[0]) < 36
-                    and abs(v - here[1] - 4) < 20
-                ):
+                dx = u - here[0]
+                along = abs(dx) if facing == -previous else facing * dx
+                if -4 < along < 36 and abs(v - here[1] - 4) < 20:
                     del self.tracks[band]
         seen = set()
         for x, y, kind in _inhabitants()(image):
@@ -1108,58 +1110,35 @@ class _Note(NamedTuple):
 # See the source credits in https://github.com/sail-sg/envpool/pull/462.
 _FORKS = {
     2: {2: _Note("0")},
-    3: {2: _Note("0c"), 4: _Note(watch=True)},
+    # We only saw the bat under the right shaft after we went down.
+    3: {2: _Note("0c"), 3: _Note("0"), 4: _Note(watch=True)},
+    4: {6: _Note("0")},
+    5: {5: _Note("0"), 7: _Note("0")},
     6: {3: _Note("0c"), 4: _Note("1"), 8: _Note("0")},
     7: {4: _Note("0")},
     8: {
         2: _Note("0c"),
         3: _Note(watch=False),
-        4: _Note(watch=False),
+        4: _Note("0", watch=False),
         7: _Note("0"),
     },
     9: {2: _Note("0"), 15: _Note(watch=True)},
+    10: {7: _Note("1l")},
     11: {3: _Note("0"), 6: _Note("^3")},
-    12: {2: _Note(watch=False)},
-    13: {
-        6: _Note("0"),
-        7: _Note("0"),
-        10: _Note("0l"),
-        13: _Note("^0"),
-        14: _Note("^1"),
-        16: _Note("4"),
-        18: _Note("0"),
-        20: _Note("1c"),
-        23: _Note("0"),
-    },
+    12: {2: _Note("0", watch=False)},
+    13: {6: _Note("0"), 8: _Note("1c"), 11: _Note("0")},
     15: {2: _Note("0"), 9: _Note("1"), 14: _Note(watch=False)},
     16: {5: _Note("0"), 6: _Note(watch=False)},
     17: {4: _Note("0l")},
     18: {
         1: _Note("0c"),
         2: _Note("0", watch=False),
-        4: _Note("0c"),
+        4: _Note("0c", watch=False),
         7: _Note("0l"),
         11: _Note("^3"),
     },
     19: {2: _Note("0"), 16: _Note(rise=True)},
-    20: {8: _Note("0"), 14: _Note(rise=True)},
-    21: {4: _Note(watch=False)},
-    23: {
-        2: _Note("0"),
-        3: _Note(watch=False),
-        9: _Note("0"),
-        11: _Note("1"),
-        14: _Note(">"),
-        15: _Note("<"),
-        17: _Note(">"),
-        18: _Note(watch=True),
-        21: _Note("^0"),
-        22: _Note("0"),
-        23: _Note("^1"),
-        25: _Note("1"),
-        28: _Note(watch=True),
-        29: _Note(watch=True),
-    },
+    20: {3: _Note("0c"), 4: _Note("0l"), 8: _Note("1l"), 14: _Note(rise=True)},
 }
 
 
@@ -1174,7 +1153,8 @@ class Hero(Atari):
         self._next_mine(1)
 
     def _next_mine(self, mine: int) -> None:
-        self._mine = mine
+        # After mine 20 the rooms and insect speeds start over at mine 13.
+        self._mine = 13 if mine == 21 else mine
         self._chart: dict[int, _Passage] = {}  # Includes our excavations.
         self._outlines: dict[bytes, _Cave] = {}  # Still useful in the dark.
         self._spares = self._room = self._last_safe = 0
