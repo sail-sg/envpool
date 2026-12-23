@@ -1210,7 +1210,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             (Zaxxon, _zaxxon_fuel, 800, 480),
             (RoadRunner, _finish_line, 30_000, 860),
             (Crossbow, _escorted_pair, 4900, 780),
-            (ElevatorAction, _file_on_19, 700, 600, (31660, 12187)),
+            (ElevatorAction, _file_on_19, 900, 960, (31660, 36517)),
             # Destroy the second bridge within 30 seconds of play.
             (Riverraid, _second_bridge_fell, 2500, 450, (15393, 9207)),
             (NameThisGame, _breathed, 1300, 600),

@@ -135,7 +135,9 @@ class ElevatorAction(Atari):
 
         # Count a lit door only when it's level with us. When
         # the indicator first changes we're still above it.
-        base = round((y + 7) * 0.4)
+        # At a landing the door is lit through row 32. Keep the
+        # whole strip inside it even if the agent's hat drops as he ducks.
+        base = min(29, round((y + 7) * 0.4))
         lit = np.flatnonzero((f[base - 3 : base + 4, 6:79] == 107).all(0))
         lift = False
         if step < self._through:
