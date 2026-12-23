@@ -106,6 +106,7 @@ from envpool.atari.heuristic import (
     Seaquest,
     SirLancelot,
     Skiing,
+    Solaris,
     SpaceInvaders,
     SpaceWar,
     StarGunner,
@@ -481,6 +482,18 @@ def _shields_intact(obs: np.ndarray) -> bool:
     # The shield bar is full at least seven ticks into the countdown.
     f = obs[-1]
     return bool(f[65, 45] >= 48 and f[75, 44] > 10 and not f[75, 47])
+
+
+def _picked_up_survivor(obs: np.ndarray) -> bool:
+    # Each blue ship adds 93 to this scanline of the brown HUD.
+    slots = obs[[0, -1], 77, 5:16]
+    before, after = slots.sum(1, dtype=int) - 79 * 11
+    return bool(
+        before >= 0
+        and before % 93 == 0
+        and after == before + 93
+        and np.count_nonzero(obs[-1, 42:65] == 63) >= 500  # Purple planet.
+    )
 
 
 def _airlifted(obs: np.ndarray) -> bool:
@@ -1027,6 +1040,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             (UpNDown, _fourth_flag, (2800, 3500), 720, (17974, 16838)),
             (MarioBros, _next_phase, 2400, 280),
             (LaserGates, _shields_intact, 1600, 480),
+            (Solaris, _picked_up_survivor, 8000, 1280),
         ),
         *_players(
             # With 19 opening NOOPs, the last segment disappears

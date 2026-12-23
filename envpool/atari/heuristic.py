@@ -84,6 +84,7 @@ from envpool.atari._road_runner import RoadRunner
 from envpool.atari._robotank import Robotank
 from envpool.atari._sir_lancelot import SirLancelot
 from envpool.atari._skiing import Skiing
+from envpool.atari._solaris import Solaris
 from envpool.atari._star_gunner import StarGunner
 from envpool.atari._surround import Surround
 from envpool.atari._tennis import Tennis
@@ -185,4 +186,5 @@ GAMES: tuple[type[Atari], ...] = (
     LaserGates,
     Et,
     CrazyClimber,
+    Solaris,
 )
