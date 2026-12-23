@@ -710,14 +710,14 @@ def _next_wave(obs: np.ndarray) -> bool:
     )
 
 
-def _second_system(obs: np.ndarray) -> bool:
-    # Open space again, with the sun left of centre and the reactor
-    # in the upper right.
+def _third_system(obs: np.ndarray) -> bool:
+    # Back in open space. In the third chart the sun is at the
+    # upper right, with the reactor on the left edge.
     sky = obs[-1]
     return bool(
         np.count_nonzero(sky[16:]) < 400
-        and sky[33:37, 25:30].any()
-        and sky[25:29, 64:69].any()
+        and np.count_nonzero(sky[24:28, 56:61]) >= 10
+        and np.count_nonzero(sky[32:36, 8:14]) >= 10
     )
 
 
@@ -1184,7 +1184,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             (KungFuMaster, _victoria, 100_000, 3800),
             (MrDo, _third_field, 6800, 1800),
             (Pooyan, _past_boulder, 3300, 2200),
-            (Gravitar, _second_system, 8000, 1024),
+            (Gravitar, _third_system, 8000, 870),
             (Robotank, _squadron, 12, 1100),
             (Frostbite, _entered_igloo, 320, 340),
             (VideoPinball, _flipper_save, 2000, 200),

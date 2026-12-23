@@ -191,6 +191,34 @@ def _burns(heading: int) -> tuple[np.ndarray, ...]:
     return velocity, drift, effort, first
 
 
+@lru_cache(None)
+def _waypoints(outbound: bool, cruise: float) -> np.ndarray:
+    """Choose targets 8 and 16 moves ahead from each point in the tunnel."""
+    path = _OUTBOUND if outbound else _INBOUND
+    speed = np.full(len(path), cruise)
+    if outbound:
+        speed[:45] = min(cruise, 2.31)
+    else:
+        speed[-45:] = 1.05
+        speed[-26:] = 0.65
+
+    def bend(radius: int) -> np.ndarray:
+        i = np.arange(radius, len(path) - radius)
+        offset = np.zeros_like(path)
+        offset[i] = (path[i - radius] + path[i + radius]) / 2 - path[i]
+        return offset
+
+    # Brake before tight turns. Measure the distance from the center of
+    # the tunnel to the chord we'd fly if we cut across the corner.
+    deviation = np.linalg.norm(bend(20), axis=1)
+    coming = np.array([deviation[i : i + 30].max() for i in range(len(path))])
+    speed = np.minimum(speed, np.sqrt(60 / np.maximum(coming, 0.02)))
+    # Approach wide, then cut gently inside as the bend gets closer.
+    line = path + 0.7 * bend(5) - 0.1 * bend(10)
+    ahead = np.arange(len(path))[:, None] + speed[:, None] * [8, 16]
+    return line[ahead.astype(int).clip(max=len(path) - 1)]
+
+
 class _Pilot:
     """Steer by looking ahead on the centerline and correcting drift."""
 
@@ -213,18 +241,13 @@ class _Pilot:
         route = _OUTBOUND if self.out else _INBOUND
         index = int(((route - self.x) ** 2).sum(1).argmin())
         left = len(route) - index
-        speed = self.speed
-        if not self.out:
-            if left < 46:
-                speed = 1.05
-            if left < 27:
-                speed = 0.65
-            if (
-                left < 14
-                and self.x[1] > 115
-                and self.x[1] + 6 * max(0, self.v[1]) > 123
-            ):
-                self.firing = True
+        if (
+            not self.out
+            and left < 14
+            and self.x[1] > 115
+            and self.x[1] + 6 * max(0, self.v[1]) > 123
+        ):
+            self.firing = True
         if self.firing:
             # Drift across the firing line, pointing right at the core.
             self.x += self.v
@@ -238,8 +261,6 @@ class _Pilot:
                 self.shots += 1
                 return FIRE if self.shots % 2 else NOOP
             return NOOP
-        if self.out and index < 45:
-            speed = min(2.2, speed)
         if self.out and left < 33 and self.v[1] < -0.5:
             # Turning through the exit would rotate the next ship too.
             self.x += self.v
@@ -249,11 +270,7 @@ class _Pilot:
         # Score the resulting position after 8 and 16 decisions and
         # how well the coasting velocity follows the next straight.
         change, drift, effort, keys = _burns(heading)
-        near, far = route[
-            np.minimum(
-                len(route) - 1, (index + speed * np.array([8, 16])).astype(int)
-            )
-        ]
+        near, far = _waypoints(self.out, self.speed)[index]
         midpoint = self.x + self.v * 8 + drift
         velocity = self.v + change
         end = midpoint + velocity * 8
@@ -286,8 +303,8 @@ class Gravitar(JoystickSequence):
     """Activate the reactor and escape through the spiral in each system."""
 
     task = "Gravitar-v5"
-    cruise = (2.663359, 0.098438, 0.7634)
-    sprint = (2.7728, 0.0795, 0.7316)
+    cruise = (2.8, 0.098438, 0.7634)
+    sprint = (2.91, 0.0795, 0.7316)
 
     def _tunnel(self) -> bool:
         # Countdown digits, also present in the two dark galaxies.
