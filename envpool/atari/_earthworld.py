@@ -145,62 +145,67 @@ _OBJECTS = (
     "water armor dagger door sign food hook sword warrior"
 ).split()
 
-# At each sign, drop the listed items you're carrying and pick up the
-# others. Item placements come from the solution linked in
-# examples/heuristic/atari.md. Our first nine visits set up
-# three clues in one doorway.
-# Keep the necklace when carrying the amulet so it doesn't scramble
-# the exits. Borrow armor, cloak and talisman to pass the obstacles.
+# At each sign, drop the listed items you're carrying and pick up
+# the others. We started with the published solution linked in
+# examples/heuristic/atari.md. We tried leaving individual pieces
+# out, watching which clues still appeared on the next doorway.
+#
+# After earning 8-4 we can take the dagger elsewhere and still earn
+# 25-6. We can also see 37-5 before 17-3. Arrange the three river
+# trips around what we leave on the far bank (ring and armor, then
+# cloak, then shoes). Wear the necklace when carrying the amulet to
+# keep the exits from changing.
 _ROUTE = """
+Gemini      dagger lamp sword
+Cancer      lamp hook ring
 Capricorn   armor
 Sagittarius cloak
-Cancer      hook ring
-Aquarius    ring armor talisman
-Virgo       necklace
-Leo         rope food
-Taurus      key
-Scorpio     key food amulet
-Gemini      dagger necklace amulet lamp
+Aquarius    ring water talisman armor
 
-Gemini      sword dagger necklace
-Virgo       sword
+Pisces      water
+Leo         food rope
+Taurus      key shoes food
+Leo         rope
+Virgo       rope shoes sword necklace
+Scorpio     key amulet
+Gemini      dagger amulet necklace
+Taurus      food dagger
+Gemini      necklace
 Cancer      hook
-Libra       hook lamp necklace
-Scorpio     food key
-Taurus      dagger food shoes
-Aquarius    water ring
-Aries       shoes water key
-
-Aries       water shoes
-Virgo       ring sword
-Leo         sword rope
-Cancer      talisman
-Capricorn   cloak
-Pisces      water
-Pisces      water
-
-Libra       lamp hook
-Virgo       rope shoes ring
-Cancer      lamp talisman
-Leo         sword
-Capricorn   cloak
+Libra       hook necklace
+Scorpio     food
 Sagittarius talisman
-Taurus      ring food
-Virgo       food
-Libra       necklace
-Gemini      sword amulet
-Scorpio     amulet hook
-Aquarius    cloak
+Scorpio     food
+Libra       hook necklace
+Virgo       shoes food sword
+Gemini      amulet sword
+Aquarius    ring cloak armor
 
-Virgo       food rope shoes
-Scorpio     food rope amulet hook
-Cancer      amulet
-Gemini      necklace water sword
-Capricorn   sword
-Aquarius    shoes cloak armor
-Aries       cloak key
+Scorpio     amulet key hook
+Sagittarius talisman
+Taurus      ring
+Pisces      water
+Aries       key shoes water
+Aries       water key shoes
 Taurus      key ring
-Libra       armor ring hook
+Gemini      water sword
+Leo         sword
+Cancer      lamp talisman
+Virgo       food ring rope
+Libra       armor lamp
+Scorpio     hook rope amulet food
+Aquarius    cloak shoes
+
+Capricorn   cloak
+Libra       lamp hook
+Virgo       ring
+Cancer      talisman amulet lamp
+Leo         sword
+Libra       ring
+Capricorn   cloak sword
+Sagittarius talisman
+Aries       cloak
+Gemini      necklace
 """
 
 # Four rows of six. The bottom row is the player's bag.
@@ -214,7 +219,8 @@ def _scene(p: np.ndarray) -> str:
     floor = p[32, 1]
     if not p[77, 4]:
         return "title"
-    if floor != 74:
+    # In Leo, a black waterfall can also look like an empty inventory.
+    if floor not in (0, 74):
         if p[6, 3] == 74 and p[18, 9] == p[50, 10] == floor:
             return "room"
         if p[6, 3] == p[54, 74] == p[65, 6] == floor:
@@ -261,7 +267,7 @@ class Earthworld(JoystickSequence):
         shelf = _OBJECTS.index(item)
         cell = self._bag.get(item, shelf)
         yield from self._point(cell)
-        yield from repeat(FIRE, 5)
+        yield from repeat(FIRE, 2)
         while True:
             yield NOOP
             # Wait to see the empty source cell. The cursor may be
@@ -305,13 +311,12 @@ class Earthworld(JoystickSequence):
             yield FIRE
 
     def play(self) -> Iterator[int]:
-        """Visit Aries for the opening clue, then make the deliveries."""
+        """Make the deliveries and take the sword from the last shelf."""
         self._sign = _ZODIAC.index("Virgo")
         self._focus = 12
         self._bag = {"dagger": 18, "hook": 19, "rope": 20}
         while (page := self._page) != "room":
             yield FIRE if page == "title" else UP
-        yield from self._walk(_ZODIAC.index("Aries"))
         for sign, *goods in (
             line.split() for line in _ROUTE.splitlines() if line
         ):
