@@ -1184,7 +1184,6 @@ class AtariHeuristicTest(parameterized.TestCase):
             (KungFuMaster, _victoria, 100_000, 3800),
             (MrDo, _third_field, 6800, 1800),
             (Pooyan, _past_boulder, 3300, 2200),
-            (Gravitar, _third_system, 8000, 870),
             (Robotank, _squadron, 12, 1100),
             (Frostbite, _entered_igloo, 320, 340),
             (VideoPinball, _flipper_save, 2000, 200),
@@ -1248,6 +1247,12 @@ class AtariHeuristicTest(parameterized.TestCase):
             # beacon reappears on the map when we move the cursor away.
             (Solaris, _picked_up_survivor, 8000, 2048, (31660, 38255)),
             noop_max=30,
+        ),
+        *_players(
+            # With no opening wait we used to crash at the third reactor.
+            # Each 4000-point award requires making it back out.
+            (Gravitar, _third_system, 12_000, 1400),
+            noop_max=0,
         ),
     )
     def test_milestone(
