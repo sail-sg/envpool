@@ -1193,8 +1193,9 @@ class AtariHeuristicTest(parameterized.TestCase):
             (UpNDown, _fourth_flag, (2800, 3500), 720, (17974, 16838)),
             (MarioBros, _next_phase, 2400, 280),
             (LaserGates, _shields_intact, 1600, 480),
-            (BankHeist, _refueled, 780, 1052),
-            (Klax, _second_klax_wave, 2200, 600),
+            # After robbing all nine, start collecting in the green town.
+            (BankHeist, _refueled, 900, 1300, (20896, 6794)),
+            (Klax, _second_klax_wave, 3500, 390, (37813, 60291)),
             (Solaris, _picked_up_survivor, 8000, 2048),
             (YarsRevenge, _earned_yar, 6000, 136),
             (BattleZone, _reserve_tank, 50_000, 2336, (1, 92482)),

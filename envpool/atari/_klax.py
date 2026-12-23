@@ -103,20 +103,22 @@ def quota(frame: np.ndarray) -> tuple[str, int] | None:
     return None
 
 
-# Seven distinguishable colours, a flashing wild tile (8) and an
-# unknown tile (9). After a warp two colours can have the same shade.
+# Seven distinguishable shades plus a wild tile and an
+# unknown tile. After a warp two colours can have the same shade.
+_WILD, _UNKNOWN = 7, 8
+_TOSS = -1
 _LEVELS = np.array([64, 87, 210, 199, 105, 172, 129])
 _ERROR = np.abs(np.arange(512)[:, None] - _LEVELS)
 _COLOUR = _ERROR.argmin(1)
-_COLOUR[_ERROR.min(1) > 4] = 8
+_COLOUR[_ERROR.min(1) > 4] = _WILD
 _COLOUR[:6] = -1
 
 # Each colour has a six-by-six bit plane. Leave the last row and
 # column empty to keep shifts from wrapping into adjacent lines.
 _LOW = sum(1 << (6 * i) for i in range(5))
 _AREA = 31 * _LOW
-_ALL = sum(1 << (36 * i) for i in range(8))
-_INK = tuple(1 << (36 * i) for i in range(8)) + (_ALL, 0)
+_ALL = sum(1 << (36 * i) for i in range(7))
+_INK = tuple(1 << (36 * i) for i in range(_WILD)) + (_ALL, 0)
 _RATES = (
     (1, 50, 1000, 1500),
     (6, 100, 500, 1000),
@@ -148,7 +150,7 @@ def _collapse(board: int, removed: int) -> int:
 
 @lru_cache(4096)
 def _drops(board: int, filled: int, colour: int) -> list[_Drop]:
-    """Score every open lane, clearing all simultaneous lines in one pass."""
+    """Estimate the payout and remaining tiles for each open lane."""
     space = (filled + _LOW) & _AREA
     options = []
     while space:
@@ -166,23 +168,20 @@ def _drops(board: int, filled: int, colour: int) -> list[_Drop]:
                     continue
                 four = triples & (triples >> shift)
                 five = four & (four >> shift)
-                n, v, z = (
-                    triples.bit_count(),
-                    four.bit_count(),
-                    five.bit_count(),
-                )
-                # A four-tile line earns two credits but one multiplier.
-                multiplier += n - v
-                total += n
-                points += (
-                    (n - v) * short
-                    + (v - z) * (medium - short)
-                    + z * (long - medium)
-                )
+                # A line of wild tiles is still one line. Keep
+                # overlapping fours even if they use different colours.
+                starts, fours, fives = _fold(triples), _fold(four), _fold(five)
+                n = (starts & ~(fours | (fours << shift))).bit_count()
+                longer = (fours & ~(fives | (fives << shift))).bit_count()
+                full = fives.bit_count()
+                points += short * n + medium * longer + long * full
+                multiplier += n + longer + full
+                credit = n + 2 * longer + 3 * full
+                total += credit
                 if shift == 6:
-                    horizontal += n
+                    horizontal += credit
                 elif shift != 1:
-                    diagonal += n
+                    diagonal += credit
                 removed |= (
                     triples | (triples << shift) | (triples << (shift * 2))
                 )
@@ -204,6 +203,49 @@ def _drops(board: int, filled: int, colour: int) -> list[_Drop]:
 
 
 @lru_cache(8192)
+def _opportunities(board: int, filled: int, warp: bool) -> int:
+    """Find gaps where one tile could complete long or crossing lines."""
+    future = 0.35 if warp else 0.5
+    crossing = 800 if warp else 1500
+    # Keep the two indistinguishable colours together for a chance
+    # at a match. Count those cells as occupied throughout the plan.
+    dim = filled & ~_fold(board)
+    empty = (_AREA ^ filled) * _ALL
+    ready = ((filled + _LOW) & _AREA) * _ALL
+    joined = paid = pairs = 0
+    grouped = 0
+    for d, short, medium, long in _RATES:
+        pale = dim & (dim >> d)
+        grouped += 80 * pale.bit_count()
+        grouped += (short // 4) * (pale & (pale >> d)).bit_count()
+        before, after = board << d, board >> d
+        middle = before & after & empty
+        pair = board & after
+        triples = ((pair >> d) | (pair << (2 * d))) & empty | middle
+        fours = middle & ((before << d) | (after >> d))
+        fives = fours & (before << d) & (after >> d)
+        pairs += pair.bit_count()
+        for mask, value in (
+            (triples, short),
+            (fours, medium - short),
+            (fives, long - medium),
+            (joined & triples, crossing),
+        ):
+            if mask:
+                paid += value * (
+                    (mask & ready).bit_count() + future * mask.bit_count()
+                )
+        joined |= triples
+    crowd = filled.bit_count() + 2 * (filled & (_LOW * 24)).bit_count()
+    return int(
+        grouped
+        + 0.45 * paid
+        + (80 if warp else 40) * pairs
+        - (130 if warp else 150) * crowd
+    )
+
+
+@lru_cache(8192)
 def _choose(
     board: int,
     filled: int,
@@ -211,47 +253,26 @@ def _choose(
     kind: int,
     left: int,
     warp: bool,
-) -> tuple[int, int, int]:
+) -> tuple[bool, int, int, int]:
     # Clearing the wave trumps hoarding a high-scoring combination.
     if not left:
-        return 52400 - 100 * filled.bit_count(), 0, -1
+        return True, (13000 if warp else 3000) - 100 * filled.bit_count(), 0, -1
     if not hand:
-        vertical = board & (board >> 1)
-        pairs = vertical.bit_count() + (board & board >> 6).bit_count()
-        pairs += 2 * (
-            (board & board >> 5).bit_count() + (board & board >> 7).bit_count()
-        )
-        loose = filled & ~_fold(vertical | (vertical << 1))
-        cost = (
-            filled.bit_count()
-            + loose.bit_count()
-            + 2 * (filled & (_LOW * 24)).bit_count()
-        )
-        if not warp:
-            return 200 * pairs - 160 * cost, 0, -1
-        # At the higher speed, value matches we can finish immediately,
-        # including the gaps between tiles on a diagonal.
-        available = ((filled + _LOW) & _AREA) * _ALL
-        threats = 0
-        for shift, *_ in _RATES:
-            adjacent = board & (board >> shift)
-            offer = available & (
-                (adjacent >> shift)
-                | (adjacent << (shift * 2))
-                | ((board >> shift) & (board << shift))
-            )
-            threats += offer.bit_count() * (1 if shift == 1 else 2)
-        return 160 * pairs - 120 * cost + 240 * threats, 0, -1
-    best = (-100000, 0, -1)
+        return True, _opportunities(board, filled, warp), 0, -1
+    best = (False, 0, 0, -1)
     for tiles, used, lane, points, credit in _drops(board, filled, hand[0]):
         if used == _AREA:
             continue
         progress = min(credit[kind], left)
-        merit, earned, _ = _choose(
+        fits, merit, earned, _ = _choose(
             tiles, used, hand[1:], kind, left - progress, warp
         )
-        value = merit + points + (8 if kind == 3 else 4000) * progress
-        best = max(best, (value, points + earned, lane))
+        value = (
+            merit
+            + points
+            + (0 if kind == 3 else (300 if warp else 0)) * progress
+        )
+        best = max(best, (fits, value, points + earned, lane))
     return best
 
 
@@ -262,11 +283,11 @@ class Klax(Atari):
 
     def _reset(self) -> None:
         self.last = -2
-        self.signal: tuple[bytes, tuple[int, ...]] | None = None
+        self.layout: tuple[bytes, tuple[int, ...]] | None = None
+        self.aim: int | None = None
         self.goal = (0, 3)
         self.track: tuple[int, int, int, int] | None = None
         self.grip = 0
-        self.aim: int | None = None
         self.warp = False
 
     def _target(self, frame: np.ndarray, held: np.ndarray) -> int | None:
@@ -276,17 +297,19 @@ class Klax(Atari):
         # Keep the ambiguous tiles in the stack but don't plan on
         # clearing a line through them (the two shades can disagree).
         if self.warp:
-            grid[grid == 6] = 9
-            hand = tuple(k if k != 6 else 9 for k in hand)
-        key = grid.tobytes(), hand
-        if self.signal == key:
-            return self.aim
-        self.signal = None
+            grid[grid == 6] = _UNKNOWN
+            hand = tuple(k if k != 6 else _UNKNOWN for k in hand)
         if target := quota(frame):
             self.goal = "KHDPT".index(target[0]), target[1]
-        # A flashing line has yet to collapse. Don't aim at it.
+        # Hold our chosen play until we see new tiles. The quota
+        # can update a few steps after the board does.
+        key = grid.tobytes(), hand
+        if key == self.layout:
+            return self.aim
+        self.layout = None
+        # Wait if the flashing or falling tiles leave the grid unreadable.
         if (
-            np.count_nonzero(grid == 8) > 2
+            np.count_nonzero(grid == _WILD) > 2
             or ((grid[:, 1:] >= 0) & (grid[:, :-1] < 0)).any()
             or min(hand) < 0
         ):
@@ -297,11 +320,20 @@ class Klax(Atari):
                 cell = 1 << (6 * (i // 5) + i % 5)
                 filled |= cell
                 board |= cell * _INK[k]
-        self.signal = key
-        _, points, lane = _choose(
+        self.layout = key
+        _, _, points, lane = _choose(
             board, filled, hand[:4], *self.goal, self.warp
         )
         capacity = 4 if self.warp else 5
+        # With only a few spaces left, throw back the top tile if
+        # that exposes a scoring play farther down the stack.
+        if self.warp and filled.bit_count() >= 20 and (not points or lane < 0):
+            for start in range(1, len(hand)):
+                fits, _, pays, _ = _choose(
+                    board, filled, hand[start:], *self.goal, self.warp
+                )
+                if fits and pays:
+                    return _TOSS
         if len(hand) >= capacity or points > 0 or filled.bit_count() >= 21:
             return lane if lane >= 0 else None
         return None
@@ -311,7 +343,7 @@ class Klax(Atari):
         f = obs[-1]
         if f[59, 30] != 82 or f[59, 31] != 82:
             self.track = None
-            self.signal = None
+            self.layout = None
             self.grip = 0
             # After five waves take the rightmost warp. The flashing
             # cursor has to reach the third panel before selecting it.
@@ -350,14 +382,19 @@ class Klax(Atari):
             return follow
         if size:
             held = np.rint(light[:size] * _FACTOR[:size]).astype(int)
-            self.aim = self._target(f, held)
+            aim = self._target(f, held)
         else:
-            self.signal = None
-            self.aim = None
-        if self.aim is not None:
-            delta = self.aim * 2 - half
+            self.layout = None
+            aim = None
+        self.aim = aim
+        if aim == _TOSS:
+            if step - self.last > 3:
+                self.last = step
+                return UP
+        elif aim is not None:
+            delta = aim * 2 - half
             travel = abs(delta) + (
-                0 if lane is None else abs(2 * self.aim - 2 * lane)
+                0 if lane is None else abs(2 * aim - 2 * lane)
             )
             if distance + 0.7 * (travel + 1) <= 24 or size >= 5:
                 if delta >= 2:

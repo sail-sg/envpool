@@ -42,6 +42,7 @@ _DRIVE = {RIGHT: (1, 0), DOWN: (0, 1), LEFT: (-1, 0), UP: (0, -1)}
 _ENTRY = 8 * 33
 _EXIT = _ENTRY + 32
 _YELLOW = 148
+_GREEN = 127
 
 
 def _banks(frame: np.ndarray) -> list[int]:
@@ -126,7 +127,7 @@ class BankHeist(Atari):
                 police.append((x, y))
                 continue
             mass = shape.sum()
-            if peak <= 80 and mass <= 500:
+            if peak <= 80 and (city.hue != _YELLOW or mass <= 500):
                 continue
             if mass <= 1050 and any(
                 abs(x - _X[i]) < 3 and abs(y - _Y[i]) < 3 for i in self.banks
@@ -206,8 +207,10 @@ class BankHeist(Atari):
         # Each bank turns into a cop. When all three are in pursuit
         # loop farther from the last target, so we can drop a charge
         # and escape before the next bank appears.
-        if city.hue != _YELLOW:
-            pursuit = 27, 26, 19, 17, 7, -11, 27
+        if city.hue == _GREEN:
+            pursuit = 31, 26, 19, 17, 6, -11, 20
+        elif city.hue != _YELLOW:
+            pursuit = 24, 26, 19, 17, 6, -11, 15
         elif self.robbed < 3 or self.flanked and self.robbed < 6:
             pursuit = 36, 36, 16, 35, 7, 3, 20
         elif self.flanked:
@@ -260,9 +263,9 @@ class BankHeist(Atari):
 
         if not self.banks or self.goal == here:
             self.goal = -1
-        # The pointer next to the gas tank reaches the top at nine
-        # robberies. It can advance before we see the bank disappear.
-        if self.robbed >= 9 or int(f[4, 27]) >= 19 or int(f[5, 27]) >= 26:
+        # The bank can be obscured as we approach. Use the needle
+        # beside the tank to see if we really have all nine.
+        if int(f[4, 27]) >= 19 or int(f[5, 27]) >= 26:
             self.leaving = True
         if self.leaving:
             self.goal = _EXIT
@@ -270,7 +273,11 @@ class BankHeist(Atari):
                 return RIGHT
         if self.goal < 0 and self.banks:
             # Leave the northern banks for later on the narrow maps.
-            detour = 28 if city.hue != _YELLOW and self.robbed < 2 else 0
+            detour = (
+                (28 if city.hue == _GREEN else 32)
+                if city.hue != _YELLOW and self.robbed < 2
+                else 0
+            )
             self.goal = min(
                 self.banks,
                 key=lambda i: (
@@ -303,11 +310,21 @@ class BankHeist(Atari):
             (a - x, c - y) for a, c in police if abs(a - x) + abs(c - y) < 65
         ]
 
+        hazards = nearby.copy()
+        # A cop comes out of a robbed bank after about 40 steps.
+        # Keep clear as it opens, even if no car is visible yet.
+        if city.hue != _YELLOW:
+            hazards.extend(
+                (_X[i] - x, _Y[i] - y)
+                for i, until in self.notes.items()
+                if 0 < until - step <= 16
+            )
+
         def expense(button: int) -> float:
             dx, dy = _DRIVE[button]
             risk = sum(
                 max(0.0, danger - abs(a - dx * look) - abs(b - dy * look))
-                for a, b in nearby
+                for a, b in hazards
             )
             repeat = (
                 (9.75 if self.stuck > 7 else -0.25)
