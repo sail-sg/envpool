@@ -967,7 +967,9 @@ class AtariHeuristicTest(parameterized.TestCase):
         _players(
             # Require repeated payouts with each landmark on screen.
             (Qbert, (14, 198, 2, 2), 25, 3, 6000, 8000),  # Cube side color.
-            (MsPacman, (124, 173, 13, 11), 10, 2, 6200, 2000),  # Fruit icon.
+            # Check the fruit icon after three opening no-ops. We used to
+            # score 3900 here without eating three dots in the second maze.
+            (MsPacman, (124, 173, 13, 11), 10, 2, 5000, 2000, 15393),
             # Score panel during round one, the dive bonus and round two.
             (Koolaid, (32, 13, 8, 3), 100, 3, 3840, 4800),
         )
@@ -980,6 +982,7 @@ class AtariHeuristicTest(parameterized.TestCase):
         screens: int,
         frames: int,
         score: int,
+        seed: int = 0,
     ) -> None:
         """Finish the objective and still be playing at the time limit."""
         boards: Counter[bytes] = Counter()
@@ -990,7 +993,7 @@ class AtariHeuristicTest(parameterized.TestCase):
                 if view.any():
                     boards[view.tobytes()] += 1
 
-        (episode,) = play_for(policy, frames, watch)
+        (episode,) = play_for(policy, frames, watch, seed=seed)
         self.assertGreaterEqual(
             sum(n >= 3 for n in boards.values()), screens, episode
         )

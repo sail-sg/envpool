@@ -75,6 +75,20 @@ def _graph(packed: bytes) -> Aisles:
     )
 
 
+_PILLS = np.flatnonzero(_POWER)
+_BITS = 1 << np.arange(len(_PILLS))
+
+
+@lru_cache(maxsize=4)
+def _exposure(maze: Aisles) -> np.ndarray:
+    """Rate each dot by how far it is from a remaining power pill."""
+    left = (np.arange(1 << len(_PILLS))[:, None] & _BITS) != 0
+    distance = np.where(left[:, :, None], maze.dist[_PILLS], np.inf).min(1)
+    # Cap the penalty at about half a screen's width from safety
+    # (120 TV lines after scaling horizontal distances by 1.5).
+    return np.minimum(1.0, distance / 121).astype(np.float32)
+
+
 class MsPacman(Atari):
     """Clear dots and line up power-pill runs before the ghosts close in."""
 
@@ -227,10 +241,10 @@ class MsPacman(Atari):
         return 2 if dy > 0 else 0
 
     risk = 32.0
-    hunt = 55.0
-    finish = 0.05
-    inertia = 0.8
-    frightened = 360
+    hunt = 100.0
+    finish = 0.02
+    inertia = 2.0
+    frightened = 140.0
 
     def _plan(self) -> int:
         maze = self._maze
@@ -247,7 +261,10 @@ class MsPacman(Atari):
         rows = np.arange(len(tiles))[:, None]
         dots = self._dots[tiles] & fresh
         pill = dots & _POWER[tiles]
-        merit = (dots + 2.0 * pill) @ _DISCOUNT
+        # Each dot we stop to eat gives a chasing ghost time to close.
+        encounter_time = t + dots.cumsum(1) - dots
+        alive = np.ones_like(t)
+        merit = np.zeros(len(tiles))
         if len(x):
             lit = pill.cumsum(1) > 0
             blue = abs(c - (66 if self.raw else 109)) < 0.5
@@ -257,26 +274,45 @@ class MsPacman(Atari):
                 0.51,
                 np.where(c == hue[0], 0.78, np.where(c == hue[1], 0.68, 0.9)),
             )
-            moves = (t + self._now - seen[:, None, None]) * speed[:, None, None]
+            moves = (encounter_time + self._now - seen[:, None, None]) * speed[
+                :, None, None
+            ]
             reverse = np.where(h < 0, 0.5, 0.04)
             encounter = maze.encounters(
                 tiles, moves, edges[:-1], used[:-1], reverse
             )
             scared = lit | (
                 blue[:, None, None]
-                & (t < self.frightened + self._powered - self._now)
+                & (encounter_time < self.frightened + self._powered - self._now)
             )
-            upside = self.hunt * scared
-            danger = ~scared
+            risk = np.maximum.accumulate(encounter * ~scared, axis=2)
+            alive = np.prod(1 - risk, axis=0)
             chance = encounter * _DISCOUNT
-            merit += (upside * chance).max(2).sum(0)
-            merit -= self.risk * (danger * chance).max(2).sum(0)
+            # Consecutive ghosts are worth 1, 2, 4 and so on. If we
+            # catch n, that's 2**n - 1. Approximate its expectation
+            # by treating their meeting us as independent events.
+            caught = (scared * chance * alive).max(2)
+            merit += self.hunt * (np.prod(1 + caught, axis=0) - 1)
+            merit -= self.risk * (~scared * chance).max(2).sum(0)
 
+        merit += ((dots + 2.0 * pill) * alive) @ _DISCOUNT
         if self._dots.any():
             remaining = np.tile(self._dots, (len(paths), 1))
             remaining[rows, tiles] = False
+            # Save a pill if the dots it protects are still uneaten.
+            # A shortcut through a power pill can leave us stranded
+            # later. Price where the remaining dots would be relative
+            # to the pills we'd still have.
+            cost = _exposure(maze)
+            left = remaining[:, _PILLS] @ _BITS
+            now = self._dots[_PILLS] @ _BITS
+            before = cost[now] @ self._dots
+            after = (cost[left] * remaining).sum(1)
+            merit += 0.65 * (before - after) * alive[:, -1]
             closest = np.where(remaining, maze.dist[tiles[:, -1]], _INF).min(1)
-            merit += np.where(closest == _INF, 100, -self.finish * closest)
+            merit += np.where(
+                closest == _INF, alive[:, -1] * 100, -self.finish * closest
+            )
         merit += self.inertia * (paths[:, 0] == edge)
         chosen = int(merit.argmax())
         d = paths[chosen, 0 if t[chosen, 0] > 6 else 1]
