@@ -13,70 +13,47 @@
 # limitations under the License.
 
 
-"""Counter the opening jab and alternate hands in Boxing."""
-
-from collections.abc import Iterator
-from itertools import repeat
+"""Pin the other boxer against the right-hand ropes."""
 
 import numpy as np
 
-from envpool.atari._controller import (
-    DR,
-    DRF,
-    NOOP,
-    RIGHT,
-    UR,
-    JoystickSequence,
-    with_fire,
-)
+from envpool.atari._controller import NOOP, RIGHT, Atari, direction, with_fire
 
 
-def _center(mask: np.ndarray) -> float:
-    rows = np.flatnonzero(mask.any(axis=1))
-    # Convert a gray-image midpoint into screen pixels below the top rope.
-    return 1.25 * (int(rows[0] + rows[-1]) - 18) if rows.size else 0.0
-
-
-class Boxing(JoystickSequence):
-    """Aim each hand where the other sends the opponent."""
+class Boxing(Atari):
+    """Line up our free glove while the other arm is extended."""
 
     task = "Boxing-v5"
 
-    def _positions(self) -> tuple[float, float]:
-        ring = self.obs[-1, 15:70, 14:71]
-        return _center(ring > 185), _center(ring < 50)
+    def _reset(self) -> None:
+        self._bell = True
+        self._target: float | None = None
+        self._extended = False
 
-    def _points(self) -> bytes:
-        return self.obs[-1, :6, 20:32].tobytes()
+    def move(self, obs: np.ndarray, step: int) -> int:
+        ring = obs[-1, 15:70, 17:67]
+        y, x = np.nonzero(ring > 173)
+        v, u = np.nonzero(ring < 66)
+        if not x.size or not u.size:
+            return RIGHT
+        us = (int(y[0]) + int(y[-1])) / 2
+        them = (int(v[0]) + int(v[-1])) / 2
+        if self._bell:
+            self._bell = abs(them - us) > 2
+            return NOOP if self._bell else RIGHT
 
-    def play(self) -> Iterator[int]:
-        """Lure him to the top rope, then cut across his path on the rebound."""
-        while self._positions()[1] > 5:
-            yield NOOP
-        while self._positions()[1] < 10:
-            yield NOOP
-        yield from repeat(DR, 4)
-        score = self._points()
-        yield DRF
-        yield DR
-
-        ticks, hand = 4, 0
-        while True:
-            me, him = self._positions()
-            current = self._points()
-            # Old and new digits may overlap for one pooled frame.
-            if current != score and ticks > 1:
-                hand = 1 if him > me else -1
-                ticks = 0
-            score = current
-
-            if ticks < 5 and hand:
-                # During stun he moves two pixels per frame toward our
-                # opposite glove. Aim 12 pixels from his landing point.
-                stun = max(0, 11 - 4 * ticks)
-                error = him + hand * (12 - 2 * stun) - me
-            else:
-                error = him - me + (-16 if him > me else 16)
-            move = DR if error >= 4 else UR if error <= -4 else RIGHT
-            yield with_fire(move) if ticks % 4 == 2 else move
-            ticks += 1
+        left = int(x.min())
+        # Our span grows from 6–7 to 9–10 pixels when we punch.
+        extended = int(x.max()) - left >= 9
+        if extended and not self._extended:
+            offset = 3.5 if y[x.argmax()] < us else -3.5
+            self._target = them + offset
+        self._extended = extended
+        aim = self._target
+        if aim is None:
+            aim = them + (9 if them <= us else -9)
+        dy = aim - us
+        stride = direction(1, dy if abs(dy) >= 1.5 else 0)
+        if not extended and u.max() - left <= 16:
+            return with_fire(stride)
+        return stride

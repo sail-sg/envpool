@@ -1163,8 +1163,12 @@ Even starting before the reset no-ops and allowing the shortest scoring
 pause (28 frames), crossing 34 finishes no earlier than frame 8,043 of
 8,192. Another crossing would take at least 200 more frames.
 
-In Boxing, watch the opponent after he gets hit. He travels across our
-body, right into the path of our other glove.
+In Boxing, pause on the white fighter's first upper jab. With the
+default reset and 17 opening NOOPs, four decisions later the black
+boxer has bounced down to meet the lower glove. We steer toward
+a spot just below where he was when the upper glove went out.
+Following his new position on every step cost us the 100–0
+knockout on all 61 starts.
 
 In Surround, drawing a line from wall to wall puts the players
 on separate sides. We take one more step into the opponent's
