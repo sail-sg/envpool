@@ -121,10 +121,10 @@ class HumanCannonball(Atari):
 
     @staticmethod
     def _angle(mph: int) -> int:
-        # Take the high of the two arcs that cover the distance to
-        # the tank. sin(2θ) ≈ g · range / speed², with g · range
-        # estimated from successful shots in the game's mph units.
-        return round(90 - math.degrees(math.asin(min(1, 810 / mph**2))) / 2)
+        # Fit parabolas to the flights we see on screen. To reach
+        # the lip of the tank on descent, the high arc across
+        # 28–44 mph gives a median mph² sin(2θ) of 840.
+        return round(90 - math.degrees(math.asin(min(1, 840 / mph**2))) / 2)
 
     def _reset(self) -> None:
         """Remember which round received our last FIRE."""
