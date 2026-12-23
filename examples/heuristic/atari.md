@@ -775,13 +775,18 @@ joystick). The final screen shows the
 [cumulative strokes](https://atariage.com/manual_html_page.php?SoftwareLabelID=305),
 10. The EnvPool return is the number of strokes under par, +26.
 
-Nine strokes is the lower bound. After finding the ten-stroke line,
-we tried 232 more generations of bank shots on the seventh. We
-varied both aim and gate timing and bred from shots that got closer
-to the flag (distance *along the green*). We tried each candidate
-on both kinds of approach. The best lie improved up to generation
-132, but still needed a second stroke. We don't know if nine is
-possible.
+A nine-stroke round would need an ace here. We tried 885 bank
+shots on each stick. None got the payout or reached the eighth
+hole within 44.8 seconds of striking the ball. On two misses per
+stick, we couldn't see where the ball stopped.
+
+Here's the closest we got, measuring along the green around the
+walls. Let the player take you to the tee. Set `noop_max=0` and
+`use_fire_reset=False`. At step 955, try right for one step, down
+for 28, right for 18, wait 29 and press FIRE. Count your first
+move after reset as step zero. After finding this shot we went
+100 search generations without improving it. We don't know if a
+nine is possible.
 
 ## Tetris in two moves
 
