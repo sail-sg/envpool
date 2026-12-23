@@ -57,14 +57,13 @@ def _cells(i: int, pivot: int, turns: int) -> _Piece:
     return tuple((y, x + pivot - 1) for y, x in np.argwhere(shape).tolist())
 
 
-def _chart(*rows: str) -> dict[tuple[int, ...], list[tuple[int, int]]]:
+def _chart(*rows: str) -> dict[tuple[int, ...], list[tuple[int, int, bool]]]:
     chart = {}
     for row in rows:
-        skyline, *pairs = row.split()
-        placements = "".join(pairs)
+        skyline, *placements = row.split()
         chart[tuple(int(h, 36) for h in skyline)] = [
-            (int(x), "^>v<".index(r))
-            for r, x in zip(placements[::2], placements[1::2], strict=True)
+            (int(pose[1]), "^>v<".index(pose[0]), pose.endswith("*"))
+            for pose in placements
         ]
     return chart
 
@@ -77,28 +76,29 @@ def _chart(*rows: str) -> dict[tuple[int, ...], list[tuple[int, int]]]:
 #
 # For example, ">2" says turn once and put the piece's pivot in
 # column 2. The pivot starts in column 4. On a continuous stick
-# you can slide left while turning.
+# you can slide left while turning. After a *, let gravity lock
+# that piece to give the next one a full four ticks to steer.
 _DISCRETE = _chart(
-    "0000000000  ^8^7 >5^4 ^3>1 ^6v8 ^4v6 ^8^3 ^6>1 >0^1",
-    "6633022211  ^9^3 ^7^8 ^2^4 v6<6 >9<7 v8v5 ^1>1 >4^3",
-    "3344033433  ^9^9 ^1^2 >6^4 >6^0 ^1>8 ^4>1 ^6^3 >4^9",
-    "3233022225  ^8^3 >0^0 ^2^8 ^5^6 ^7^5 ^2>8 ^1>1 >4^3",
-    "4456011322  ^6^9 ^1>7 >4^0 v6<6 >9<8 v3^9 ^1^3 >5^4",
-    "2233041124  ^7^1 >7^5 ^2^0 v8>6 ^3^9 ^3>7 ^1>8 >5^4",
-    "1110042223  ^1^1 ^8^2 ^3>2 >6^0 <5^2 >9v8 >7>6 >4^3",
+    "0000000000  ^8* ^7 >5 ^4 ^3 >1 ^6 v8 ^4 v6 ^8 ^3 ^6 >1 >0 ^1",
+    "6633022211  ^9 ^3 ^7 ^8 ^2 ^4 v6 <6 >9 <7 v8 v5 ^1 >1 >4 ^3",
+    "3344033433  ^9 ^9 ^1 ^2 >6 ^4 >6 ^0 ^1 >8 ^4 >1 ^6 ^3 >4 ^9",
+    "3233022225  ^8 ^3 >0 ^0 ^2 ^8 ^5 ^6 ^7 ^5 ^2 >8 ^1 >1 >4 ^3",
+    "4456011322  ^6 ^9 ^1 >7 >4 ^0 v6 <6 >9 <8 v3 ^9 ^1 ^3 >5 ^4",
+    "2233041124  ^7 ^1 >7 ^5 ^2 ^0 v8 >6 ^3 ^9 ^3 >7 ^1 >8 >5 ^4",
+    "1110042223  ^1 ^1 ^8 ^2 ^3 >2 >6 ^0 <5 ^2 >9 v8 >7 >6 >4 ^3",
 )
 
 _CONTINUOUS = _chart(
-    "0000000000  ^6^5 ^4>3 ^5>3 >1<3 v5<7 ^8^1 >2<5 ^5^0",
-    "4330333322  ^9^5 ^7^8 >6^5 <1^2 <0^1 ^8^4 <2<6 >3^0",
-    "6320122211  ^9^7 >1^0 >4>8 >4v9 ^6v2 v7>1 ^8>4 >3>4",
-    "3110122211  ^9^2 ^7^8 >4^6 ^1^0 <4^1 ^8^6 <2>4 >2^3",
-    "2350122111  ^9^9 >6^6 ^7^4 >0^1 ^4^9 <0^5 >2v7 >3^0",
-    "7440132533  ^9^2 >5^5 ^7>1 <4v9 >4v8 ^1^7 v4>1 >3^9",
-    "3340121336  ^8^1 >5^5 >8>6 v7v4 >2v0 >4>8 <1^2 >3^0",
-    "6550112433  ^9^2 ^5>4 >6>8 >0^5 >4^1 ^8<5 <2v7 >3^6",
-    "3430115421  ^5^5 >8^6 >0^0 <9^2 ^8>7 >5>3 ^1>1 >3^9",
-    "4450122325  ^1^6 >1^7 >6^3 >8^4 ^5^9 <0>6 >2v7 >3^0",
+    "0000000000  ^6* ^5 ^4 >3 ^5 >3 >1 <3 v5 <7 ^8 ^1 >2 <5 ^5 ^0",
+    "4330333322  ^9 ^5 ^7 ^8 >6 ^5 <1 ^2 <0 ^1 ^8 ^4 <2 <6 >3 ^0",
+    "6320122211  ^9 ^7 >1 ^0 >4 >8 >4 v9 ^6 v2 v7 >1 ^8 >4 >3 >4",
+    "3110122211  ^9 ^2 ^7 ^8 >4 ^6 ^1 ^0 <4 ^1 ^8 ^6 <2 >4 >2 ^3",
+    "2350122111  ^9 ^9 >6 ^6 ^7 ^4 >0 ^1 ^4 ^9 <0 ^5 >2 v7 >3 ^0",
+    "7440132533  ^9 ^2 >5 ^5 ^7 >1 <4 v9 >4 v8 ^1 ^7 v4 >1 >3 ^9",
+    "3340121336  ^8 ^1 >5 ^5 >8 >6 v7 v2 >4 v0* >4 >8 <1 ^2 >3 ^0",
+    "6550112433  ^9 ^2 ^5 >4 >6 >8 >0 ^5 >4 ^1 ^8 <5 <2 v7 >6 ^3",
+    "3430115421  ^5 ^5 >8 ^6 >0 ^0 <9 ^2 ^8 >7 >5 >3 ^1 >1 >3 ^9",
+    "4450122325  ^1 ^6 >1 ^7 >6 ^3 >8 ^4 ^5 ^9 <0 >6 >2 v7 >3 ^0",
 )
 
 # Centers of the cells, projected onto the policy image.
@@ -172,17 +172,16 @@ class Tetris(JoystickSequence):
         beat = 0 if square[-1] - square[0] == 2 else 1
         y = int(square[-1]) - 1
         heights = [0] * 10
-        opening = True
         while True:
             base = min(heights)
             skyline = tuple(h - base for h in heights)
-            for i, target in enumerate(chart[skyline]):
+            for i, (x, r, hold) in enumerate(chart[skyline]):
+                target = x, r
                 piece = _cells(i, *target)
                 landing = _landing(piece, heights)
                 keys = self._aim(i, target, heights, y, beat)
                 while y <= landing:
-                    # Let gravity lock the first square on the beat.
-                    key = next(keys, NOOP if opening and y == landing else DOWN)
+                    key = next(keys, NOOP if hold and y == landing else DOWN)
                     yield key
                     beat = (beat + 1) % 4
                     y += (key == DOWN) + (beat == 0)
@@ -195,7 +194,6 @@ class Tetris(JoystickSequence):
                 kept = well[~well.all(axis=1)]
                 columns = np.where(kept, _LEVEL[-len(kept) :], 0)
                 heights = columns.max(axis=0).tolist()
-                opening = False
                 # If DOWN locked the piece, gravity could already
                 # have dropped the next one by a row.
                 y -= landing + 1

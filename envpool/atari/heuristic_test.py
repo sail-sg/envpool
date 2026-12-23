@@ -1172,7 +1172,8 @@ class AtariHeuristicTest(parameterized.TestCase):
     @parameterized.named_parameters(
         *_players(
             (VideoChess, _checkmate, 1),
-            (Tetris, _four_rows, (51, 62), 600),
+            # Play through the lock that leaves just enough room to spawn.
+            (Tetris, _four_rows, (63, 74), 680),
             (Entombed, _refilled, 8, 1600),
             (Et, _et_back_home, 9000, 1250),
             (CrazyClimber, _airlifted, 25_000, 2100),
