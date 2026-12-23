@@ -22,18 +22,7 @@ patrol crosses from right to left, then spends time offscreen.
 
 import numpy as np
 
-from envpool.atari._controller import (
-    DF,
-    DLF,
-    DRF,
-    FIRE,
-    LF,
-    RF,
-    UF,
-    ULF,
-    URF,
-    Atari,
-)
+from envpool.atari._controller import DF, Atari, direction, with_fire
 from envpool.atari._vision import window_reduce
 
 # Each lane can hold a convoy of fish or submarines, and an individual
@@ -47,9 +36,11 @@ _FIN = np.repeat(np.r_[0:8, 7:-1:-1] - 8, 4)
 _APPROACH = np.array([0.4, 0.9, 0.9, 1.7])[:, None]
 _BERTHS = np.arange(31, 142, 6)
 
-_BUTTONS = (FIRE, RF, LF, DF, DRF, DLF, UF, URF, ULF)
-_DX = np.tile([0, 1, -1], 3)[:, None]
-_DY = np.repeat([0, 1, -1], 3)[:, None]
+_DX = np.tile([0, 1, -1], 5)[:, None]
+# Try holding each of the nine directions. For the six that include
+# vertical motion, also try releasing it after one move. A short dip
+# can clear one fish without taking us into the row below it.
+_DY = np.repeat([0, 1, -1, 1, -1], 3)[:, None]
 # Vertical half-heights for dodging and aiming.
 _RADIUS = np.array([0.0, 3.0, 5.0, 1.5])
 
@@ -78,6 +69,9 @@ class Seaquest(Atari):
             np.rint(np.arange(61, 104, 8) * a).astype(int),
         )
         self._times = np.array([self.skip, 6, 12, 18])
+        self._level = np.full(_DY.shape, np.inf)
+        self._level[9:] = self.skip
+        self._rise = _DY * np.minimum(self._times, self._level)
         self._discount = 0.75 ** (self._times / 6)
 
         self._x, self._y, self._face, self._dy = 84.0, 53.0, 1, 0
@@ -255,7 +249,7 @@ class Seaquest(Atari):
 
         t = self._times
         px = np.clip(self._x + _DX * t, 29, 142)
-        py = np.clip(self._y + _DY * t, 53, 148)
+        py = np.clip(self._y + self._rise, 53, 148)
         distance = abs(px - np.clip(tx, 29, 142)) + abs(py - ty)
         cost = 0.5 * (distance[:, 0] + distance.min(1))
         sweep = (patrol + 15 - px - self._drift * t) % 256
@@ -269,15 +263,35 @@ class Seaquest(Atari):
             # Even after we release FIRE, a torpedo follows our depth.
             # Meet the first vessel to cross its path.
             origin, side = self._shot or (self._x + face * 8, face)
-            flight = (x - origin) / (5 * side - v)
-            fin = _FIN[(self._phase + np.rint(flight).astype(int)) % 64]
-            aim = np.clip(self._y + _DY * flight, 53, 148)
-            aligned = abs(center + fish * (fin + 3) - aim) <= height
-            hit = np.where(hull & (flight >= -0.5) & aligned, flight, np.inf)
+
+            def trace(
+                start: float | np.ndarray,
+                launch: float | np.ndarray,
+                heading: int | np.ndarray,
+            ) -> np.ndarray:
+                flight = (x + v * start - launch) / (5 * heading - v)
+                eta = start + flight
+                fin = _FIN[(self._phase + np.rint(eta).astype(int)) % 64]
+                level = np.clip(
+                    self._y + _DY * np.minimum(eta, self._level), 53, 148
+                )
+                lined = abs(center + fish * (fin + 3) - level) <= height
+                return np.where(hull & (flight >= -0.5) & lined, eta, np.inf)
+
+            hit = trace(0, origin, side)
             first = hit.min(1)
-            sunk = (hit == first[:, None])[:, None] & (
-                hit[:, None] <= t[:, None]
-            )
+            struck = np.isfinite(hit) & (hit == first[:, None])
+
+            # Reload when the shot hits or clears the screen. By then we
+            # can have turned to face something on the other side.
+            leaves = (np.where(side > 0, 161, 12) - origin) / (5 * side)
+            ready = np.maximum(0, np.minimum(first[:, None], leaves) + 2)
+            bow = np.clip(self._x + ready * _DX, 29, 142) + 8 * face
+            follow = np.where(struck, np.inf, trace(ready, bow, face))
+            second = follow.min(1)
+            until = np.where(follow == second[:, None], follow, np.inf)
+            sunk = np.where(struck, hit, until)[:, None] <= t[:, None]
+            cost -= 24 * np.maximum(0, 1 - second / 32)
 
             # Measure clearance relative to our hull centre, two pixels
             # above the torpedo. A kill late in a collision won't help.
@@ -285,10 +299,27 @@ class Seaquest(Atari):
             rx = x + t[:, None] * v - px[:, :, None]
             ry = center + fish * bob - py[:, :, None] + 2
             cover = np.minimum(11 + hull - abs(rx), 5 + height - abs(ry))
+            # A torpedo can come out of the bow even as we sink a sub.
+            # Leave room for one from 4 to 18 pixels ahead of it.
+            forward = np.where(v < 0, rx, -rx)
+            barrel = np.minimum(18 - abs(forward - 11), 6.5 - abs(ry + 1.5))
+            np.maximum(cover, barrel, out=cover, where=k == _SUB)
             danger = np.where(k == _DIVER, 0, np.maximum(0, 5 + cover))
             risk = (danger * np.where(sunk, 0.2, 1.0)).max(2) * self._discount
-            cost += 32 * risk.max(1) - 24 * np.maximum(0, 1 - first / 32)
+            # With frame skip, favour an immediate hit. We have fewer
+            # chances to correct the second shot in flight.
+            weight = 24 if self.raw else 48
+            cost += 36 * risk.max(1) - weight * np.maximum(0, 1 - first / 32)
 
         choice = int(cost.argmin())
         self._dy, self._face = int(_DY[choice, 0]), int(face[choice, 0])
-        return _BUTTONS[choice]
+        go = direction(_DX[choice, 0], self._dy)
+        # At TV rate we can wait to see the hit. With four-frame moves,
+        # hold FIRE if we'll have another target in the next volley.
+        if self._shot and self.raw:
+            return go
+        if k.size and hull.any():
+            eta = second if self._shot else first
+            if eta[choice] > 32:
+                return go
+        return with_fire(go)
