@@ -19,8 +19,8 @@ from collections import deque
 from functools import cache
 from math import lcm
 
-import cv2
 import numpy as np
+from numpy.lib.stride_tricks import sliding_window_view
 
 from envpool.atari._controller import DOWN, NOOP, UP, Atari
 from envpool.atari._paths import crossing, mask_bits
@@ -49,11 +49,12 @@ def _traffic() -> tuple[int, ...]:
         # Slide each walking pose over a photo of a car, starting
         # where the chicken just touches its top left corner.
         facing = car if speed < 0 else car[:, ::-1]
-        patch = np.pad(facing, ((height - 1, 0), (width - 1, 0)))
-        a, b = (cv2.dilate(patch, pose, anchor=(0, 0)) for pose in chicken)
+        patch = np.pad(facing, ((height - 1,) * 2, (width - 1,) * 2))
+        view = sliding_window_view(patch, (height, width))
+        a, b = ((view & pose).any(axis=(-2, -1)) for pose in chicken)
         top = 27 + 16 * lane - (height - 1)
         foot = (top + np.arange(len(a)) + 2) % 8 < 4
-        contact = np.where(foot, b.T, a.T) != 0
+        contact = np.where(foot, b.T, a.T)
         col = 44 - x + width - 1  # left wing in the padded photo
         t = np.flatnonzero((0 <= col) & (col < len(contact)))
         hits[t, top : top + len(a)] |= contact[col[t]]
