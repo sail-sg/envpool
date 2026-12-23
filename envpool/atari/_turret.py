@@ -29,9 +29,8 @@ from envpool.atari._vision import (
     associate,
     bitmap,
     boxes,
-    coverage,
+    monochrome_rows,
     print_tiles,
-    roundings,
 )
 
 
@@ -438,28 +437,6 @@ class Galaxian(Turret):
     dive_spread = 2.6
 
 
-@lru_cache
-def _trails() -> np.ndarray:
-    """Read a row of pixels lit by falling bolts (gray 176).
-
-    A DQN pixel is five half-scanlines high and spans two or
-    three TV columns. Where two samples share a TV column,
-    they must agree on how many of its half-scanlines were lit.
-    Carry a bit for each possible count (0 to 5) into the next pixel.
-    """
-    i = np.arange(21)  # 40 TV columns become 21 observation columns.
-    left = i * 40 // 21
-    last = (i + 1) * 40 // 21 - left
-    area = coverage(left[:, None] + np.arange(3), 1, 160)[i, :, i]
-    lit = np.indices((6,) * 3).reshape(3, -1)
-    samples = roundings((176 / 5 * (area @ lit)).reshape(-1, 1))
-    gray = samples.reshape(len(i), lit.shape[1], -1).transpose(2, 0, 1)
-    paths = np.zeros((len(i), 6, 256), np.uint8)
-    np.bitwise_or.at(paths, (i[:, None], lit[0], gray), 1 << lit[last])
-    mask = (np.arange(64)[:, None] & (1 << np.arange(6))) != 0
-    return np.bitwise_or.reduce(paths[:, None] * mask[:, :, None], axis=2)
-
-
 class DemonAttack(Turret):
     """Cross underneath a demon between lances."""
 
@@ -479,13 +456,7 @@ class DemonAttack(Turret):
         h, w = mark.shape
         if w < 3 or h >= 5:
             return False
-        table = _trails()
-        counts = table[left % 21, 63, mark[:, 0]]
-        for i in range(1, w):
-            if not counts.all():
-                return True
-            counts = table[(left + i) % 21, counts, mark[:, i]]
-        return not counts.all()
+        return not monochrome_rows(mark, left, 176)
 
     def _locate(self, sky: np.ndarray) -> int | None:
         first = super()._locate(sky)

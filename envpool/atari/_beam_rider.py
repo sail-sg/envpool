@@ -35,7 +35,14 @@ from envpool.atari._controller import (
     with_fire,
 )
 from envpool.atari._turret import fire_from, lanes
-from envpool.atari._vision import associate, bitmap, boxes, coverage
+from envpool.atari._vision import (
+    _ROUNDING,
+    associate,
+    bitmap,
+    boxes,
+    coverage,
+    monochrome_rows,
+)
 
 
 @lru_cache
@@ -47,6 +54,7 @@ def _pods(row: int, height: int) -> np.ndarray:
     depth = row * 2.5
     top = np.arange(5)[:, None]
     for low, high, bits in [
+        (41, 66, "40e0"),
         (66, 85, "4040e0a0"),
         (85, 114, "606060f090"),
         (114, 156, "50507070f8f888"),
@@ -96,7 +104,8 @@ def _sky(frame: np.ndarray) -> list[_Contact]:
         patch = film[y : y + h, x : x + w].clip(min=0)
         if patch.sum() <= 42:
             continue
-        cx = (5 + x + w / 2) * 160 / 84 - 0.5
+        left = 5 + x
+        cx = (left + w / 2) * 160 / 84 - 0.5
         cy = (18 + y + h / 2) * 2.5 - 0.5
         # Undo the perspective of the fanning beams.
         lane = (cx - 83.5) / (5 + cy / 8)
@@ -105,7 +114,13 @@ def _sky(frame: np.ndarray) -> list[_Contact]:
         pod = False
         if 2 <= w <= 6 and h <= 5 and not deck[y : y + h].any():
             errors = abs(_pods(y + 18, h) - patch.sum(1)).max(1)
-            pod = bool(np.any(errors <= 3))
+            # A grey fighter can have exactly the same silhouette as a
+            # yellow rejuvenator. Only spare it if we can tell them apart.
+            pod = (
+                bool(np.any(errors <= w * _ROUNDING))
+                and monochrome_rows(patch, left, 172)
+                and not monochrome_rows(patch, left, 170)
+            )
         scene.append(_Contact(round(lane) if pod else lane, depth, light, pod))
     return scene
 

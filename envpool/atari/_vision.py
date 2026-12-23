@@ -182,6 +182,45 @@ def roundings(values: np.ndarray) -> np.ndarray:
     return np.where(choices, lo[:, None], hi[:, None])
 
 
+@lru_cache
+def _inks(shade: int) -> np.ndarray:
+    """Possible shades after pooling and resizing one row on black.
+
+    A DQN pixel is five half-scanlines high and spans two or
+    three TV columns. Where two samples share a TV column,
+    they must agree on how many of its half-scanlines were lit.
+    Carry a bit for each possible count (0 to 5) into the next pixel.
+    """
+    i = np.arange(21)  # 40 TV columns become 21 observation columns.
+    left = i * 40 // 21
+    last = (i + 1) * 40 // 21 - left
+    area = coverage(left[:, None] + np.arange(3), 1, 160)[i, :, i]
+    lit = np.indices((6,) * 3).reshape(3, -1)
+    samples = roundings((shade / 5 * (area @ lit)).reshape(-1, 1))
+    gray = samples.reshape(len(i), lit.shape[1], -1).transpose(2, 0, 1)
+    paths = np.zeros((len(i), 6, 256), np.uint8)
+    np.bitwise_or.at(paths, (i[:, None], lit[0], gray), 1 << lit[last])
+    mask = (np.arange(64)[:, None] & (1 << np.arange(6))) != 0
+    return np.bitwise_or.reduce(paths[:, None] * mask[:, :, None], axis=2)
+
+
+def monochrome_rows(mark: np.ndarray, left: int, shade: int) -> bool:
+    """Check whether each row could come from a sprite in one shade on black.
+
+    Use the left column of the patch in the 84-pixel image. Adjacent
+    columns must agree on the TV pixels they share. Rows are checked
+    independently, so a match needn't imply the entire patch is feasible.
+    """
+    table = _inks(shade)
+    counts: int | np.ndarray = 63
+    for i, column in enumerate(mark.T, start=left):
+        reachable = table[i % 21, counts, column]
+        if not reachable.all():
+            return False
+        counts = reachable
+    return True
+
+
 def _readings(values: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Distinct probe readings and the stamp each came from."""
     readings, high = _bounds(values)
