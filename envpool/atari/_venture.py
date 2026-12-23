@@ -12,195 +12,494 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-
-"""Raid Venture's chambers and steer clear of the roaming Hallmonsters."""
+"""Collect Venture's treasures and get them safely back out of each room."""
 
 from collections.abc import Iterator
 
 import numpy as np
 
-from envpool.atari._controller import (
-    DOWN,
-    LEFT,
-    NOOP,
-    RIGHT,
-    UP,
-    JoystickSequence,
-    walk,
+from envpool.atari._controller import NOOP, Atari, direction, with_fire
+from envpool.atari._paths import distances, reflect
+from envpool.atari._venture_route import (
+    DEPTH,
+    DX,
+    DY,
+    MOVE,
+    Motion,
+    Plan,
+    X,
+    Y,
+    exposure,
+    nearest,
+    route,
+    shrink,
 )
+from envpool.atari._venture_screen import (
+    GUARD,
+    TREASURE,
+    View,
+    enlarge,
+    figures,
+    gate,
+    spares,
+)
+from envpool.atari._vision import associate
+
+_STEPS = np.arange(DEPTH + 1)[None, :, None]
+# In a room the archer takes about four paces per three decisions.
+_ARRIVAL = np.rint(np.arange(DEPTH) * 0.75).astype(int)
+_FLIGHT = np.arange(1, 61)
 
 
-class Venture(JoystickSequence):
-    """Clear the rooms in pairs, then go through the electric gates."""
+class _Guards:
+    def __init__(self, wall: np.ndarray) -> None:
+        self.wall = wall
+        # Center, velocity, role and number of missed sightings.
+        self._last = np.empty((0, 6), int)
+
+    def _blocked(self, sites: np.ndarray) -> np.ndarray:
+        x, y = np.moveaxis(sites.clip(0, [159, 104]), -1, 0)
+        return np.asarray(self.wall[y, x])
+
+    def watch(self, sites: np.ndarray, roles: np.ndarray) -> np.ndarray:
+        """Track through flicker and predict movement up to the next wall."""
+        old, velocity = self._last[:, :2], self._last[:, 2:4]
+        error = (old + velocity)[:, None] - sites
+        dist2 = (error * error).sum(2)
+
+        pairs, missing, new = associate(
+            len(old),
+            len(sites),
+            (
+                (dist2[i, j], i, j, None)
+                for i, j in zip(*np.where(dist2 <= 25), strict=True)
+            ),
+        )
+        now = [
+            (*sites[j], *(sites[j] - old[i]), roles[j], 0) for i, j, _ in pairs
+        ]
+        now.extend((*sites[j], 0, 0, roles[j], 0) for j in new)
+        for i in missing:
+            age = self._last[i, 5]
+            if age < 7:
+                pos = old[i] + velocity[i]
+                now.append((*pos, *velocity[i], self._last[i, 4], age + 1))
+        self._last = np.array(now, int).reshape(-1, 6)
+        motion = self._last[:, None, 2:4]
+        np.clip(motion, -1, 1, out=motion)
+        route = self._last[:, None, :2] + _STEPS * motion
+        hit = self._blocked(route)
+        last = (hit.argmax(1) - 1).clip(0)
+        until = np.where(hit.any(1), last, DEPTH)
+        return np.take_along_axis(
+            route, np.minimum(_STEPS, until[:, None, None]), 1
+        )
+
+    def shots(
+        self, patrol: np.ndarray, sites: np.ndarray, aim: np.ndarray, delay: int
+    ) -> Iterator[tuple[int, int, int]]:
+        """Find the first guard an arrow would hit in each direction."""
+        ray = sites[:, None] + MOVE[aim, None] * _FLIGHT[:, None]
+        visible = ~np.maximum.accumulate(self._blocked(ray), 1)
+
+        when = np.minimum(DEPTH, (_FLIGHT + 3) // 4 - 1 + delay)
+        error = abs(ray[:, None] - patrol[None, :, when]).max(3)
+        live = self._last[:, None, 4] == GUARD
+        hits = (error <= 2) & visible[:, None] & live & (_FLIGHT >= 4)
+        distance = np.where(hits, _FLIGHT, 100).min(2)
+        for i, guard in enumerate(distance.argmin(1)):
+            if aim[i] != 8 and (reach := distance[i, guard]) != 100:
+                yield int(guard), int(reach), i
+
+
+def _danger(
+    center: np.ndarray,
+    patrol: np.ndarray,
+    radius: int,
+    cost: float,
+) -> np.ndarray:
+    x, y = center
+    a, b = patrol.transpose(2, 0, 1)[..., None, None]
+    clearance = np.maximum(abs(x + DX - a), abs(y + DY - b)).astype(np.float32)
+    return np.square(np.maximum(0, radius - clearance)) * cost
+
+
+def _steer(
+    center: np.ndarray,
+    seen: np.ndarray,
+    previous: np.ndarray,
+    votes: np.ndarray,
+) -> np.ndarray:
+    # If we overlap a wall, include the move back to clear space.
+    correction = center - seen
+    bias = previous + 2 * np.clip(correction, -4, 4)
+    move = MOVE[(votes - 0.01 * (MOVE @ bias)).argmin()]
+    return np.asarray(np.sign(move + 3 * np.sign(correction)))
+
+
+def shape(floor: np.ndarray, room: int) -> np.ndarray:
+    """See a room in miniature, even when it fills the screen."""
+    inside = floor == room
+    positions = np.nonzero(inside)
+    centers = [
+        axis.min() + (np.arange(1, 32, 2) * (np.ptp(axis) + 1)) // 32
+        for axis in positions
+    ]
+    return inside[np.ix_(*centers)]
+
+
+class _Hall:
+    """Plan the remaining crossings, including which way to leave each room."""
+
+    def __init__(self, view: View, first: np.ndarray) -> None:
+        self._moving = MOVE[-1]
+        self.view = view
+        doors = (view.floor == 0) & ~view.tiles
+        dots = enlarge((view.floor == 1) | doors)
+        dots &= np.roll(dots, 1, axis=0)  # The cursor spans two TV lines.
+        self._entries = view.doors + view.inward
+        x, y = self._entries.T
+        dots[y, x] = True
+        self._walk = np.array([
+            route(dots, (X == i) & (Y == j))[0] for i, j in self._entries
+        ])
+
+        # Each time we return, all six monsters are back at their spawns.
+        # How soon could any of them reach each spot in the hall?
+        dot, beasts = view.dots(first, self._moving)
+        lanes = shrink(dots, 5, 4)
+        nearest_lane, _ = nearest(lanes.tobytes())
+        origins = nearest_lane[tuple(beasts.clip(0, [159, 104]).T[::-1])]
+
+        goals = np.zeros_like(lanes)
+        goals[tuple(origins.T[::-1])] = True
+        reach = shrink(distances(lanes, goals), 7, 5, outside=255)
+        dots[:, [0, -1]] = False
+        self._cost = self._walk + 6 * exposure(dots, reach, self._entries)
+        self._paths = dots
+        self._memo: dict[frozenset[int], np.ndarray] = {}
+        self._todo = frozenset(view.rooms)
+        self._dot = dot if dot is not None else np.array([80, 89])
+        self.land()
+
+    def _tour(self, rooms: frozenset[int]) -> np.ndarray:
+        """Price a tour from each possible starting door."""
+        if rooms not in self._memo:
+            if rooms:
+                x, y = self._entries.T
+                stops = self._cost[:, y, x] + self._rest(rooms)[:, None]
+                self._memo[rooms] = stops.min(0)
+            else:
+                self._memo[rooms] = np.zeros(len(self._entries))
+        return self._memo[rooms]
+
+    def _rest(self, rooms: frozenset[int]) -> np.ndarray:
+        prices = np.full(len(self._entries), np.inf)
+        for room in rooms:
+            can_use = self.view.rooms == room
+            # The treasure room lets us out through either of *its* doors.
+            remaining = self._tour(rooms - {room})[can_use]
+            prices[can_use] = remaining.min() * 0.6
+        return prices
+
+    def land(self, cleared: int | None = None) -> None:
+        """Step back into the hall."""
+        if cleared is not None:
+            self._todo -= {cleared}
+        self._guards = _Guards(~self._paths)
+        self._plan: Plan | None = None
+
+    def entered(self, room: View) -> int:
+        """Match the inside of the room to its shape on the miniature."""
+        here = shape(room.floor, room.rooms[0])
+        sectors = set(map(int, self.view.rooms))
+        return min(
+            sectors,
+            key=lambda n: np.count_nonzero(here ^ shape(self.view.floor, n)),
+        )
+
+    def exits(self, room: int, view: View) -> np.ndarray:
+        """Price the next hall crossing if we take each exit."""
+        keep = self.view.rooms == room
+        legs = self._tour(self._todo - {room})[keep]
+        prices = dict(
+            zip(map(tuple, self.view.inward[keep]), legs, strict=True)
+        )
+        walk = np.array([prices.get(tuple(d), 0) for d in view.inward])
+        return 1.25 * (walk - walk.min())
+
+    def play(self, image: np.ndarray) -> int:
+        if not self._todo:
+            return NOOP
+
+        dot, beasts = self.view.dots(image, self._moving)
+        if dot is not None:
+            self._dot = dot
+        x, y = self._dot
+        if self._plan is None:
+            fare = self._rest(self._todo)
+            fare += self._cost[:, y, x] - self._walk[:, y, x]
+            cost = (self._walk + fare[:, None, None]).min(0)
+            doors = self._walk[np.isfinite(fare)].min(0) == 0
+            self._plan = Plan(cost, self._paths, finish=doors)
+
+        forecast = self._guards.watch(beasts, np.zeros(len(beasts), int))
+        center = self._plan.nearest[y, x]
+        near = _danger(center, forecast[:, 1:], 11, 2)
+        votes = self._plan.costs(center, near.max(0, initial=0), 0)
+        this = _steer(center, self._dot, self._moving, votes)
+        self._moving = this
+        return direction(*this)
+
+
+class _Chamber:
+    def __init__(
+        self, view: View, first: np.ndarray, prize: np.ndarray
+    ) -> None:
+        self.view, self._prize = view, prize
+        x, y = prize
+        self._patch = np.s_[
+            (y - 2) * 4 // 5 : (4 * (y + 2) + 4) // 5,
+            (x - 2) * 21 // 40 : (21 * (x + 2) + 39) // 40,
+        ]
+        stamp = first[self._patch]
+        self._bright = stamp == stamp.max()
+        self._score = first[3:7, 3:23].copy()
+        self.got = False
+        self.collected = False
+        self._near = False
+        self._open = enlarge(view.floor > 1)
+        self._motion = Motion(shrink(self._open, 8, 6))
+
+    def play(self, image: np.ndarray) -> int:
+        face = self.view.face(image)
+        if face is None:
+            return NOOP
+        at = self._motion.locate(face)
+
+        if not self.collected:
+            close = abs(at - self._prize).max()
+            self._near |= bool(close < 12)
+            if self._near:
+                # Turn for the exit as soon as the score moves. For
+                # a few frames our face can still hide the prize.
+                # We haven't banked it until we see the empty spot.
+                dark = image[self._patch][self._bright] == 0
+                self.collected = bool(dark.any())
+                changed = not np.array_equal(image[3:7, 3:23], self._score)
+                self.got = self.collected or bool(close < 12 and changed)
+        return self._choose(at, image)
+
+    def _choose(self, at: np.ndarray, image: np.ndarray) -> int:
+        raise NotImplementedError
+
+    def _paths(
+        self, free: np.ndarray, fares: np.ndarray, narrow: bool = False
+    ) -> tuple[Plan, Plan]:
+        # Connect each door to the walking space along its center line.
+        # Include the cost of the next hall crossing in the way out.
+        walking = free.copy()
+        gates = []
+        for (x, y), (dx, dy) in zip(
+            self.view.doors, self.view.inward, strict=True
+        ):
+            along = (X - x) * dx + (Y - y) * dy
+            across = (X - x) * dy + (Y - y) * dx
+            lane = (across == 0) & (abs(along) < 10)
+            self._motion.free |= lane
+            walking |= lane
+            gates.append(lane & (along <= -6))
+
+        x, y = self._prize
+        near = np.maximum(abs(X - x), abs(Y - y))
+        close = near <= near[free].min() + (0 if narrow else 2)
+        get, off_path = route(free, close)
+
+        departures = [route(walking, hole) for hole in gates]
+        costs, bumps = np.array(departures).swapaxes(0, 1)
+        leave = (costs + fares[:, None, None]).min(0)
+        if narrow:
+            return (
+                Plan(get, free, finish=get == 0),
+                Plan(leave, walking, finish=costs.min(0) == 0),
+            )
+
+        # In a fight we'll sometimes have to leave our preferred route.
+        clearance = distances(np.pad(np.ones_like(free), 1), np.pad(~free, 1))[
+            1:-1, 1:-1
+        ]
+
+        def plan(length: np.ndarray, away: np.ndarray) -> Plan:
+            fees = 3 * away - 0.015 * clearance + 0.075 * length
+            return Plan(length, self._motion.free, fees)
+
+        return plan(get, off_path), plan(leave, bumps.min(0))
+
+
+class _Electric(_Chamber):
+    """Watch for a gap between a pillar and a moving bar."""
+
+    def __init__(
+        self, view: View, first: np.ndarray, fares: np.ndarray
+    ) -> None:
+        super().__init__(view, first, np.array([80, 52]))
+        # Stay out of the area swept by the short bars at either end.
+        ends = ((20 <= Y) & (Y < 37)) | ((67 <= Y) & (Y < 84))
+        vertical = (68 <= X) & (X < 92) & ends
+        # Go around a pillar. Don't try to walk through an oncoming bar.
+        between = (abs(abs(X - 80) - 28) <= 2) & (abs(Y - 52) < 6)
+        floor = shrink(self._open & ~(vertical | between), 8, 6)
+        self._routes = self._paths(floor, fares, narrow=True)
+        self._offset = 0
+        self._outward = 1
+
+    def _choose(self, at: np.ndarray, image: np.ndarray) -> int:
+        if (start := gate(image)) is not None:
+            offset = start - 95
+            if self._offset != offset:
+                self._outward = 1 if self._offset < offset else -1
+            self._offset = offset
+
+        # In the time it takes us to walk a pixel, the bar moves one too.
+        phase = self._offset * self._outward
+        predicted = 97 + reflect(phase + np.arange(1, DEPTH + 1), 0, 24)
+        plan = self._routes[self.got]
+        center = plan.nearest[tuple(at[::-1])]
+        x, y = center
+        distance = abs(abs(x + DX - 80) - (predicted[:, None, None] - 80))
+        overlap = np.minimum(6.5 - distance, 9.5 - abs(y + DY - 52))
+        cost = (np.maximum(0, overlap) * 30).astype(np.float32)
+        votes = plan.costs(center, cost, self._motion.paces)
+        go = _steer(center, at, self._motion.action, votes)
+        self._motion.action = go
+        return direction(*go)
+
+
+class _Guarded(_Chamber):
+    def __init__(
+        self,
+        view: View,
+        first: np.ndarray,
+        prize: np.ndarray,
+        fares: np.ndarray,
+    ) -> None:
+        super().__init__(view, first, prize)
+        self._routes = self._paths(shrink(self._open, 9, 7), fares)
+        self._guards = _Guards(enlarge(view.tiles))
+        self._facing = 8  # No direction yet
+        self._cooldown = 0
+
+    def _fight(self, at: np.ndarray, patrol: np.ndarray) -> tuple[int, int]:
+        """Compare dodging with taking a shot now or turning to aim."""
+        plan = self._routes[self.got]
+
+        def vote(near: np.ndarray) -> np.ndarray:
+            return plan.costs(at, near.max(0, initial=0), self._motion.paces)
+
+        attacks = _danger(at, patrol[:, _ARRIVAL], 13, 0.62)
+        evade = vote(attacks)
+        go = int(evade.argmin())
+        best, flight = evade[go], 0
+        if self._cooldown > 0 or not len(patrol):
+            return go, flight
+
+        now = self._guards.shots(patrol, at[None], np.array([self._facing]), 0)
+        facing = np.array([*range(8), self._facing])
+        aim = self._guards.shots(patrol, at + MOVE, facing, 1)
+        for delay, shots in enumerate((now, aim)):
+            for guard, gap, heading in shots:
+                # A fallen guard still hurts if we touch it.
+                impact = delay + gap // 4
+                stopped = patrol[guard, np.minimum(_ARRIVAL, impact)]
+                risks = attacks.copy()
+                risks[guard] = _danger(at, stopped[None], 13, 0.62)[0]
+                hit = vote(risks) - (6 if self.got else 0)
+
+                # The further the shot, the less we rely on hitting.
+                price = evade + (hit - evade) / (1 + gap / 40) + 0.08 * delay
+                step = heading if delay else int(price.argmin())
+                if price[step] < best:
+                    best, go = price[step], step
+                    flight = 0 if delay else gap
+        return go, flight
+
+    def _choose(self, at: np.ndarray, image: np.ndarray) -> int:
+        sites, role = figures(image)
+        enemies = role != TREASURE
+        patrol = self._guards.watch(sites[enemies], role[enemies])
+        self._cooldown -= 1
+        step, flight = self._fight(at, patrol)
+        if step != 8:
+            self._facing = step
+        self._motion.action = MOVE[step]
+        cmd = direction(*self._motion.action)
+        if flight:
+            self._cooldown = max(2, flight // 4)
+            return with_fire(cmd)
+        return cmd
+
+
+class Venture(Atari):
+    """Read the dungeon, tour its rooms and fight for each treasure."""
 
     task = "Venture-v5"
 
-    def _take(self, button: int) -> Iterator[int]:
-        # Keep going until the hundreds or thousands digit changes.
-        score = self.obs[-1, 3:7, 9:17].copy()
-        while np.array_equal(self.obs[-1, 3:7, 9:17], score):
-            yield button
+    def _reset(self) -> None:
+        self._hall: _Hall | None = None
+        self._picture: View | None = None
+        self._player: _Hall | _Chamber | None = None
+        self._room = 0
+        self._lives = 0
 
-    def _out(self, button: int) -> Iterator[int]:
-        # Watch for a wall of the small-scale map. Pink on the first
-        # floor and blue on the second, at different places on screen.
-        while True:
-            f = self.obs[-1]
-            if (f[4, 59] == 95 and f[32, 36] >= 80) or f[13, 12] == 85:
-                return
-            yield button
-
-    def _west_gate(self) -> Iterator[int]:
-        # Cross the upper and lower moving gaps at different times.
-        yield from walk("D14 R22 N1 U7 L3 U24 R22 N6 D26 R11")
-        yield from walk("N12 L10 U27 L22 D26 L18")
-        yield from self._out(LEFT)
-
-    def play(self) -> Iterator[int]:
-        """Use the score to turn back, then watch for the hall to reappear."""
-        while self.obs[-1, 71, 35]:
-            yield UP
-        yield from walk("U11 L19 D2 LF1 U8 L39 D15")
-        yield from self._take(LEFT)
-        yield from walk("L5 R68 U7 R44")
-        yield from self._out(RIGHT)
-        yield from walk("U23 R16 D12 R19 U26 R47 DF2 N36 D48")
-        yield from self._take(LEFT)
-        yield from walk("L7 R79 U2 UF1 N18 U41 R25")
-        yield from self._out(RIGHT)
-        yield from walk("R13 U37 L28")
-        if self.obs[-1, 12, 9] == 0:
-            # A Hallmonster caught us. Approach from the restart square.
-            yield from walk("R90 U66 L28 N1 D19 DLF1 N15 L7")
-            yield from self._take(DOWN)
-            yield from walk("D12")
-        else:
-            yield from walk("DF1 N20 D25 DF1 N15 L8")
-            yield from self._take(DOWN)
-            yield from walk("D15")
-        yield from walk("U44")
-        yield from self._out(RIGHT)
-        # Enter the Wall Room from the right. Wait for the two gaps
-        # to line up on the way in and again before crossing back.
-        yield from walk("R16 U10 L83 D14 L22 N1 U7 R3 U24 L22 N6 D26")
-        yield from self._take(LEFT)
-        yield from walk("L4 N8 R11 U27 R22")
-        yield from self._out(DOWN)
-        while self.obs[-1, 4, 59] != 85:
-            yield NOOP
-        # With all three spares left the patrols are still coming
-        # from the right. Approach the lower room from the other end.
-        early = self.obs[-1, 4, 68] == 85
-        patrol = False
-        if early:
-            yield from walk("N10 L50 U14 R21 D5 RF1 N28 R19 U17")
-            yield from self._take(RIGHT)
-            yield from walk("R1 D11 L18 N22")
-            yield from self._out(LEFT)
-            yield from walk("L17 U13 R56")
-            # Let the monsters pass on the right before heading north.
-            patrol = bool(self.obs[-1, 10:60, 76:].any())
-            if patrol:
-                yield from walk("N32")
-            yield from walk("N33")
-        else:
-            yield from walk("N10 R80 U14 L21 D5 LF1 N60 L16 U17")
-            yield from self._take(LEFT)
-            yield from walk("L1 D12")
-            yield from self._out(RIGHT)
-            yield from walk("R22 U13 L60 N12")
-        # Scoop up the crown at the end of the passage. Turn before
-        # the score settles so the guards can't catch up to us.
-        yield from walk("U65")
-        yield from self._out(DOWN)
-        # In the T-shaped room two guards share the same corridor.
-        # Shoot both of them before turning the corner for the third.
-        if patrol:
-            yield from walk(
-                "D6 R36 N2 U38 R13 U2 UF1 N55 UF1 N43 U24 R1 RF1 N30 R18"
+    def _zoom(self, image: np.ndarray, lives: int) -> bool:
+        hall = self._hall
+        if hall and hall.view.matches(image):
+            # Dying with the treasure sends us back to the hall too.
+            escaped = (
+                isinstance(self._player, _Chamber)
+                and self._player.collected
+                and lives >= self._lives
             )
+            hall.land(self._room if escaped else None)
+            self._picture = hall.view
+            self._player = hall
         else:
-            yield from walk("D7 R36 N1" if early else "D6 R36")
-            yield from walk("U34 R14 U2 UF1 N45 UF1 N42 U29 R2 RF1")
-            yield from walk("N32 R17" if early else "N35 R17")
-        yield from self._take(UP)
-        yield from walk("U6" if patrol else "U7")
-        yield from walk("D17 L20 D30 L14")
-        yield from self._out(DOWN)
-        yield from walk("D15" if patrol else "D13" if early else "D12")
-        yield from walk("L15 U18 L23 U5")
-        if early and not patrol:
-            yield from walk("N25 L29 D15 L15")
-        else:
-            if patrol:
-                yield from walk("N6")
-            yield from walk("L32 D15 L12")
-        yield from walk("D8 L18")
-        yield from self._take(DOWN)
-        if early and not patrol:
-            yield from walk("D1 U34 R8 LF1 N10 LF1 N30 R20 U13")
-        else:
-            yield from walk("D6 U34 R8 LF1 N40 R16")
-            yield from walk("U13" if patrol else "U14")
-        yield from self._out(RIGHT)
-        while self.obs[-1, 4, 59] != 95:
-            yield NOOP
-        # Same pink walls, faster guards. Watch the right-hand patrol
-        # to time our shot across the lower passage this time.
-        yield from walk("U25")
-        edge = self.obs[-1, 40:65, 76:]
-        low = bool(edge[10:13].any())
-        high = bool(edge[:6].any())
-        if high:
-            yield from walk("L19 D7 L1 LF1 N36")
-            leave = "U7 R1 RF1 R86"
-        elif low:
-            yield from walk("U1 L19 D5 L1 LF1 N18")
-            leave = "U5 R7 RF1 N30 R80"
-        else:
-            yield from walk("U1 L19 D4 L1 LF1 N30")
-            leave = "U4 R1 RF1 N30 R86" if early else "U4 R1 RF1 R86"
-        yield from self._take(LEFT)
-        yield from walk(leave)
-        yield from self._out(RIGHT)
-        # Cross the hall and enter the opposite chamber through its
-        # narrow western door. Its guards can chase us to the corner.
-        yield from walk(
-            "R22 U17 R12 D9 R13 U25" if low else "R22 U18 R12 D10 R13 U25"
-        )
-        if not low and not high:
-            # Fire before stepping into the guard's path.
-            if early:
-                yield from walk("R2 RF1 N32 R45 D1 DF1 N8 D47")
+            view = View(image, hall.view.ink if hall else 0)
+            if len(set(view.rooms)) != (4 if view.overhead else 1):
+                return False
+            self._picture = view
+            if hall is None or view.overhead:
+                self._hall = self._player = _Hall(view, image)
             else:
-                yield from walk("R24 RF1 N36 R23 DF1 N38 D48")
-            yield from self._take(LEFT)
-            yield from walk("L8 R76 U2 UF1 N33 U39 R3 U2 R25")
-            yield from self._out(RIGHT)
-            if self.obs[-1, 71, 35] == 0:
-                # Shoot the two guards in the eastern room. Race out
-                # before the Hallmonster can get above the treasure.
-                yield from walk("U28 L25 DF1 N20 D25 DF1 N13 L10")
-                yield from walk("D27 UF1 U44 R36")
-                yield from self._out(RIGHT)
-                # A monster is guarding the Wall Room's eastern gate.
-                # Take the western one, then time the electric gates.
-                yield from walk("U10 L106")
-                yield from self._west_gate()
-                while self.obs[-1, 4, 59] != 85:
-                    yield NOOP
-        else:
-            yield from walk("R47 DF2")
-            yield from self._out(DOWN)
-        # On later attempts, check the map again after each patrol.
-        while True:
-            if self.obs[-1, 4, 59] == 85:
-                yield from walk(
-                    "R80 U14 L21 D5 LF1 N60 L16 U17 L20 D12 R60 U13 L60 U65 D55"
-                )
+                self._room = hall.entered(view)
+                self._player = None
+        self._lives = lives
+        return True
+
+    def move(self, obs: np.ndarray, step: int) -> int:
+        """Switch between the miniature and close-up as we cross a doorway."""
+        if not step:
+            return NOOP  # See both halves of the flickering picture.
+        image = obs[-1]
+        lives = spares(image)
+        if self._picture is None or not self._picture.matches(image):
+            if self._picture and self._picture.matches(obs[-2]):
+                return NOOP
+            if not self._zoom(image, lives):
+                return NOOP
+        self._lives = max(self._lives, lives)
+
+        if self._player is None:
+            view = self._picture
+            assert view and self._hall
+            fares = self._hall.exits(self._room, view)
+            if gate(image) is not None:
+                self._player = _Electric(view, image, fares)
             else:
-                while self.obs[-1, 71, 35]:
-                    yield UP
-                yield from walk("U58 L42")
-                yield from self._west_gate()
-                yield from walk("R70 U24 R20 D62")
+                sites, role = figures(image)
+                prizes = sites[role == TREASURE]
+                if not len(prizes):
+                    return NOOP
+                self._player = _Guarded(view, image, prizes[0], fares)
+
+        return self._player.play(image)

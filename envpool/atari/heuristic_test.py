@@ -1209,7 +1209,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             # With 12 NOOPs a barrel rolls over the top of the ladder.
             (DonkeyKong, _rivet_board, 4300, 390, (0, 38088)),
             (Krull, _back_at_the_wedding, 4700, 1520, (1002, 8347)),
-            (Venture, _cleared_blue_floor, 2600, 2850),
+            (Venture, _cleared_blue_floor, 3900, 3000),
             # No-FIRE wait 8 left an egg. Default wait 26 lost its first race.
             (Alien, _collected_bonus, 2700, 1700, (37813, 19793)),
             noop_max=30,
