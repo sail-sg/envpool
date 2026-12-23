@@ -1215,7 +1215,6 @@ class AtariHeuristicTest(parameterized.TestCase):
             # By step 390 both games are in the second wave. Three
             # single Klaxes in wave one would miss the score target.
             (Klax, _second_klax_wave, 3500, 390, (1019484, 60291)),
-            (Solaris, _picked_up_survivor, 8000, 2048),
             (YarsRevenge, _earned_yar, 6000, 136),
             (BattleZone, _reserve_tank, 50_000, 2336, (1, 92482)),
         ),
@@ -1234,6 +1233,9 @@ class AtariHeuristicTest(parameterized.TestCase):
             (Venture, _cleared_blue_floor, 3900, 3000),
             # No-FIRE wait 8 left an egg. Default wait 26 lost its first race.
             (Alien, _collected_bonus, 2700, 1700, (37813, 19793)),
+            # After ten NOOPs we miss the first pickup. The passenger's
+            # beacon reappears on the map when we move the cursor away.
+            (Solaris, _picked_up_survivor, 8000, 2048, (31660, 38255)),
             noop_max=30,
         ),
     )

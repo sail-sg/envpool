@@ -309,6 +309,11 @@ class Solaris(Atari):
         sky = self._sky
         routes = _paths(sky.astype(np.uint8).tobytes(), here)
         sector = int(f[38, 10])
+        # On returning from a planet, the cursor hides its beacon.
+        # A beacon that's still lit once uncovered needs another visit.
+        self._searched.difference_update(
+            (sector, (col, row)) for row, col in np.argwhere(chart == _RESCUE)
+        )
         if self._stop:
             x, y = self._stop
             if (
