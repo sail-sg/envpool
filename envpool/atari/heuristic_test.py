@@ -489,11 +489,13 @@ def _file_on_19(obs: np.ndarray) -> bool:
     return bool(before >= 18 and after <= 3 and floor_number(obs[-1]) == 19)
 
 
-def _bridge_fell(obs: np.ndarray) -> bool:
-    # Look through the gap between the grey approach roads
-    # while the river is still flashing red.
+def _second_bridge_fell(obs: np.ndarray) -> bool:
+    # Both spans flash red through a gap in the grey road. At the
+    # second we leave the dark bank and see a light one ahead.
     f = obs[-1, :64]
-    road = (f[:, 18] == 170) & (f[:, 63] == 170)
+    far = np.logical_or.accumulate(f[:, 5] == 132)
+    near = np.logical_or.accumulate(f[::-1, 5] == 74)[::-1]
+    road = far & near & (f[:, 18] == 170) & (f[:, 63] == 170)
     return bool(((f[road, 36:48] == 68).sum(1) >= 9).any())
 
 
@@ -1190,7 +1192,8 @@ class AtariHeuristicTest(parameterized.TestCase):
             (RoadRunner, _finish_line, 30_000, 860),
             (Crossbow, _escorted_pair, 4900, 780),
             (ElevatorAction, _file_on_19, 700, 600, (31660, 12187)),
-            (Riverraid, _bridge_fell, 2500, 400, (15393, 9207)),
+            # Destroy the second bridge within 30 seconds of play.
+            (Riverraid, _second_bridge_fell, 2500, 450, (15393, 9207)),
             (NameThisGame, _breathed, 1300, 600),
             # Collect four of the eight flags in the first game minute.
             (UpNDown, _fourth_flag, 3500, 900, (17974, 16838)),
