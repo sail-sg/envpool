@@ -26,6 +26,7 @@ import envpool.atari.registration  # noqa: F401
 from envpool.atari._card_table import Play, table
 from envpool.atari._elevator_action import floor_number
 from envpool.atari._entombed import DIGITS
+from envpool.atari._klax import quota
 from envpool.atari._road import RaceResult
 from envpool.atari._vision import (
     boxes,
@@ -48,6 +49,7 @@ from envpool.atari.heuristic import (
     Atlantis,
     Atlantis2,
     Backgammon,
+    BankHeist,
     BasicMath,
     BattleZone,
     BeamRider,
@@ -92,6 +94,7 @@ from envpool.atari.heuristic import (
     Kangaroo,
     KeystoneKapers,
     KingKong,
+    Klax,
     Koolaid,
     Krull,
     KungFuMaster,
@@ -540,6 +543,17 @@ def _shields_intact(obs: np.ndarray) -> bool:
     # The shield bar is full at least seven ticks into the countdown.
     f = obs[-1]
     return bool(f[65, 45] >= 48 and f[75, 44] > 10 and not f[75, 47])
+
+
+def _second_klax_wave(obs: np.ndarray) -> bool:
+    # The first wave asked for three klaxes. Now we owe five.
+    return quota(obs[-1]) == ("K", 5)
+
+
+def _refueled(obs: np.ndarray) -> bool:
+    # Green town, fifth spare car and needle at the top of the gas pump.
+    f = obs[-1]
+    return bool(f[17, 32] == 127 and f[6, 57] > 80 and f[5, 25] < 60)
 
 
 def _reserve_tank(obs: np.ndarray) -> bool:
@@ -1156,6 +1170,8 @@ class AtariHeuristicTest(parameterized.TestCase):
             (UpNDown, _fourth_flag, (2800, 3500), 720, (17974, 16838)),
             (MarioBros, _next_phase, 2400, 280),
             (LaserGates, _shields_intact, 1600, 480),
+            (BankHeist, _refueled, 780, 1052),
+            (Klax, _second_klax_wave, 2200, 600),
             (Solaris, _picked_up_survivor, 8000, 2048),
             (YarsRevenge, _earned_yar, 6000, 136),
             (BattleZone, _reserve_tank, 50_000, 2336, (1, 92482)),

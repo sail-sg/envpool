@@ -23,6 +23,7 @@ from envpool.atari._asterix import Asterix
 from envpool.atari._asteroids import Asteroids
 from envpool.atari._atlantis import Atlantis, Atlantis2
 from envpool.atari._backgammon import Backgammon
+from envpool.atari._bank_heist import BankHeist
 from envpool.atari._basketball import DoubleDunk
 from envpool.atari._battle_zone import BattleZone
 from envpool.atari._beam_rider import BeamRider
@@ -71,6 +72,7 @@ from envpool.atari._kaboom import Kaboom
 from envpool.atari._kangaroo import Kangaroo
 from envpool.atari._keystone_kapers import KeystoneKapers
 from envpool.atari._king_kong import KingKong
+from envpool.atari._klax import Klax
 from envpool.atari._koolaid import Koolaid
 from envpool.atari._krull import Krull
 from envpool.atari._kung_fu_master import KungFuMaster
@@ -213,4 +215,6 @@ GAMES: tuple[type[Atari], ...] = (
     Jamesbond,
     YarsRevenge,
     Venture,
+    BankHeist,
+    Klax,
 )

@@ -198,7 +198,9 @@ def _readings(values: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 Cell = tuple[int, int, str, np.ndarray]
 
 
-def fixed_display(cells: Iterable[Cell]) -> Callable[[np.ndarray], str]:
+def fixed_display(
+    cells: Iterable[Cell], *, screen_height: int = 210
+) -> Callable[[np.ndarray], str]:
     """Read a row of fixed symbols. Return '*' for an unclear symbol.
 
     Supply each cell's left, top, labels and grayscale photos. Labels
@@ -209,7 +211,10 @@ def fixed_display(cells: Iterable[Cell]) -> Callable[[np.ndarray], str]:
     readings = []
     for left, top, names, tiles in cells:
         (y,), (x,), (ink,) = print_tiles(
-            tiles, np.array([left]), np.array([top])
+            tiles,
+            np.array([left]),
+            np.array([top]),
+            screen_height=screen_height,
         )
         patches = ink.reshape(len(names), -1)
         a = np.array(list(names))
