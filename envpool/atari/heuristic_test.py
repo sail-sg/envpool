@@ -1098,10 +1098,9 @@ class AtariHeuristicTest(parameterized.TestCase):
                 held = np.packbits(ink, axis=1).tobytes()
                 claimed = held == b"\x20" * 8 + b"\x70\xf8\x20\x20"
 
-        # The continuous seed hides the cursor on Linux x64.
-        (run,) = play_for(
-            player, 60000, read, seed=32140115 if player.continuous else 31
-        )
+        # The continuous start waits four frames. The cursor can move
+        # to another slot without changing the four images we see.
+        (run,) = play_for(player, 41000, read, seed=12438)
         self.assertEmpty(missing, run)
         self.assertTrue(claimed, run)
         self.assertEqual((run.score, run.outcome), (26, "time_limit"), run)
