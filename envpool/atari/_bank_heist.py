@@ -210,7 +210,7 @@ class BankHeist(Atari):
         if city.hue == _GREEN:
             pursuit = 31, 26, 19, 17, 6, -11, 20
         elif city.hue != _YELLOW:
-            pursuit = 24, 26, 19, 17, 6, -11, 15
+            pursuit = 24, 28, 19, 17, 6, -11, 15
         elif self.robbed < 3 or self.flanked and self.robbed < 6:
             pursuit = 36, 36, 16, 35, 7, 3, 20
         elif self.flanked:

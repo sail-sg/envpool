@@ -327,7 +327,7 @@ class Klax(Atari):
         capacity = 4 if self.warp else 5
         # With only a few spaces left, throw back the top tile if
         # that exposes a scoring play farther down the stack.
-        if self.warp and filled.bit_count() >= 20 and (not points or lane < 0):
+        if self.warp and filled.bit_count() >= 21 and (not points or lane < 0):
             for start in range(1, len(hand)):
                 fits, _, pays, _ = _choose(
                     board, filled, hand[start:], *self.goal, self.warp
