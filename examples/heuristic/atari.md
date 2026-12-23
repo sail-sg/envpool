@@ -829,21 +829,31 @@ room to turn. You can follow the
 Watch for the skyline to repeat. In that time you've placed 80
 pieces and cleared 32 lines (five quads), worth 62 points.
 
+**At the 30-minute buzzer with no opening wait**
+
 | Joystick | Steps per repeat | Four-line payouts per game | Final score |
 |---|---:|---:|---:|
 | Discrete | 456 | 294 | 3,646 |
-| Continuous | 408 | 328 | 4,069 |
+| Continuous | 404 | 331 | 4,106 |
 
-Combining turns and slides lets us use a faster pattern on the
-continuous stick. These scores held for all 30 fresh openings per
-joystick. We also read the score on the final screen. Both players
-were still playing when time ran out.
+Here's one move that makes the faster continuous cycle playable.
+Find the row starting `3340121336` in the player's chart. At
+`v0*`, you've got the piece into place. Let gravity lock it.
+We tried dropping it early (seed 31660). On the next input the
+game ended at 63 points. Wait that extra beat and you're still
+playing 40 inputs later, with another quad and 74 points.
 
-We built a drop model from watching pieces fall and trying joystick
-inputs. We searched for faster cycles and better ways in and out of
-them, going another 5,999 generations per mode without a higher
-score in the model. The highest-scoring chart in each mode gave
-the same score in the actual game. The optimum is open. For context,
+We built our drop model from watching pieces fall and trying
+joystick inputs. It was too optimistic about clears at the
+ceiling. The next piece has to fit
+**before** the line disappears. Watch at one TV frame per step.
+On the frame that pays for a quad you can still see all four
+rows. They vanish and the scoreboard catches up a frame later.
+We put the spawn check first, searched again and bought enough
+time for three more quads (previous score 4,069). We saw both
+players reach the buzzer and checked the score on the TV.
+
+The optimum is open. For context,
 [a published Tetris heuristic](https://doi.org/10.1016/j.eswa.2025.127251)
 scored 137.50 ± 40.30. We haven't established that its game settings
 match ours.
