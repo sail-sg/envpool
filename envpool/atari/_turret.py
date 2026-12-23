@@ -207,6 +207,7 @@ class Turret(Atari):
     lead = 5
     approach = 0.0
     defer = 0
+    aggression = 1
 
     def _reset(self) -> None:
         self._shade = self.laser.gray
@@ -366,7 +367,7 @@ class Turret(Atari):
         eta = flight + _LAUNCH
         ahead = x + u * np.minimum(self.lead, eta)
         late = np.maximum(0, y + v * eta - self.laser.row)
-        urgency = np.maximum(0, y - 87) / 20
+        urgency = np.maximum(0, y - 87) / 20 * self.aggression
         line = abs(ahead[:, None, None, :] - muzzle[:, :, None]) - np.minimum(
             w, 2
         )
@@ -399,7 +400,7 @@ class Turret(Atari):
             shot[0] = np.inf
         # Prefer moving early. Two routes may arrive at the same firing
         # position just as the laser reloads.
-        travel = risk + 0.001 * abs(x[links] - 80)
+        travel = risk / self.aggression + 0.001 * abs(x[links] - 80)
         if self.approach:
             travel += self.approach * np.minimum(100, shot)
         k, trigger, _ = fire_from(
@@ -447,7 +448,8 @@ class DemonAttack(Turret):
     fall = 8.0
     drift = 1.0
     lead = 3
-    defer = 1
+    defer = 3
+    aggression = 2
     approach = 0.01
 
     def _target(self, mark: np.ndarray, left: int) -> bool:

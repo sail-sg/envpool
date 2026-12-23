@@ -1184,7 +1184,8 @@ class AtariHeuristicTest(parameterized.TestCase):
             (VideoPinball, _flipper_save, 2000, 200),
             # Ten kills worth 21 points in each of the first four waves.
             (Assault, _split_aliens, 840, 1024),
-            (DemonAttack, _fifth_cannon, 160, 640),
+            # After 16 opening no-ops, we used to fall one cannon short.
+            (DemonAttack, _fifth_cannon, 160, 640, (1309423, 2293)),
             (StarGunner, _second_swarm, 4000, 900),
             (Defender, _over_city, 7000, 480),
             (ChopperCommand, _next_wave, 2500, 1100),
