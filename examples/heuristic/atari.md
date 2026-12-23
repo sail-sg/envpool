@@ -4,6 +4,12 @@ Try [Skiing](#did-my-agent-just-beat-the-skiing-record) first. You can
 time a race, see which gates the skier turned for, and grade your own
 agent from its finish photo.
 
+A walkthrough gave us the Earthworld item placements. A map helped us
+find the exits in H.E.R.O. If you're planning to try either puzzle
+yourself, the routes below give away the answers.
+[See what the sources gave away](atari_sources.md), including where
+we used game internals and which choices we can’t yet account for.
+
 In the last minute of one game of Montezuma's Revenge, the default
 player took the lead in the 24th treasury. The player on raw frames
 was already in the 25th pyramid. It used the sword on a spider,
@@ -63,6 +69,11 @@ bazel test //envpool/atari:heuristic_test --test_filter='*next_round*'
 ```
 
 ## Does changing the input help?
+
+[Use this revision](https://github.com/sail-sg/envpool/tree/3bbb3a712244100471733ca7f8b45e0eac44f280)
+to reproduce the input comparison below. Strategies have improved since we
+made it. For example, Seaquest now brings back 52 full crews on Raw,
+up from 26. [See the current scores](https://github.com/sail-sg/envpool/pull/462).
 
 To separate the effect of the opening, we also replayed the default
 startup actions before handing control to the RGB player. Each pair
