@@ -92,12 +92,13 @@ def _rotor(frame: np.ndarray) -> float | None:
     lit = np.count_nonzero(sky)
     if not 12 < lit < 230:
         return None
-    y, x = np.nonzero(sky)
-    # A two-window tower reaches 22 pixels across here. From the
-    # same ledge the helicopter fills 14 to 18 columns.
-    if np.ptp(x) >= 20 or y[-1] - y[0] < 7:
+    y = np.flatnonzero(sky.any(axis=1))
+    rotor = sky[y[0]]
+    # Even when pooling shows both facings as it turns around, the
+    # blades are narrower than the 22-pixel ledge of a two-window tower.
+    if y[-1] - y[0] < 7 or np.count_nonzero(rotor) >= 20:
         return None
-    return float(np.average(_PIXELS, weights=sky[y[0]]))
+    return float(np.average(_PIXELS, weights=rotor))
 
 
 def _climb(openings: np.ndarray, start: int, tried: np.ndarray) -> int:

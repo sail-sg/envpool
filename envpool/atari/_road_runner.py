@@ -93,18 +93,24 @@ class _Danger(NamedTuple):
 
 
 @cache
-def _room(kind: int, y: int, bait: bool) -> tuple[int, int, int, int | None]:
+def _room(
+    kind: int, y: int, bait: bool, on_bridge: bool
+) -> tuple[int, int, int, int | None]:
     """Approach and departure margins and lanes clear on foot and in the air."""
     if kind == _TRUCK:
         ground = ~bit_range(y - 12, y + 13)
         # Jump into its lane only when drawing the Coyote after us.
         return 12, 24, ground, ~bit_range(y + 3, y + 22) if bait else ground
     if kind == _MINE:
-        return 10, 8, ~bit_range(y - 9, y + 10), None
+        # Leave more room on the overpass, where we can't step
+        # sideways from one deck to the other.
+        front, below = (12, 15) if on_bridge else (10, 10)
+        return front, 8, ~bit_range(y - 9, y + below), None
     if kind == _GAP:
         return 9, 9, ~bit_range(y - 24, y + 25), None
-    # Pass under a rocket or shot at the edge. A jump raises us ten pixels.
-    a, b = (y - 18, y + 8) if kind == _JET else (124, 154)
+    # We can pass under a jet or stay on the upper deck to clear
+    # the cannon. A jump raises us ten pixels.
+    a, b = (y - 18, y + 8) if kind == _JET else (135, 176)
     front, back = (6, 7) if kind == _SHOT else (10, 10)
     return front, back, ~bit_range(a, b), ~bit_range(a + 10, b + 10)
 
@@ -156,9 +162,12 @@ def _plan(
         t = min(range(pause, n), key=lambda i: abs(feet[i] - u - 2))
         r = 3 if lure else 2
         need[t] = bit_range(v - r, v + r + 1)
+    on_bridge = _LOW <= road[0] <= _RAMP
     for obstacle in danger:
         baits = obstacle.kind == _TRUCK and lure
-        front, back, margin, over = _room(obstacle.kind, obstacle.y, baits)
+        front, back, margin, over = _room(
+            obstacle.kind, obstacle.y, baits, on_bridge
+        )
         screen = obstacle.screen
         for t, foot in enumerate(feet):
             u = _COLUMN if screen else foot
@@ -199,12 +208,10 @@ def _plan(
             more = 0 if k == 1 and need[0] & foot else k
             ok = viable[1][more] & ground[1]
             can = (dy for dy in (0, 1, -1) if ok & (1 << _walk(road[1], y, dy)))
-            if lure:
-                target = 154
-            elif seed is not None:
+            if seed is not None and not lure:
                 target = seed[1]
-            elif _LOW <= road[0] <= _RAMP:
-                target = 144
+            elif lure or on_bridge:
+                target = 154
             else:
                 target = sum(_BASES[road[0]]) // 2
             return k, False, min(can, key=lambda dy: abs(y + 4 * dy - target))

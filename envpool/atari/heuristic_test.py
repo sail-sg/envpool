@@ -468,9 +468,9 @@ def _zaxxon_fuel(obs: np.ndarray) -> bool:
 
 
 def _finish_line(obs: np.ndarray) -> bool:
-    # END OF LEVEL banner above a blank road.
+    # Both Ls in LEVEL, with a blank road below the message.
     f = obs[-1]
-    return bool((f[38:41, 43] > 180).all() and not f[50:65, 8:76].any())
+    return bool((f[31:34, (31, 50)] > 190).all() and not f[50:65, 8:76].any())
 
 
 def _escorted_pair(obs: np.ndarray) -> bool:
@@ -1150,6 +1150,31 @@ class AtariHeuristicTest(parameterized.TestCase):
             self.assertAlmostEqual(finish.net_passes, run.score, delta=1)
         else:
             self.assertEqual(run.score, 200)
+
+    @parameterized.named_parameters(
+        ("fourth_finish", RoadRunner(), 9207, 12_600, _finish_line, 4, 55_000),
+        ("third_ride", CrazyClimber(), 38615, 28_000, _airlifted, 3, 160_000),
+    )
+    def test_later_levels(
+        self,
+        player: Atari,
+        seed: int,
+        frames: int,
+        visible: Callable[[np.ndarray], bool],
+        count: int,
+        score: int,
+    ) -> None:
+        """Play one opening through the overpass or two-window tower."""
+        events: list[bool] = []
+        (run,) = play_for(
+            player,
+            frames,
+            lambda info: events.append(visible(info["screen"])),
+            seed=seed,
+        )
+        self.assertEqual(sum(on for on, _ in itertools.groupby(events)), count)
+        self.assertGreaterEqual(run.score, score)
+        self.assertEqual(run.outcome, "time_limit", run)
 
     @parameterized.named_parameters(_players((SpaceInvaders,)))
     def test_victory_shot(self, player: SpaceInvaders) -> None:
