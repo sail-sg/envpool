@@ -738,7 +738,10 @@ def _third_field(obs: np.ndarray) -> bool:
 def _reunited(obs: np.ndarray) -> bool:
     # See both characters, head to toe, standing beside the score.
     roof = obs[-1, 7:13] > 12
-    return all(roof[:, x : x + 3].any(axis=1).all() for x in (44, 50))
+    # See sky between them. A lost life lights up the whole background.
+    return not roof[:, 48].all() and all(
+        roof[:, x : x + 3].any(axis=1).all() for x in (44, 50)
+    )
 
 
 def _victoria(obs: np.ndarray) -> bool:
