@@ -425,7 +425,7 @@ class _Hunt:
         merit = -(self.trail[route] * discount).sum(1)
         merit += (paid * discount).sum(1) * 3
         finished = count >= left
-        merit += (finished * discount).max(1) * 15.0
+        merit += (finished * discount).max(1) * 30.0
         merit -= 0.07 * remaining
         eaten = 106 - left
         if self.shown or eaten < 82:
@@ -470,9 +470,10 @@ class _Hunt:
                 t * (4 * self.speed)
                 + (4 * self.speed * (self.t - seen))[:, None, None]
             )
-            moves = covered * speed[:, None, None]
+            # Allow a little extra distance for an alien coming towards us.
+            moves = covered * speed[:, None, None] * 1.03
             hit = board.encounters(
-                future, moves, edges[:-1], used[:-1], np.where(h < 0, 0.5, 0.02)
+                future, moves, edges[:-1], used[:-1], np.where(h < 0, 0.5, 0.04)
             )
             safe = lit | (weak & (t < self.powered_until - self.t - 3))
             chance = hit * discount
@@ -480,13 +481,14 @@ class _Hunt:
             finished &= ~paid
             soon = np.where((t < 20) & ~safe & ~finished, chance, 0.0)
             wants = soon.max(axis=(0, 2))
+            merit -= 5 * np.sqrt(wants)
             merit -= 120.0 * np.where(safe | finished, 0.0, chance).max(2).sum(
                 0
             )
             merit += 28.0 * np.where(safe, chance, 0.0).max(2).sum(0)
         merit += 0.25 * (board.heading[route[:, 0]] == _heading(*self.wish))
         k = merit.argmax()
-        self.fire = wants[k] > 0.1
+        self.fire = wants[k] > 0.25
         return route[k]
 
     def move(self, f: np.ndarray) -> int:
@@ -501,7 +503,7 @@ class _Hunt:
         edges, used = board.locate(x, y, h)
         path = self.plan(edges, used)
         helm = self.sail(path)
-        if self.t % 2 == 0 and self.fire:
+        if self.fire:
             return with_fire(helm)
         return helm
 
