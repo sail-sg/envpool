@@ -1229,7 +1229,8 @@ class AtariHeuristicTest(parameterized.TestCase):
             (Centipede, _third_centipede, 3000, 450, (3102, 9207)),
             # With 12 NOOPs a barrel rolls over the top of the ladder.
             (DonkeyKong, _rivet_board, 4300, 390, (0, 38088)),
-            (Krull, _back_at_the_wedding, 4700, 1520, (1002, 8347)),
+            # With seven opening NOOPs the old player never rescued Lyssa.
+            (Krull, _back_at_the_wedding, 4700, 1620, (1002, 6518)),
             (Venture, _cleared_blue_floor, 3900, 3000),
             # No-FIRE wait 8 left an egg. Default wait 26 lost its first race.
             (Alien, _collected_bonus, 2700, 1700, (37813, 19793)),

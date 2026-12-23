@@ -32,7 +32,6 @@ import numpy as np
 
 from envpool.atari._controller import (
     FIRE,
-    LEFT,
     NOOP,
     UP,
     JoystickSequence,
@@ -49,7 +48,7 @@ def _scene(f: np.ndarray) -> int:
         return _WEDDING
     if f[67, 2] == 71:
         return _RIDE
-    if np.count_nonzero(f[11:66:3, 11:75:4] == 57) > 12:
+    if f[10, 41] > 128:  # Top of the cocoon, even after a spider bite.
         return _WEB
     return _CASTLE
 
@@ -157,11 +156,15 @@ def _strand_risk() -> np.ndarray:
 
 
 @cache
-def _travel(pace: int, side: int, height: int) -> np.ndarray:
+def _travel(pace: int, side: int, height: int, later: bool) -> np.ndarray:
     edge = (_COLS >= 139) if side > 0 else (_COLS <= 16.5)
     door = edge & (abs(_ROWS - height) <= 3)
     posts = ((_COLS < 22) | (_COLS > 136)) & ~door
     risk = _strand_risk() + (2 * posts).astype(np.int16)
+    # Leave room to land above the exit. Drifting into the top strand
+    # cost us the return trip from the Widow.
+    if later and height > 28:
+        risk += 32 * (_ROWS < 24)
 
     phases, rows, cols = risk.shape
     times = np.full((phases, rows + 2, cols + 16), 255, np.int16)
@@ -209,6 +212,7 @@ class _Crossing:
 
     def __init__(self, rescues: int) -> None:
         self.pace = 1 + rescues // 2
+        self.later = rescues > 0
         self.phase = -1
         self.motion = 0.0
         self.spider = 80.0, 48.0
@@ -273,7 +277,7 @@ class _Crossing:
         i = np.rint(row * 0.75).astype(int) - 15
         j = np.rint(col * 0.75).astype(int) - 12
         phase = (self.phase + steps * self.pace) % _PERIOD
-        eta = steps + _travel(self.pace, side, height)[phase, i, j]
+        eta = steps + _travel(self.pace, side, height, self.later)[phase, i, j]
 
         outside = abs(row - v) + abs(col - u)
         bitten = np.maximum(0, 8 - self._clearance(x, y, dx, dy, steps))
@@ -369,18 +373,25 @@ class Krull(JoystickSequence):
             key = direction(dx, dy)
             yield with_fire(key) if swing else key
 
-    def _web(self, rescues: int) -> Iterator[int]:
+    def _web(self, rescues: int, bitten: bool, reserves: int) -> Iterator[int]:
         x, y = 22, 82
         last, drift = 20, 0.0
         jumped = visited = -100
         inward = False
         guide = _Crossing(rescues)
 
+        if bitten:
+            # Jump clear of the starting strand.
+            yield FIRE
+        # With few men left, take the next gap we can cross from the
+        # centre. After a bite we're already on a strand.
+        early = not bitten and not rescues and reserves < 2
         # Set off when the web is in a favorable phase for crossing
         # the upper strands. Otherwise we can get swept to the top
         # of the screen and stuck against the ceiling.
         for _ in range(_PERIOD):
-            if _silk_phase(self.obs[-1]) == 7:
+            phase = _silk_phase(self.obs[-1])
+            if phase == 7 or (early and phase == 13):
                 break
             yield NOOP
         side = exit_y = 0
@@ -445,17 +456,12 @@ class Krull(JoystickSequence):
         captive = freed = False
         dark = charge = serve = 0
         reload_at = fired = -100
-        fewest, broke = 1000, self.step
+        seen = 0
 
         while True:
             t, f = self.step, self.obs[-1]
-            wall = np.count_nonzero(f[15:23, 19:65])
-            if 0 < wall < fewest:
-                fewest, broke = int(wall), t
-            if not freed and t - broke > 300:
-                # Out of Glaives? Leave and fetch more on the ride.
-                while True:
-                    yield LEFT
+            if 0 < t - fired <= 6 and f[41:45].max() > 155:
+                seen = t
 
             giant = f[27:36].astype(np.int16)
             band = (2 * np.minimum(giant, 80) - giant).sum(0, keepdims=True)
@@ -490,6 +496,14 @@ class Krull(JoystickSequence):
                 dx = 1 if mark > x else -1
                 if abs(mark - x) < 4:
                     dx = -dx
+
+            if not freed and seen < fired < t - 6:
+                # No Glaive rose when we let go of FIRE. Ride back for another.
+                # If the Beast is close enough to catch us at the left edge,
+                # dash underneath him and out the other side.
+                leave = direction(-1 if b - x >= 35 else 1, 0)
+                while True:
+                    yield leave
 
             release = False
             if not freed:
@@ -534,7 +548,7 @@ class Krull(JoystickSequence):
                 elif hall == _RIDE:
                     coach = self._ride()
                 elif hall == _WEB:
-                    coach = self._web(rescues)
+                    coach = self._web(rescues, scene == hall, men)
                 else:
                     coach = self._castle(rescues > 0)
             scene, lives = hall, men

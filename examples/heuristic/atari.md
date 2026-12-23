@@ -1926,8 +1926,13 @@ To replay the Freeway test from fresh consoles, use `seeds[0]` and
 crosses 34 times on both. Reusing the first car's timing in the second
 game gets 20.
 
-In Krull, `manual_start` in the test name means the last button of
-the opening wait is NOOP. The default reset uses FIRE.
+In Krull, try seven opening NOOPs. Count the spare men at the bottom
+when Colwyn gets to the web. With so few men he can’t afford to
+miss the next gap. We used to wait and never get Lyssa home on
+this start. At the castle, watch for the Glaive flying upward
+after you release FIRE. If none appears, slip past the Beast
+and ride back for more. The `manual_start` test uses NOOP on
+the last button of the opening wait. The default reset uses FIRE.
 
 If you’re comparing moves in a rematch, play the preceding match on
 both consoles too. In Hangman it can change the letters you’ll need.
