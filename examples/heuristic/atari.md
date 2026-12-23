@@ -274,10 +274,10 @@ On the same starts as [the previous player](https://github.com/sail-sg/envpool/b
 the mean went from 3,818 to 68,874 in gray and 41,925 to 71,903 in RGB.
 The score improved on every start and we kept all three lives.
 We tried changing when to fire and which invaders to leave for last.
-Neither player improved its full-game score in the last 100 rounds of
-search. There's room to clear the fleet faster. In particular, the gray
-player avoids point-blank shots where holding FIRE could launch a second
-rocket before it gets its next observation.
+I couldn't recover the log to check how many distinct changes we tried.
+One way we might still clear the fleet faster is to fire at point-blank
+range. The gray player avoids these shots because holding FIRE could
+launch a second rocket before we see where the first went.
 
 ## Which paddle controller finishes sooner?
 
