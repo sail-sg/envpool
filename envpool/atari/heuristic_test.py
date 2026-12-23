@@ -1154,7 +1154,6 @@ class AtariHeuristicTest(parameterized.TestCase):
             (Galaxian, _second_wave, 1280, 840),
             (Phoenix, _pilot_down, 6520, 1120),
             (BeamRider, _three_spares, 440, 640),
-            (Berzerk, _through_the_door, 500, 640),
             (TimePilot, _year_1940, 3800, 450),
             (Darkchambers, _unlocked_while_armed, 1150, 2550),
             (Tutankham, _second_tomb, 240, 850),
@@ -1179,6 +1178,9 @@ class AtariHeuristicTest(parameterized.TestCase):
         *_players(
             # With 19 opening NOOPs, the last segment disappears
             # just as the spider enters its row.
+            # The old player can score 550 on the second discrete
+            # start without making it through the door.
+            (Berzerk, _through_the_door, 500, 320, (0, 19793)),
             (Centipede, _second_centipede, 3000, 450, (0, 9207)),
             # With 12 NOOPs a barrel rolls over the top of the ladder.
             (DonkeyKong, _rivet_board, 4300, 390, (0, 38088)),
