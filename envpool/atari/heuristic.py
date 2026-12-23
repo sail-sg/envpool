@@ -98,6 +98,7 @@ from envpool.atari._sir_lancelot import SirLancelot
 from envpool.atari._skiing import Skiing
 from envpool.atari._solaris import Solaris
 from envpool.atari._star_gunner import StarGunner
+from envpool.atari._superman import Superman
 from envpool.atari._surround import Surround
 from envpool.atari._tennis import Tennis
 from envpool.atari._tetris import Tetris
@@ -217,4 +218,5 @@ GAMES: tuple[type[Atari], ...] = (
     Venture,
     BankHeist,
     Klax,
+    Superman,
 )

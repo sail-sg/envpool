@@ -125,6 +125,7 @@ from envpool.atari.heuristic import (
     SpaceInvaders,
     SpaceWar,
     StarGunner,
+    Superman,
     Surround,
     Tennis,
     Tetris,
@@ -864,6 +865,29 @@ class AtariHeuristicTest(parameterized.TestCase):
             )
 
         check_heuristic(policy, (20896, 18271), check_render=judge)
+
+    @parameterized.named_parameters(_players((Superman,)))
+    def test_file_at_the_planet(self, player: Superman) -> None:
+        """Rebuild the bridge, jail all six and make it to the office."""
+
+        def judge(run: Episode, first: np.ndarray, last: np.ndarray) -> None:
+            self.assertEqual(run.outcome, "game_over", run)
+            self.assertGreaterEqual(run.score, 5840, run)
+            # Empty wanted poster.
+            self.assertTrue((last[8, 18:60:8] == last[8, 2]).all(), run)
+            # You can earn even more by going to the yellow station.
+            # All four stations have a dark ceiling. Clark's office
+            # has a light ceiling above a row of blue windows.
+            np.testing.assert_array_equal(
+                np.median(last[[32, 46]], axis=1),
+                [[214, 214, 214], [101, 160, 225]],
+                err_msg=str(run),
+            )
+
+        # On the second start our first pilot left a gap in the bridge.
+        check_heuristic(
+            player, (15393, 19793), max_episode_steps=2600, check_render=judge
+        )
 
     @parameterized.named_parameters(_players((Bowling,)))
     def test_last_pin(self, player: Bowling) -> None:

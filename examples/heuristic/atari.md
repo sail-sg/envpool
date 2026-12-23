@@ -1826,6 +1826,32 @@ later. He earned \$3,700 then. Waiting 16 decisions stranded him.
 The losing game still shows \$128,300. To tell the endings apart,
 look for SP's initials, the boarding flash and the last payment.
 
+## Did Clark file his story?
+
+```sh
+python examples/heuristic Superman-v5 --episodes 1 --seed 19793
+```
+
+Watch the six mugshots above the city. Each time Superman takes a
+fugitive through the bars of the jail, one disappears. Once he's
+rebuilt the bridge and cleared the last mugshot, he goes back to the
+phone booth. Which way would you send Clark?
+
+If you hold **up and right**, he'll enter the yellow station. ALE
+ends the episode there and pays you for winning. In the
+[original game](https://atariage.com/manual_html_page.php?SoftwareID=1380)
+the clock is still running. You can miss your stop.
+
+This player takes the long walk to the block with the blue globe,
+then turns up into the Daily Planet. Look for a **light ceiling above
+blue windows** in the last frame. At all four stations the ceiling
+is dark. This is how the test tells the endings apart. Grading by
+return alone would favor the station, since Clark gets there earlier.
+
+We kept the [existing episode ending](https://github.com/sail-sg/envpool/pull/462#user-content-yellow-station)
+for comparability. If you're timing a subway run, compare with the
+stopped clock at the Planet.
+
 ## Replay the same opening
 
 If you're comparing scores, check when the clock starts. Even with no
