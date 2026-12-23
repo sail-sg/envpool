@@ -1090,6 +1090,22 @@ then press up as the ball crosses column 94 (column 49 in gray).
 Throw every eight seconds. For nine pins, stand two pixels lower,
 release 16 frames later and use the very same aiming mark.
 
+**Want the full 300?** Move up for the usual 24 frames, serve
+and hook. Do it on all three rolls in the tenth. Here's what we saw on Stella,
+starting with the ball in hand and no opening wait.
+
+| Strike | Score on TV | Which frame just paid? | ALE return |
+|---|---:|---|---:|
+| Ninth | 210 | Seventh | 210 |
+| Tenth | 240 | Eighth | **240. Episode ends.** |
+| Eleventh | 270 | Ninth | |
+| Twelfth | **300** | Tenth | |
+
+Count the twelve X's on the final screen. On Stella our player
+hooked each ball four game frames earlier. I tried replaying the
+exact EnvPool button presses, then bowling the two bonus balls.
+That also scored 300.
+
 With the default reset, the first ball is already in play.
 I tried both hooks on each individual game frame of its
 flight, as well as straight. After 9–24 startup frames you're
