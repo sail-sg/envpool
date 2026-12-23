@@ -1862,8 +1862,8 @@ opening wait, Gymnasium's `episode_frame_number` reads 16 when you
 first see Pac-Man. A cutoff at frame 108,000 on that clock gives
 you 107,984 frames to play.
 
-On Linux x86-64 the seeds below give default opening waits of
-1 through 30 frames, in order. We used them for Space War, Video
+On Linux x86-64 the seeds below give default waits of 1 through 30
+frames on the first reset, in order. We used them for Space War, Video
 Chess, Lost Luggage, Miniature Golf, Tetris, Asterix, Atlantis,
 Carnival, Earthworld, Tennis, Turmoil and Private Eye.
 
@@ -1886,6 +1886,14 @@ for continuous in (False, True):
         print(episode)
 ```
 
-Each seed starts on a fresh console. If you’re comparing two moves
-in a rematch, play the same preceding match on each console too.
-For example, the letters you’ll need in Hangman can depend on it.
+To replay the Freeway test from fresh consoles, use `seeds[0]` and
+`seeds[-1]` above. In the test, seed 31 is on its second reset (a
+1-frame wait). Seed 18271 is on its first (30 frames). The player
+crosses 34 times on both. Reusing the first car's timing in the second
+game gets 20.
+
+In Krull, `manual_start` in the test name means the last button of
+the opening wait is NOOP. The default reset uses FIRE.
+
+If you’re comparing moves in a rematch, play the preceding match on
+both consoles too. In Hangman it can change the letters you’ll need.

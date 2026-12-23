@@ -1588,7 +1588,8 @@ class AtariHeuristicTest(parameterized.TestCase):
             (KeystoneKapers, 29, (1000, np.inf), True, _in_custody, 665),
             # Forty catches at four points each finish the fourth wave.
             (Kaboom, 2, (300, np.inf), 3, _buckets_left, 495),
-            (Freeway, 1590, 34, 34, _crossings),
+            # Reusing the first game's traffic estimate misses crossings here.
+            (Freeway, 18271, 34, 34, _crossings),
             (Frogger, 1, (630, np.inf), (True, 4), _second_road, 710),
             # On the third reset the computer can play first.
             (Backgammon, 12438, 1, True, _borne_off, None, 2),
