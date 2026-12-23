@@ -275,7 +275,7 @@ def _when(hits: np.ndarray) -> np.ndarray:
     return np.where(hits, _T, _H + 1).min(1)
 
 
-_Array = float | np.ndarray
+type _Array = float | np.ndarray
 
 
 class _Paths:
