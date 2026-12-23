@@ -12,9 +12,10 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Defend the bottom row of the mushroom garden."""
+"""Shoot between the mushrooms and dodge insects across the lower lanes."""
 
-from functools import lru_cache
+from functools import cache
+from typing import NamedTuple
 
 import numpy as np
 
@@ -22,12 +23,14 @@ from envpool.atari._controller import Atari, direction, with_fire
 from envpool.atari._paths import reflect
 from envpool.atari._vision import associate, coverage, spans
 
-_BANK = np.arange(-1, 2)[:, None]
-_TIME = np.arange(1, 13, 2)[:, None, None] / 4
-_COLUMNS = (np.arange(84) + 0.5) * 160 / 84 - 0.5
+_HEIGHTS = np.array([y for y in range(145, 177) if y % 9 in (1, 5, 7)])
+_PHASES = np.arange(8)
+_CAPS = np.rint((18 + 4 * np.arange(32)) * 84 / 160 - 0.5).astype(int)
+_FLIGHT = np.arange(40)[:, None]
+_DODGE = slice(1, 25)
 
 
-@lru_cache
+@cache
 def _garden() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     # Twenty lanes, nine scanlines apart. A mushroom cap occupies
     # the last three scanlines. The wand and its shots light all nine.
@@ -41,46 +44,146 @@ def _garden() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     return stamps, np.linalg.pinv(stamps), insects
 
 
-def _read(
-    frame: np.ndarray, center: float, bank: int
-) -> tuple[float, bool, np.ndarray, np.ndarray]:
-    background, lens, lanes = _garden()
-    sky = frame[:73].astype(float)
-    emit = lens @ sky
-    wand = emit[-1]
-    at, best = center, np.inf
-    for i, j in spans(wand > 11):
-        band = wand[i:j]
-        mass = float(band.sum())
-        if mass >= 58:
-            x = float(band @ _COLUMNS[i:j]) / mass
-            if abs(center - x) < best:
-                at, best = x + 0.5 * bank, abs(center - x)
-
-    signal = lanes @ np.maximum(0, abs(sky - background @ emit) - 1.5)
-    occupied = np.zeros((20, 85), bool)
-    occupied[:, :84] = signal > 5
-    bugs = []
-    for a, b in spans(occupied.ravel()):
-        row, i = divmod(int(a), 85)
-        j = i + int(b - a)
-        if signal[row, i:j].sum() >= 13:
-            bugs.append((
-                (i + j) * 80 / 84 - 0.5,
-                8 + 9 * row,
-                (j - i) * 80 / 84,
-            ))
-    return (
-        at,
-        bool(best < 8),
-        np.asarray(bugs).reshape(-1, 3).T,
-        (emit[:20] > 24).cumsum(0),
-    )
+class _Ink(NamedTuple):
+    x: np.ndarray
+    row: np.ndarray
+    pixels: np.ndarray
+    full: np.ndarray
+    foot: np.ndarray
+    peak: np.ndarray
+    light: np.ndarray
 
 
-def _follow(
-    seen: np.ndarray, previous: np.ndarray
-) -> tuple[np.ndarray, np.ndarray]:
+@cache
+def _stencils() -> _Ink:
+    # A 4 × 9 wand touches at most 4 × 5 pixels of our input. We can
+    # sometimes see just the foot. The color changes and insects can
+    # overlap it, so check for *at least* the light it would contribute.
+    row, col = np.indices((_HEIGHTS.size, 125)).reshape(2, -1)
+    x = col + 18
+    left, top = x - 2, _HEIGHTS[row] - 4
+    a = left[:, None] * 84 // 160 + np.repeat(np.arange(4), 5)
+    b = top[:, None] * 84 // 210 + np.tile(np.arange(5), 4)
+    i = np.arange(x.size)[:, None]
+    wide = coverage(left, 4, 160)[i, a]
+    full = wide * coverage(top, 9, 210)[i, b]
+    foot = wide * coverage(top + 5, 4, 210)[i, b]
+    at = b * 84 + a
+    peak = at[i[:, 0], foot.argmax(1)]
+    return _Ink(x, row, at, full, foot, peak, foot.max(1))
+
+
+def _stance(
+    x: int | np.ndarray, u: int | np.ndarray, t: np.ndarray
+) -> np.ndarray:
+    return np.asarray(x - 18 + 125 * ((u + 3) * 8 + t))
+
+
+class _Walk(NamedTuple):
+    x: np.ndarray
+    step: np.ndarray
+    across: np.ndarray
+    along: np.ndarray
+
+
+@cache
+def _walk() -> _Walk:
+    # Accelerating or reversing? It matters where the game is in its
+    # eight-frame cycle. On release we can still slide to the next post.
+    speed, phase, col = np.indices((7, 8, 125)).reshape(3, -1)
+    x, u = col + 18, speed - 3
+    steer = np.arange(-1, 2)[:, None]
+    faster = (steer + u * (np.sign(u) == steer)).clip(-3, 3)
+    v = np.where((steer != 0) & (phase == 0), faster, u)
+    v *= (steer != 0) | (col % 4 != 0)
+    dx = np.where(steer != 0, steer * abs(v), np.sign(v))
+    after = _stance((x + dx).clip(18, 142), v, (phase + 1) % 8)
+
+    # Steer once more six game frames from now. Nine plans on each axis.
+    here = np.arange(x.size)[:, None]
+    row = np.arange(_HEIGHTS.size)[:, None]
+    plan = np.indices((3, 3)).reshape(2, -1)
+    across, along = [], []
+    for t in _FLIGHT[_DODGE, 0]:
+        d = plan[int(t > 6)]
+        here = after[d, here]
+        row = (row + d - 1).clip(0, _HEIGHTS.size - 1)
+        across.append(x[here].astype(np.int16))
+        along.append(_HEIGHTS[row].astype(np.int16))
+    return _Walk(x, after, np.stack(across, -1), np.stack(along, -1))
+
+
+class _Wand:
+    def __init__(self) -> None:
+        self.walk = _walk()
+        self.state = _stance(78, 0, _PHASES)
+        self.row = np.full(8, _HEIGHTS.size - 1)
+        self.u = self.v = np.zeros(8, int)
+        self.cost = np.zeros(8)
+        self.ink = np.full((_HEIGHTS.size + 2) * 160, -1)
+
+    def match(self, f: np.ndarray, light: float) -> int:
+        s = _stencils()
+        view = (f.ravel() + 1.05) / light
+        sites = np.flatnonzero(view[s.peak] >= s.light)
+        seen = view[s.pixels[sites]]
+        fits = (seen >= s.foot[sites]).all(1)
+        i = sites[fits]
+        if i.size:
+            x, y = s.x[i], s.row[i]
+            tall = (seen[fits] >= s.full[i]).all(1)
+            # Two TV frames are pooled. Does the wand fit a game frame
+            # earlier too, given its speed? Prefer at least one full wand.
+            pos = x + 160 * y
+            self.ink[pos] = tall
+            prev = self.ink[pos[:, None] - (self.u + 160 * self.v)]
+            self.ink[pos] = -1
+            short = ~tall[:, None] & (prev != 1)
+            delta = x[:, None] - self.walk.x[self.state]
+            dist = abs(delta) + 2 * abs(y[:, None] - self.row)
+            error = np.minimum(dist, 18) + 4 * (prev == -1) + 2 * short
+            best = error.argmin(0)
+            self.row = y[best]
+            self.state += delta[best, _PHASES]
+            cost = 0.9 * self.cost + error[best, _PHASES]
+            self.cost = np.minimum(cost - cost.min(), 12)
+        return int(self.cost.argmin())
+
+    def step(self, dx: int, dy: int) -> None:
+        for _ in range(4):
+            prev = self.state
+            self.state = self.walk.step[dx + 1, prev]
+        self.u = self.walk.x[self.state] - self.walk.x[prev]
+        row = (self.row + 3 * dy).clip(0, _HEIGHTS.size - 1)
+        self.row = (row + dy).clip(0, _HEIGHTS.size - 1)
+        self.v = self.row - row
+
+    def insects(self, signal: np.ndarray, p: int) -> np.ndarray:
+        # Exclude our own trail.
+        at, h = self.walk.x[self.state[p]], self.row[p]
+        before = h - self.v[p]
+        rows = _HEIGHTS[[h, before if 0 <= before < _HEIGHTS.size else h]]
+        top, bottom = rows.min() - 9, rows.max() + 9
+        left, right = sorted((at, at - self.u[p]))
+        occupied = np.zeros((20, 85), bool)
+        occupied[:, :84] = signal > 5
+        bugs = []
+        for a, b in spans(occupied.ravel()):
+            row, i = divmod(int(a), 85)
+            j = i + int(b - a)
+            if signal[row, i:j].sum() >= 13:
+                x = (i + j) * 80 / 84 - 0.5
+                y, w = 8 + 9 * row, (j - i) * 80 / 84
+                if not (
+                    top <= y <= bottom
+                    and left - 3 <= x - w + 1
+                    and x + w - 1 <= right + 3
+                ):
+                    bugs.append((x, y, w))
+        return np.asarray(bugs).reshape(-1, 3).T
+
+
+def _follow(seen: np.ndarray, previous: np.ndarray) -> np.ndarray:
     x, y, w = seen
     a, b, width, u, v, n, age = previous
     error = (
@@ -125,122 +228,123 @@ def _follow(
             unseen = previous[:, keep]
             unseen[0] += unseen[3]
             unseen[6] += 1
-            return np.column_stack((tracks, unseen)), unseen
-    return tracks, tracks[:, :0]
+            return np.column_stack((tracks, unseen))
+    return tracks
+
+
+def _reload(spark: np.ndarray, caps: np.ndarray) -> int:
+    # A shot lights two adjacent lanes in a narrow column.
+    ends = np.maximum(spark[:, :-4], spark[:, 4:])
+    thin = spark[:, 2:-2] - ends
+    both = np.minimum(spark[1:, 2:-2], spark[:-1, 2:-2])
+    strength = np.minimum(both, np.maximum(thin[1:], thin[:-1]))
+    row, j = divmod(int(strength.argmax()), 80)
+    if strength[row, j] < 11:
+        return 1
+    x = (j + 2.5) * 160 / 84 - 0.5
+    col = min(31, max(0, int((x - 16) // 4)))
+    roof = max(np.flatnonzero(caps[:row, col]), default=-1)
+    # Can't fire again until it hits something or leaves the garden.
+    return int(1 + row - roof)
+
+
+def _overlap(
+    path: np.ndarray,
+    target: np.ndarray,
+    spread: np.ndarray,
+    width: np.ndarray | float,
+) -> np.ndarray:
+    # Uniform uncertainty on either side of the forecast.
+    error = abs(path[:, :, None] - target)
+    both = np.minimum(2 * np.minimum(width, spread), width + spread - error)
+    return np.maximum(0, both / (2 * spread))
+
+
+class _Flight:
+    def __init__(self, bugs: np.ndarray) -> None:
+        x, y, self.width, u, v, track, self.age = bugs
+        self.x = reflect(x + u * _FLIGHT / 4, 17, 141)
+        self.y = reflect(y + v * _FLIGHT / 4, 7, 179)
+        doubt = 0.1 + 0.5 * (abs(u) <= 1.2)
+        self.dx = 1 + self.age + (track < 2) * 0.5 + doubt * _FLIGHT
+        self.dy = 2 + 2 * self.age + 0.11 * _FLIGHT
+        self.urgent = 1 + 0.02 * (y - 128).clip(0, 48)
+
+    def collision(self, across: np.ndarray, along: np.ndarray) -> np.ndarray:
+        d = _DODGE
+        x = _overlap(across, self.x[d], self.dx[d], self.width + 3)
+        y = _overlap(along, self.y[d], self.dy[d], 6)
+        x /= 1 + self.age
+        y /= 1 + 0.12 * _FLIGHT[d]
+        return np.sqrt(x.reshape(9, -1) @ y.reshape(9, -1).T)
+
+    def shoot(
+        self, x: np.ndarray, y: np.ndarray, t: int, walls: np.ndarray
+    ) -> np.ndarray:
+        # Estimate when the shot and insect will cross. It travels
+        # one lane per TV frame once launched.
+        bugs = np.arange(self.width.size)
+        height = self.y[t]
+        for _ in range(2):
+            aim = height
+            dt = np.rint((y[:, None] - aim) / 9).astype(int)
+            j = t + np.maximum(dt - 1, 0)
+            height = self.y[j, bugs]
+        miss = abs(x[:, None, None] - 1 - self.x[j, bugs])
+        col = (x[:, None, None] - 17) // 4
+        lo, hi = y[:, None] // 9, (aim // 9).astype(int) + 1
+        costs = np.maximum(0, walls[lo, col] - walls[hi, col])
+        width = self.width + 1.6
+        wide = np.maximum(0, miss - width + 1) / 3
+        chance = width / (width + 0.1 * self.dx[j, bugs] + wide**2)
+        close = 1 / (1 + 0.08 * np.maximum(0, dt))
+        hit = self.urgent * (chance * close / (1 + costs) ** 2)
+        return (hit / (1 + 2 * np.maximum(0, 1 - dt))).max(2)
 
 
 class Centipede(Atari):
-    """Lead the lowest insect and slip past it if cornered."""
+    """Pick a firing lane we can escape after the shot."""
 
     task = "Centipede-v5"
 
     def _reset(self) -> None:
-        self._x = 77.0
-        self._bank = self._held = 0
+        self._wand = _Wand()
+        self._caps = np.zeros((20, 32), bool)
         self._bugs = np.empty((7, 0))
-        self._leap: tuple[int, int] | None = None
 
-    def _lead(
-        self,
-        here: float,
-        stride: np.ndarray,
-        spot: np.ndarray,
-        caps: np.ndarray,
-    ) -> int:
-        cost = 0.2 * abs(spot[:, 0] - 79)
+    def _choose(self, p: int, t: int) -> tuple[int, int]:
+        state = self._wand.state[p]
+        walk = self._wand.walk
+        if not self._bugs.size:
+            return int(np.sign(78 - walk.x[state])), 1
 
-        if self._bugs.size:
-            x, y, w, u, v, n, age = self._bugs
-            height = 176 - y
-            flight = np.maximum(0.25, height / 36)
-            head = x + np.sign(u) * np.maximum(0, w - 2)
-            delay = 1 + np.maximum(0, abs(head + flight * u - spot) - 3) / 10
-            aim = reflect(head + (flight + delay) * u, 17.0, 142.0)
-            line = reflect(head + u * (1 + flight), 17.0, 142.0)
-            miss = abs(spot - line)
-            lead = (
-                abs(spot - aim) / 9
-                + 10 * flight
-                - 1.5 * ((miss <= 2) & (n >= 1))
-                + 32 * age  # Avoid chasing a target we can no longer see.
-            )
-
-            across = (here + stride * _TIME).clip(17, 141)
-            beside = abs(across - (x + u * _TIME)) - w - 2
-            below = abs(height - v * _TIME) - 7
-            risk = np.maximum(0, 5 - np.maximum(beside, below)) / (0.5 + _TIME)
-
-            # When its head hits an edge, it reverses and drops
-            # into the next lane. Don't wait until we see it turn.
-            nose = head + u * _TIME
-            meets_wall = (nose < 17.0) | (nose > 142.0)
-            step_down = np.maximum(0, height - 9 - v * _TIME) - 7
-            edge = abs(across - reflect(nose, 17.0, 142.0)) - 4
-            also = (
-                meets_wall
-                * np.maximum(0, 8 - np.maximum(step_down, edge))
-                / (0.5 + _TIME)
-            )
-            risk = np.maximum(risk, also)
-
-            # Can we shoot it before it crosses our path?
-            lane = (y // 9).astype(int)
-            col = np.rint((spot + 0.5) * 84 / 160 - 0.5).astype(int)
-            clear = caps[19, col] == caps[lane, col]
-            now = (abs(here - head - flight * u) < 5) & clear[1]
-            lined = (miss < 5) & clear
-            impact = np.where(now, flight, np.where(lined, 1 + flight, np.inf))
-            risk *= 1 - 0.8 * (_TIME > impact + 0.2)
-            cost = 0.2 * cost + lead.min(1) + 2 * risk.max((0, 2)) ** 2
-
-        return int(cost.argmin()) - 1
-
-    def _escape(self, here: float, stride: int, unseen: np.ndarray) -> int:
-        corner = min(here - 17, 141 - here) < 7
-        # In the open, stand our ground and shoot if we can see the insect.
-        threats = self._bugs if corner else unseen
-        if not threats.size:
-            return 0
-        x, y, w, u, _, n, _age = threats
-        speed = u - 0.5 * stride
-        distance = abs(x - here) - w - 2
-        close = (176 - y < 12) & (distance <= 3 * abs(speed))
-        approaching = close & (n > 0) & ((here - x) * speed > 0)
-        if not approaching.any():
-            return 0
-        if corner:
-            return 1 if here < 79 else -1
-        i = int(np.argmin(np.where(approaching, distance, np.inf)))
-        return 1 if x[i] > here else -1
+        x, y = walk.across[state], walk.along[self._wand.row[p]]
+        walls = np.zeros((21, 32), int)
+        np.cumsum(self._caps, 0, out=walls[1:])
+        flight = _Flight(self._bugs)
+        worth = flight.shoot(x[:, t - 1], y[:, t - 1], t, walls)
+        worth -= 2 * flight.collision(x, y)
+        worth += (y.mean(1) - 176) / 18 - 0.0005 * abs(x[:, -1:] - 78)
+        # At the wall, two plans can be the very same walk. Keep ties
+        # from being decided by roundoff in the collision estimate.
+        a, b = divmod(int(worth.round(9).argmax()), 9)
+        return a // 3 - 1, b // 3 - 1
 
     def move(self, obs: np.ndarray, step: int) -> int:
-        """Guard the bottom row and climb over insects that block our escape."""
-        here, bottom, seen, caps = _read(obs[-1], self._x, self._bank)
-        self._bugs, unseen = _follow(seen, self._bugs)
-        speed = min(12, 1 + 2 * self._held)
-        stride = _BANK * speed
-        spot = (here + stride).clip(17, 141)
-        if self._leap is None:
-            jump = self._escape(here, speed * self._bank, unseen)
-            if jump:
-                self._leap = step, jump
-
-        bank = None
-        vertical = 0
-        if self._leap:
-            start, heading = self._leap
-            age = step - start
-            if bottom and age > 4:
-                self._leap = None
-            else:
-                # Go up and around. Descend until we see the wand
-                # back in its firing position.
-                if age < 4:
-                    bank = heading
-                vertical = int(age >= 3) - int(age < 2)
-        if bank is None:
-            bank = self._lead(here, stride, spot, caps)
-        self._x = float(spot[bank + 1, 0])
-        self._bank = bank
-        self._held = self._held + 1 if bank else 0
-        return with_fire(direction(bank, vertical))
+        """See who's moving between the mushrooms, lead them and dodge."""
+        background, lens, lanes = _garden()
+        sky = obs[-1, :73]
+        emit = lens @ sky
+        stain = abs(sky - background @ emit)
+        bugs = lanes @ np.maximum(0, stain - 1.5)
+        caps, spark = emit[:20, _CAPS], emit[20:]
+        drawn = caps[caps > 33]
+        ink = max(35, float(np.median(drawn)) - 3) if drawn.size else 45
+        covered = (bugs[:, _CAPS] > 5) | (spark[:, _CAPS] > 0.18 * ink)
+        np.copyto(self._caps, caps > 0.6 * ink, where=~covered)
+        p = self._wand.match(obs[-1], ink)
+        self._bugs = _follow(self._wand.insects(bugs, p), self._bugs)
+        t = _reload(spark - lanes @ stain, self._caps)
+        dx, dy = self._choose(p, t)
+        self._wand.step(dx, dy)
+        return with_fire(direction(dx, dy))

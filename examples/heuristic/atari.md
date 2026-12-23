@@ -1820,6 +1820,20 @@ The perfect games took 11m37s to 11m56s across all 31 no-op openings
 on both sticks. If you're racing, there's a
 [9m47s perfect-score run on console](https://speeddemosarchive.com/Pitfall2.html).
 
+## Why move up in Centipede?
+
+Two insects can reach your firing lane at once. The first dodges
+your shot. The other disappears, then reappears right where you're
+heading. With one shot in flight, you can't always shoot your way
+out. Look at the mushrooms too. Hitting one can free your shot
+several game frames early.
+
+Try letting go of the stick. The wand can still slide to the next
+post. By timing its reversals on the TV we also found an eight-frame
+acceleration cycle. The player checks which phase fits the observed
+motion and tries nine short walks along each axis. For each pair it
+asks whether we have a clear shot and where an insect might touch us.
+
 ## Has the last ship turned?
 
 Run `python examples/heuristic JourneyEscape-v5 --seed 20896 --episodes 1`.

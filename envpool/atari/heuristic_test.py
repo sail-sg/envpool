@@ -434,9 +434,9 @@ def _red_castle(obs: np.ndarray) -> bool:
     return bool(not f[3, 40] and (f[58:61, 38:46] == 87).all())
 
 
-def _second_centipede(obs: np.ndarray) -> bool:
-    # The stripe below the mushrooms turns blue for the second wave.
-    return bool((obs[-1, 73, 9:75] == 87).all())
+def _third_centipede(obs: np.ndarray) -> bool:
+    # The stripe below the mushrooms turns orange for the third wave.
+    return bool((obs[-1, 73, 9:75] == 103).all())
 
 
 def _rivet_board(obs: np.ndarray) -> bool:
@@ -1220,12 +1220,13 @@ class AtariHeuristicTest(parameterized.TestCase):
             (BattleZone, _reserve_tank, 50_000, 2336, (1, 92482)),
         ),
         *_players(
-            # With 19 opening NOOPs, the last segment disappears
-            # just as the spider enters its row.
             # The old player can score 550 on the second discrete
             # start without making it through the door.
             (Berzerk, _through_the_door, 500, 320, (0, 19793)),
-            (Centipede, _second_centipede, 3000, 450, (0, 9207)),
+            # With 13 opening NOOPs the old analog player scored 3874
+            # without reaching the third wave. With 19, the last
+            # segment disappears just as the spider enters its row.
+            (Centipede, _third_centipede, 3000, 450, (3102, 9207)),
             # With 12 NOOPs a barrel rolls over the top of the ladder.
             (DonkeyKong, _rivet_board, 4300, 390, (0, 38088)),
             (Krull, _back_at_the_wedding, 4700, 1520, (1002, 8347)),
