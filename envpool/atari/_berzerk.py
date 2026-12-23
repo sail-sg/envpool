@@ -187,7 +187,9 @@ class Berzerk(Atari):
         goals = np.zeros_like(self._blocked)
         goals[0, 38:43] = not walls[1, 20]
         goals[40:48, -1] = not walls[22, 38]
-        self._distance = distances(~self._blocked, goals)
+        # Keep both side exits open without connecting them across rows.
+        floor = np.pad(~self._blocked, 1)
+        self._distance = distances(floor, np.pad(goals, 1))[1:-1, 1:-1]
         # The door shuts behind us. After a death both side doors
         # can be shut, so use the first sighting to pick our entrance.
         self._entrances: list[_Point] = [
