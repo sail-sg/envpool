@@ -1192,7 +1192,8 @@ class AtariHeuristicTest(parameterized.TestCase):
             (ElevatorAction, _file_on_19, 700, 600, (0, 12187)),
             (Riverraid, _bridge_fell, 2500, 400, (15393, 9207)),
             (NameThisGame, _breathed, 1300, 600),
-            (UpNDown, _fourth_flag, (2800, 3500), 720, (17974, 16838)),
+            # Collect four of the eight flags in the first game minute.
+            (UpNDown, _fourth_flag, 3500, 900, (17974, 16838)),
             (MarioBros, _next_phase, 2400, 280),
             (LaserGates, _shields_intact, 1600, 480),
             # After robbing all nine, start collecting in the green town.
@@ -1242,7 +1243,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             record_step=watch,
             extra_resets=1,
         )
-        self.assertFalse(pending, visible.__name__)
+        self.assertFalse(pending, f"{visible.__name__} missing in {runs}")
         target = score[player.continuous] if isinstance(score, tuple) else score
         for run in runs:
             if steps is None:
