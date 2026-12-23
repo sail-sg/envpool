@@ -297,7 +297,7 @@ class _Flight:
         width = self.width + 1.6
         wide = np.maximum(0, miss - width + 1) / 3
         chance = width / (width + 0.1 * self.dx[j, bugs] + wide**2)
-        close = 1 / (1 + 0.08 * np.maximum(0, dt))
+        close = 1 / (1 + 0.48 * np.maximum(0, dt))
         hit = self.urgent * (chance * close / (1 + costs) ** 2)
         return (hit / (1 + 2 * np.maximum(0, 1 - dt))).max(2)
 
@@ -324,7 +324,7 @@ class Centipede(Atari):
         flight = _Flight(self._bugs)
         worth = flight.shoot(x[:, t - 1], y[:, t - 1], t, walls)
         worth -= 2 * flight.collision(x, y)
-        worth += (y.mean(1) - 176) / 18 - 0.0005 * abs(x[:, -1:] - 78)
+        worth += (y.mean(1) - 176) / 6 - 0.0005 * abs(x[:, -1:] - 78)
         # At the wall, two plans can be the very same walk. Keep ties
         # from being decided by roundoff in the collision estimate.
         a, b = divmod(int(worth.round(9).argmax()), 9)
@@ -336,7 +336,9 @@ class Centipede(Atari):
         sky = obs[-1, :73]
         emit = lens @ sky
         stain = abs(sky - background @ emit)
-        bugs = lanes @ np.maximum(0, stain - 1.5)
+        # A dark gap next to a mushroom can give a large residual.
+        # Only count light we can actually see in that pixel.
+        bugs = lanes @ np.maximum(0, np.minimum(sky, stain) - 1.5)
         caps, spark = emit[:20, _CAPS], emit[20:]
         drawn = caps[caps > 33]
         ink = max(35, float(np.median(drawn)) - 3) if drawn.size else 45

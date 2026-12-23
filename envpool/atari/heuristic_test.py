@@ -1233,7 +1233,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             # With 13 opening NOOPs the old analog player scored 3874
             # without reaching the third wave. With 19, the last
             # segment disappears just as the spider enters its row.
-            (Centipede, _third_centipede, 3000, 450, (3102, 9207)),
+            (Centipede, _third_centipede, 3000, 375, (3102, 9207)),
             # With 12 NOOPs a barrel rolls over the top of the ladder.
             (DonkeyKong, _rivet_board, 4300, 390, (0, 38088)),
             # With seven opening NOOPs the old player never rescued Lyssa.
