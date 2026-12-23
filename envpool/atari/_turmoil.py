@@ -81,7 +81,6 @@ class Turmoil(Atari):
         super().__init__(continuous=continuous, raw=raw)
         depth = 6 if continuous else 9
         decay = 0.885 if continuous else 0.93
-        self._speed_margin = 0.9 if continuous else 0.25
         self._prize_value = 20 if continuous else 12
         self._latest_departure = 48 if continuous else 24
         self._trip = 19 if continuous else 16
@@ -180,7 +179,7 @@ class Turmoil(Atari):
         path = reflect(x + (self._clock + 0.4) * v, -76, 76)
         here, there = path[:-1], path[1:]
         clearance = np.minimum(abs(here), abs(there))
-        room = 11 + self._speed_margin * abs(v)
+        room = 11 + 0.25 * abs(v)
         cost = np.where(self._traffic, 20 * np.maximum(0, room - clearance), 0)
 
         # Shots travel about 16 pixels per tick. Allow time to catch

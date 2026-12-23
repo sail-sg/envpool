@@ -1388,47 +1388,49 @@ without reseeding. All 150 of those sets finished 6–0 with +24.
 
 ## Which stick won in Turmoil?
 
-Here are two games from seed 32140124. You can try them with
-[the same player as the test](../../envpool/atari/_turmoil.py).
+Try seed 18271 with [the player in the test](../../envpool/atari/_turmoil.py).
+With a 30-frame opening wait, you can see the problem with ranking
+these two games by their EnvPool returns.
 
-| Stick | EnvPool return | Times the counter rolled | Points on the board |
+| Stick | EnvPool return | Prizes touched | Final score on screen |
 |---|---:|---:|---:|
-| Discrete | 68,430 | 4 | 468,430 |
-| Continuous | 62,210 | 5 | **561,580** |
+| Discrete | 67,200 | 355 | 467,200 |
+| Continuous | 57,170 | 424 | 557,070 |
 
-Ranking by return picks the wrong winner in **all 30 pairs**.
+Watch the second lane. With the continuous stick, at game frame
+372 you reach the first ring and earn 800 points. The board still
+reads 120. When it reaches 920 at frame 451, you've already earned
+another 10 points.
 
-There's a second accounting wrinkle. Pause after decision 93 on the
-continuous stick. The environment has awarded all 800 points for
-touching a prize. It takes another 20 decisions for the counter to
-catch up. You can still lose the unpaid part if you die. To count
-awarded points across rollovers, add `(r + 50000) % 100000 - 50000`
-for each unclipped reward `r`. This keeps small, real losses negative.
+The five-digit counter rolls over four times with the discrete stick
+and five times with the continuous stick. To count awarded points
+across rollovers, add `(r + 50000) % 100000 - 50000` for each
+unclipped reward `r`. This keeps small losses negative. Read the
+board itself for the final score. Here 100 points were still being
+counted on the last frame of the continuous game.
 
-These results use the photographed counter, including its last reading
-at timeout. In the continuous game above, 630 points were still
-being counted. That's why adding 500,000 to the return overshoots.
+On the [30 default opening waits](#replay-the-same-opening), the two
+metrics picked opposite winners in every pair of games.
 
-| Stick | Mean ± SD | Lowest | Highest | Mean EnvPool return |
-|---|---:|---:|---:|---:|
-| Discrete | 470,029 ± 2,428 | 467,070 | 473,140 | 70,039 |
-| Continuous | 555,124 ± 4,135 | 551,530 | 561,860 | 55,362 |
+| Stick | Mean return | On-screen score (mean ± SD) | Prizes touched per game |
+|---|---:|---:|---:|
+| Discrete | 70,039 | 470,029 ± 2,428 | 354–362 |
+| Continuous | 56,474 | 556,470 ± 1,425 | 421–427 |
 
-All 60 games reached six ships and ran the full 27,000 decisions.
+All 60 games ran the full 27,000 decisions. We also counted the prizes
+the ship visibly touched. Eight times in the continuous games a ring
+vanished at the edge while we were flying up the center. We got 790
+points. Those awards are in the scores. We excluded them from the
+touch counts.
+
 [Atari Compendium](https://www.ataricompendium.com/game_library/high_scores/high_scores_vcs.html)
-lists a console high score of 153,090. The conditions differ and the
-best possible score here is unknown.
+lists a console high score of 153,090, under different conditions.
+The best possible score here is unknown.
 
-We tuned for awarded points. To keep a change, the average had to
-rise without the minimum falling, first on four development starts
-and then across all 30. After the last gain on each stick, we tried
-105 more changes that produced new play. None passed that test. The [evaluation seeds](#replay-the-same-opening) cover
-the same 30 opening delays used in development.
-
-We also tried delaying the return trip by up to five steps after
-pickups 1, 13, 36 and 90. The policy took over again after each
-delay. All 18 games reached the time limit. The lowest awarded
-scores were 461,290 (discrete) and 546,630 (continuous).
+We tuned for awarded points on these same 30 opening waits. To keep
+a change, the average had to rise without the minimum falling, first
+on four development starts and then across all 30. After the last gain
+on each stick, 105 more changes produced new play. None passed that test.
 
 Watch for a tank just about to reach the wall. You have a clear shot at
 [its unarmored rear](https://atariage.com/manual_html_page.php?SoftwareID=1420).
