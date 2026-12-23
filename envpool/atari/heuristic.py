@@ -61,6 +61,7 @@ from envpool.atari._gopher import Gopher
 from envpool.atari._gravitar import Gravitar
 from envpool.atari._gunnery import SpaceWar
 from envpool.atari._haunted import HauntedHouse
+from envpool.atari._hero import Hero
 from envpool.atari._ice_hockey import IceHockey
 from envpool.atari._invaders import SpaceInvaders
 from envpool.atari._jamesbond import Jamesbond
@@ -121,6 +122,7 @@ GAMES: tuple[type[Atari], ...] = (
     BasicMath,
     Bowling,
     Hangman,
+    Hero,
     HumanCannonball,
     TicTacToe3d,
     Freeway,

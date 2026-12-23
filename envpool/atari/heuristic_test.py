@@ -82,6 +82,7 @@ from envpool.atari.heuristic import (
     Gravitar,
     Hangman,
     HauntedHouse,
+    Hero,
     HumanCannonball,
     IceHockey,
     Jamesbond,
@@ -222,6 +223,13 @@ def _ten_to_zero(first: np.ndarray, last: np.ndarray) -> bool:
     want = _ink(first)[6:21]
     want[:, 104:108] = True
     return np.array_equal(want, _ink(last)[6:21])
+
+
+def _mine_number(_first: np.ndarray, last: np.ndarray) -> str:
+    # On the next mine's title card the level is yellow. The score,
+    # which occupies the same row while we're flying, is white.
+    red, _, blue = last.transpose(2, 0, 1)
+    return read_display(red > blue, 179, 96)
 
 
 def _anglers(first: np.ndarray, last: np.ndarray) -> tuple[int, int]:
@@ -1541,6 +1549,8 @@ class AtariHeuristicTest(parameterized.TestCase):
             # points and keep all the spares.
             (LostLuggage, 2, 300, ("300", 3), _unloaded, 975),
             (MiniatureGolf, 2, 26, True, _ten_strokes),
+            # Rescue two miners. The wrong shaft takes too much fuel.
+            (Hero, 2, (7300, np.inf), "3", _mine_number, 370),
         ),
         *_players(
             # On Linux these seeds wait 30 and 14 frames. The old players
