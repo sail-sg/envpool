@@ -93,6 +93,23 @@ def _aim(ink: np.ndarray, x: float, y: float, face: int) -> int:
     return aim
 
 
+def _shot_below(obs: np.ndarray, x: float, y: float) -> bool:
+    """Watch for a shot crossing the shaft below us during our descent."""
+    tiles = obs[:, 16:51].astype(np.int16)
+    above, band, below = tiles[:, :-2], tiles[:, 1:-1], tiles[:, 2:]
+    pale = (above == below) & (band >= above + 6) & (band < 143)
+    shots = pale[:, :, 1:] & pale[:, :, :-1]
+    for _, row, col in np.argwhere(shots):
+        dx = (col + 1) * 160 / 84 - x
+        gap = abs(dx)
+        # If it's coming our way, how far can we drop
+        # before it reaches us?
+        height = _Y[row + 17] - y - 0.38 * gap
+        if 12 <= gap <= 32 and 10 <= height <= 17:
+            return True
+    return False
+
+
 class ElevatorAction(Atari):
     """Read the floor indicator and look for lit doors."""
 
@@ -144,13 +161,11 @@ class ElevatorAction(Atari):
             # walk back out if we're already past its center.
             dx = min(dx, 0)
         dy = int(not dx)
-        if (
-            lift
-            and n < 30
-            and step % 2 == 0
-            and _aim(ink, x, y, self._face) != self._face
-        ):
-            dx, dy = -self._face, 1
+        if lift and n < 30:
+            if abs(x - target) <= 7 and _shot_below(obs, x, y):
+                dx, dy = 0, -1
+            elif step % 2 == 0 and _aim(ink, x, y, self._face) != self._face:
+                dx, dy = -self._face, 1
         self._face = dx or self._face
         self._x, self._y = min(156, max(4, x + 2.5 * dx)), y
         key = direction(dx, dy)
