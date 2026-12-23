@@ -13,59 +13,111 @@
 # limitations under the License.
 
 
-"""Find the earliest safe crossing in Freeway."""
+"""Play Freeway by watching for gaps in traffic."""
 
-from collections.abc import Iterator
-from functools import lru_cache
+from collections import deque
+from functools import cache
+from math import lcm
 
+import cv2
 import numpy as np
 
-from envpool.atari._controller import DOWN, NOOP, UP, JoystickSequence
-from envpool.atari._paths import crossing
+from envpool.atari._controller import DOWN, NOOP, UP, Atari
+from envpool.atari._paths import crossing, mask_bits
+from envpool.atari._vision import bitmap
+
+_CURB = 187
+_FINISH = 15
 
 
-@lru_cache(maxsize=8192)
-def _road(t: int) -> int:
-    """Mark safe chicken heights in frame t (bit 6 is home, 178 scores)."""
-    traffic = 0
-    for lane in range(10):
-        east = lane < 5
-        period = 5 - lane if east else lane - 4
-        distance = (t + period - 2) // period
-        x = (distance if east else -distance) % 160
-        left, right = x - 40, 53 - x
-        if min(left, right) < 0:
-            continue
-        # The sprites can overlap over a 14 × 17 rectangle. Trim the
-        # corners to an octagon around their measured silhouettes.
-        near = max(13, 17 - left, 16 - right)
-        far = min(29, 25 + 2 * left, 19 + right * (15 if east else 10) // 3)
-        traffic |= ((1 << (far - near + 1)) - 1) << (near + 16 * lane)
-    return ~traffic
+@cache
+def _traffic() -> tuple[int, ...]:
+    """Mark the safe rows for one period of traffic."""
+    # Traced from RGB frames. Solid bounding boxes miss crossings
+    # where the chicken's tail just clears a tire.
+    car = bitmap("667ff3cdcdcdcdf37f66", (10, 8))
+    chicken = [
+        bitmap(ink, (8, 7)) for ink in ("081865cf8f0c0c", "040c35cf8f1818")
+    ]
+    height, width = chicken[0].shape
+    time = np.arange(160 * lcm(1, 2, 3, 4, 5))
+    hits = np.zeros((len(time), _CURB + 1), bool)
+    for lane, speed in enumerate((-5, -4, -3, -2, -1, 1, 2, 3, 4, 5)):
+        stride = abs(speed)  # TV frames per pixel
+        travel = (time + stride - 2).clip(0) // stride
+        x = (157 + np.sign(speed) * travel) % 160
+        # Slide each walking pose over a photo of a car, starting
+        # where the chicken just touches its top left corner.
+        facing = car if speed < 0 else car[:, ::-1]
+        patch = np.pad(facing, ((height - 1, 0), (width - 1, 0)))
+        a, b = (cv2.dilate(patch, pose, anchor=(0, 0)) for pose in chicken)
+        top = 27 + 16 * lane - (height - 1)
+        foot = (top + np.arange(len(a)) + 2) % 8 < 4
+        contact = np.where(foot, b.T, a.T) != 0
+        col = 44 - x + width - 1  # left wing in the padded photo
+        t = np.flatnonzero((0 <= col) & (col < len(contact)))
+        hits[t, top : top + len(a)] |= contact[col[t]]
+    return tuple(mask_bits(row) for row in ~hits[:, ::-1])
 
 
-class Freeway(JoystickSequence):
-    """Start each crossing when the chicken steps off the curb."""
+def _traffic_time(gray: np.ndarray) -> int:
+    # The bumper darkens the first of its pixels in proportion to how far
+    # it's covered it. Pooling with the previous (lighter) road shows it
+    # one frame back. It travels one pixel per TV frame.
+    strip = gray[37, 58:]
+    edge = int((strip < 142).argmax())
+    road = (int(strip[edge]) - 66) / 76
+    return round(159 - (58 + edge + road) * 160 / 84)
+
+
+class Freeway(Atari):
+    """Find a gap wide enough for a chicken."""
 
     task = "Freeway-v5"
     actions = (NOOP, UP, DOWN)
 
-    def play(self) -> Iterator[int]:
-        """Read the traffic phase from the car moving one pixel per frame."""
-        # Let the westbound car enter fully from the right edge.
-        yield NOOP
-        yield UP
-        ink = np.abs(self.obs[-1, 37:40, 6:] - 142.0).sum(axis=0)
-        x = float(np.average(np.arange(6.5, 84), weights=ink)) * 160 / 84
-        start = round(162 - x) - self.step * self.skip
-        while True:
-            # Scoring pauses the chicken. As it leaves the curb its head
-            # brightens this patch by about 64 units per pixel of height.
-            light = int(self.obs[-1, 74:76, 23:26].sum())
-            y = 6 + round((light - 876) / 64)
-            if 6 < y <= 10:
-                t = start + self.skip * self.step
-                path = crossing(_road, y, 178, UP, range(t, 8192, self.skip))
-                if path:
-                    yield from path
-            yield UP
+    def _height(self, gray: np.ndarray) -> int:
+        if (self._from_curb or self._y < 180) and gray[
+            76:78, 23:26
+        ].mean() > 178:
+            # The scoring pause varies in length. See how far the white
+            # chicken has walked across the dark curb.
+            rise = round((float(gray[74, 25:27].mean()) - 100) / 25)
+            return _CURB - max(rise, 0)
+        # Usually we advance one pixel per frame. If we get knocked back,
+        # look for the chicken's bright wing farther down the road.
+        wing = gray[5:80, 23:25].mean(axis=1) - self._road
+        peak = int(wing.argmax())
+        seen = round((peak + 5.5) * 2.5 - 5)
+        if wing[peak] > 55 and abs(seen - self._y) > 4:
+            return max(_FINISH + 1, min(_CURB, seen))
+        return self._y
+
+    def move(self, obs: np.ndarray, step: int) -> int:
+        """Dash partway across, then look for the next gap."""
+        gray = obs[-1]
+        if not step:
+            self._path: deque[int] = deque()
+            self._road = gray[5:80, 22].copy()
+            self._from_curb = True
+            self._y = _CURB - 4
+            return UP
+        if step == 1:
+            self._start = _traffic_time(gray) - 4
+        y = self._height(gray)
+        self._from_curb = y == _CURB
+        if y != self._y:
+            self._path.clear()
+        act = UP
+        if not self._from_curb:
+            if not self._path:
+                traffic = _traffic()
+                times = range(self._start + 4 * step, len(traffic) - 3, 4)
+                route = crossing(
+                    traffic.__getitem__, _CURB - y, _CURB - _FINISH, UP, times
+                )
+                self._path.extend(route or [DOWN])
+            act = self._path.popleft()
+        shift = 4 * ((act == DOWN) - (act == UP))
+        self._y = max(_FINISH + 1, min(_CURB, y + shift))
+        return act

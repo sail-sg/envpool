@@ -1163,16 +1163,40 @@ while ALE 0.12.1 returns −1. With the current player we get +1 and
 four flashing Xs on each of the 31 no-op and 30 default starts with
 either stick. Even the longest of those games took under 18 seconds.
 
-Can the chicken in Freeway cross a 35th time? To check, we gave it
-every game frame to act and let it wait anywhere without being knocked
-back. At each height we used ALE's collision detector to find the
-earliest clear frame to step up. A real chicken can't leave sooner.
-Its last upward step from that height must avoid contact, since a stun
-would drag it back through the same height.
+In Freeway the chicken makes it across 34 times in every opening.
+The counter goes up once per trip. The player looks for the chicken
+on the bottom curb, then plans its next trip with the same
+[crossing search](../../envpool/atari/_paths.py) that Alien uses on
+its bonus level. If it gets knocked back, it finds the chicken's wing
+in the new picture and plans from there.
 
-Even starting before the reset no-ops and allowing the shortest scoring
-pause (28 frames), crossing 34 finishes no earlier than frame 8,043 of
-8,192. Another crossing would take at least 200 more frames.
+You can reproduce its three cutouts. Take two runs of 36 steps and stack
+the unscaled channel-first observations into `road` (NOOP) and `walk` (UP).
+Set `frame_skip=1`,
+`noop_max=0` and `use_fire_reset=False`. Number the reset picture 0.
+
+```python
+def ink(a, b):
+    return np.packbits((a != b).any(axis=0)).tobytes().hex()
+
+
+for t in (8, 10):
+    bird = np.s_[t, :, 187 - t : 195 - t, 44:51]
+    print(ink(walk[bird], road[bird]))
+
+print(ink(road[36, :, 91:101, 122:130], road[0, :, 91:101, 50:51]))
+```
+
+Those two poses are what let the chicken slip past a tire. Both
+simpler footprints I tried missed crossings. Follow a car in each
+lane to measure its speed. From the top lane to the bottom, cars
+move one pixel every 5, 4, 3, 2, 1, 1, 2, 3, 4 and 5 frames. The
+first five go left.
+
+Our earlier argument against a 35th crossing used ALE's internal
+collision detector. The current controller's model was remeasured
+from pictures. It also predicts 34, but I haven't ruled out a faster
+route that takes a hit.
 
 In Boxing, pause on the white fighter's first upper jab. With the
 default reset and 17 opening NOOPs, four decisions later the black

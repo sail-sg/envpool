@@ -54,7 +54,8 @@ def shift_bits(mask: int, offset: int) -> int:
     return mask << offset if offset >= 0 else mask >> -offset
 
 
-def _bitmap(mask: np.ndarray) -> int:
+def mask_bits(mask: np.ndarray) -> int:
+    """Pack a mask so the first element is the least significant bit."""
     return int.from_bytes(np.packbits(mask, bitorder="little"), "little")
 
 
@@ -238,8 +239,8 @@ def distances(
     around the map. Unreachable cells have distance 255.
     """
     stride = space.shape[-1]
-    free = _bitmap(space)
-    front = _bitmap(goal) & free
+    free = mask_bits(space)
+    front = mask_bits(goal) & free
     saved = [0] * 8
     # Write 255 - distance, so unvisited cells can start at zero.
     for savings in range(255, 0, -1):
