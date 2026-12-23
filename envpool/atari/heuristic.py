@@ -26,6 +26,7 @@ from envpool.atari._backgammon import Backgammon
 from envpool.atari._basketball import DoubleDunk
 from envpool.atari._battle_zone import BattleZone
 from envpool.atari._beam_rider import BeamRider
+from envpool.atari._berzerk import Berzerk
 from envpool.atari._board import TicTacToe3d
 from envpool.atari._bowling import Bowling
 from envpool.atari._boxing import Boxing
@@ -183,6 +184,7 @@ GAMES: tuple[type[Atari], ...] = (
     Phoenix,
     Koolaid,
     BeamRider,
+    Berzerk,
     TimePilot,
     Tutankham,
     Centipede,

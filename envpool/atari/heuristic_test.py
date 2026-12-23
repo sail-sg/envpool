@@ -51,6 +51,7 @@ from envpool.atari.heuristic import (
     BasicMath,
     BattleZone,
     BeamRider,
+    Berzerk,
     Blackjack,
     Bowling,
     Boxing,
@@ -642,6 +643,17 @@ def _fifth_ship(obs: np.ndarray) -> bool:
     return bool(f[2, 70] >= 80 and f[3, 74] < 50 and f[4, 70] < 50)
 
 
+def _through_the_door(obs: np.ndarray) -> bool:
+    # Come in from the south and the door slides shut behind you.
+    # Losing a life also changes the maze, but puts you on the left.
+    f = obs[-1]
+    return bool(
+        (f[2, 10:23] > 80).all()
+        and (f[71, 34:52] == 104).all()
+        and f[61, 41] > 120
+    )
+
+
 def _three_spares(obs: np.ndarray) -> bool:
     # Each rescued yellow pod adds a ship to the two we start with.
     hangar = obs[-1, 74]
@@ -1128,6 +1140,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             (Galaxian, _second_wave, 1280, 840),
             (Phoenix, _pilot_down, 6520, 1120),
             (BeamRider, _three_spares, 440, 640),
+            (Berzerk, _through_the_door, 500, 640),
             (TimePilot, _year_1940, 3800, 450),
             (Darkchambers, _unlocked_while_armed, 1150, 2550),
             (Tutankham, _second_tomb, 240, 850),
