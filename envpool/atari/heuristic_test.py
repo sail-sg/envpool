@@ -873,7 +873,7 @@ class AtariHeuristicTest(parameterized.TestCase):
 
         def judge(run: Episode, first: np.ndarray, last: np.ndarray) -> None:
             self.assertEqual(run.outcome, "game_over", run)
-            self.assertGreaterEqual(run.score, 5840, run)
+            self.assertGreaterEqual(run.score, 5880, run)
             # Empty wanted poster.
             self.assertTrue((last[8, 18:60:8] == last[8, 2]).all(), run)
             # You can earn even more by going to the yellow station.
@@ -885,9 +885,10 @@ class AtariHeuristicTest(parameterized.TestCase):
                 err_msg=str(run),
             )
 
-        # On the second start our first pilot left a gap in the bridge.
+        # Two starts where we lost time to kryptonite or left the bridge
+        # unfinished. Give Clark two minutes to get back to work.
         check_heuristic(
-            player, (15393, 19793), max_episode_steps=2600, check_render=judge
+            player, (6794, 19793), max_episode_steps=1800, check_render=judge
         )
 
     @parameterized.named_parameters(_players((Bowling,)))

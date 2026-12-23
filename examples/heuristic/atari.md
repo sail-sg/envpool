@@ -1833,9 +1833,12 @@ python examples/heuristic Superman-v5 --episodes 1 --seed 19793
 ```
 
 Watch the six mugshots above the city. Each time Superman takes a
-fugitive through the bars of the jail, one disappears. Once he's
-rebuilt the bridge and cleared the last mugshot, he goes back to the
-phone booth. Which way would you send Clark?
+fugitive through the bars of the jail, one disappears.
+
+Try seed `6794` to see why he sometimes flies in an arc. That little
+spark he steers around is kryptonite. Once he's rebuilt the bridge and
+cleared the last mugshot, he returns to the phone booth and waits to
+see Clark step out. Which way would you send Clark?
 
 If you hold **up and right**, he'll enter the yellow station. ALE
 ends the episode there and pays you for winning. In the

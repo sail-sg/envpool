@@ -72,7 +72,7 @@ class Superman(JoystickSequence):
         while city.street(self.obs[-1]) != _GAP[0]:
             poses = {
                 (p.left, p.top)
-                for p in city.people(self.obs[-1])
+                for p in city.sightings(self.obs[-1])
                 if p.who == city.CAPE
             }
             if any((x, y - 8) in last for x, y in poses):
@@ -84,7 +84,7 @@ class Superman(JoystickSequence):
             yield LEFT
             phase = (self.step + rhythm) % 3
             k = city.street(self.obs[-1])
-            for n, x, y, d in city.people(self.obs[-1]):
+            for n, x, y, d in city.sightings(self.obs[-1]):
                 if n == city.CAPE and k is not None and phase:
                     self._pos = self._previous = (k, x + 8, y)
                     self._phase, self._face = phase, d
@@ -92,13 +92,14 @@ class Superman(JoystickSequence):
                     self._visited = Counter[int]()
                     self._checked = [-1] * len(city.CENTERS)
                     self._last: dict[int, tuple[int, city.Place]] = {}
+                    self._satellite: tuple[int, city.Place] | None = None
                     self._held: int | None = None
                     return
 
     def _track(self, key: int) -> None:
         frame = self.obs[-1]
         street = city.street(frame)
-        people = city.people(frame) if street is not None else ()
+        figures = city.sightings(frame) if street is not None else ()
         before = self._pos
         mid = city.stride(before, key)
         shown = before if self._phase == 0 else mid
@@ -109,7 +110,7 @@ class Superman(JoystickSequence):
         else:
             older, self._previous = self._previous, before
             k, x, y = mid
-            capes = [(s.left + 8, s.top) for s in people if s.who == city.CAPE]
+            capes = [(s.left + 8, s.top) for s in figures if s.who == city.CAPE]
             if capes:
                 u, v = min(capes, key=lambda p: abs(p[0] - x) + abs(p[1] - y))
                 x, y = u, y if y == 27 and v == 29 else v
@@ -128,8 +129,11 @@ class Superman(JoystickSequence):
         self._visited[city.cell(self._pos)] += 1
         if self._phase == 1:
             self._checked[street] = self.step
-        for person, u, v, facing in people:
-            if person == city.CAPE:
+        for person, u, v, facing in figures:
+            if person == city.KRYPTONITE:
+                self._satellite = self.step, (street, u + 4, v + 8)
+                continue
+            if person in (city.CAPE, city.CLARK):
                 continue
             # In this exposure a passenger hangs from where we were
             # two strides ago. Lois and a fugitive both prevent a pickup.
@@ -170,6 +174,12 @@ class Superman(JoystickSequence):
                 total += weight * (distance + 0.5 * min(16, self._visited[i]))
                 if not (chase and close and at[0] != city.PLANET):
                     total += 24 * city.doorway(at)
+                if self._satellite:
+                    t, (k, u, v) = self._satellite
+                    if self.step - t <= 4 and at[0] == k:
+                        # Leave room for the satellite to move towards us too.
+                        gap = max(abs(u - at[1]), abs(v - at[2] - 8) / 2)
+                        total += weight * 0.85 * max(0, 17 - gap) ** 2
             return total
 
         return min(city.WAY, key=fee)
@@ -290,8 +300,14 @@ class Superman(JoystickSequence):
             yield from self._build(stone)
 
     def _file(self) -> Iterator[int]:
-        yield from self._fly(city.BOOTH)
-        yield from self._press(DOWN, 4)
+        self._visited.clear()
+        while not any(
+            p.who == city.CLARK for p in city.sightings(self.obs[-1])
+        ):
+            key = (
+                DR if _near(self._pos, city.BOOTH) else self._steer(city.BOOTH)
+            )
+            yield from self._press(key)
         # ALE can end the game at a station. Walk overland so even
         # in that version Clark gets to file his story.
         while True:
@@ -315,8 +331,15 @@ class Superman(JoystickSequence):
 # where new suspects appeared and tried going straight there on my
 # next game. Keep the trips that got us back to jail sooner.
 _TIPS: dict[int, tuple[city.Place | int | None, ...]] = {
-    36: ((6, 91, 140), (15, 10, 172), (20, 10, 140), 19, 0, (13, 8, 180)),
+    36: (
+        (6, 91, 140),
+        (15, 10, 172),
+        (20, 10, 140),
+        17,
+        (17, 26, 180),
+        (14, 42, 144),
+    ),
     38: ((13, 56, 172), None, (4, 26, 144), 0, 10, (7, 52, 164)),
-    40: (11, (14, 62, 190), 2, 5, 11, 9),
+    40: (11, (14, 62, 190), 2, 14, 11, 1),
     44: ((20, 91, 160), 14, (9, 131, 132), 5, None, (3, 13, 136)),
 }

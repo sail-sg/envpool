@@ -94,29 +94,23 @@ def indoors(image: np.ndarray) -> bool:
     )
 
 
-# Eight TV columns across the chest, starting four rows below the
-# crown of the head. From left to right, a gunman, Lex, Superman and
-# Lois. Dots let the skyline show through.
+# Our photos of a gunman, Lex, Superman, Lois, Clark and a kryptonite
+# satellite. The first row starts four scanlines down on each person
+# and at the tip of the satellite. Each row spans two TV scanlines.
+# Dots let the skyline show through.
 _NEGATIVES = """\
-.444.... ..4..... ....4444 ..444...
-.444.... ..4..... ....4444 ..444...
-.444.... ..4.444. ..555555 ..444...
-.444.... ..4.444. ..555555 ..444...
-.44..... ..4.444. 11111111 ...44...
-.44..... ..4.444. 11111111 ...44...
-.5555... ..4.444. 1111..11 ..888...
-.5555... ..4.444. 1111..11 ..888...
-33333333 ..4.44.. 11...... ..8888..
-33333333 ..4.44.. 11...... ..8888..
-3333..3. ..99999. ........ .8.88.8.
-3333..3. ..99999. ........ .8.88.8.
-.555.... ..999999 ........ 8..88..8
-.555.... ..999999 ........ 8..88..8
+.444.... ..4..... ....4444 ..444... ..444... .......1
+.444.... ..4.444. ..555555 ..444... ..444... .1......
+.44..... ..4.444. 11111111 ...44... ..44.... .....1..
+.5555... ..4.444. 1111..11 ..888... ..aaa... ...11...
+33333333 ..4.44.. 11...... ..8888.. .aaaa... ...11...
+3333..3. ..99999. ........ .8.88.8. a.aaaa.. ..1.....
+.555.... ..999999 ........ 8..88..8 a.aaa.aa ......1.
 """
 
 
 class Sighting(NamedTuple):
-    """Top left and facing in a clear exposure of the named person."""
+    """Top left and facing of a figure in the photo."""
 
     who: int
     left: int
@@ -124,27 +118,29 @@ class Sighting(NamedTuple):
     face: int
 
 
-CAPE, LOIS = 6, 7
+CAPE, LOIS, CLARK, KRYPTONITE = range(6, 10)
 
 
 @cache
 def _cast() -> tuple[SpriteLocator, np.ndarray]:
-    ink = (-1, 85, 107, 111, 128, 129, 147, 148, 151, 172)
-    pixels = [ink[".123456789".index(c)] for c in "".join(_NEGATIVES.split())]
-    gun, *others = (
-        np.asarray(pixels, np.float32).reshape(14, 4, 8).swapaxes(0, 1)
-    )
-    lineup = [
+    ink = (-1, 85, 107, 111, 128, 129, 147, 148, 151, 172, 104)
+    pixels = [ink[".123456789a".index(c)] for c in "".join(_NEGATIVES.split())]
+    rows = np.asarray(pixels, np.float32).reshape(7, -1, 8)
+    gun, *others, spark = rows.swapaxes(0, 1).repeat(2, axis=1)
+    people = [
         np.where(
             (gun == 128) & (color == 172), 129, np.where(gun == 129, color, gun)
         )
         for color in (85, 107, 129, 147, 172)
     ] + others
+    lineup = list(enumerate(people)) + [
+        (KRYPTONITE, np.where(spark < 0, spark, color)) for color in (104, 148)
+    ]
     # Either part of the skyline could be behind a person.
     photos = []
     labels = []
     for tone in np.unique(np.array(_BLOCKS)[:, 2:4]):
-        for k, figure in enumerate(lineup):
+        for k, figure in lineup:
             for face in (1, -1):
                 photos.append(np.where(figure < 0, tone, figure)[:, ::face])
                 labels.append((k, face))
@@ -154,12 +150,14 @@ def _cast() -> tuple[SpriteLocator, np.ndarray]:
     return SpriteLocator(tiles), np.array(labels)[first]
 
 
-def people(image: np.ndarray) -> list[Sighting]:
-    """Find the colored suits in the pooled grayscale picture."""
+def sightings(image: np.ndarray) -> list[Sighting]:
+    """Find people and hazards in the pooled grayscale picture."""
     lens, labels = _cast()
     y, x, k = lens(image)
     return sorted({
-        Sighting(n, u - (4 if n == CAPE else 0), v - 4, d)
+        Sighting(
+            n, u - (4 if n == CAPE else 0), v if n == KRYPTONITE else v - 4, d
+        )
         for u, v, (n, d) in zip(
             x.tolist(), y.tolist(), labels[k].tolist(), strict=True
         )
