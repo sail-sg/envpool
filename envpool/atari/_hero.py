@@ -384,6 +384,7 @@ class _Passage:
         shaft, bias = turn[-1], "any"
         if shaft in "lrc":
             shaft, bias = turn[-2], shaft
+        left, right = _X <= 15, _X >= 151
         if shaft.isdigit():
             down = turn[0] != "^"
             lanes = cave.lanes[2 if down else 0]
@@ -409,15 +410,11 @@ class _Passage:
                 return None
             goal = (abs(_X - miner[0]) < 5) & (abs(_Y - miner[1]) <= 4)
         else:
-            goal = (
-                ((_X <= 16) if turn == "<" else (_X >= 151))
-                & (_Y >= 59)
-                & (_Y <= 76)
-            )
+            goal = (left if turn == "<" else right) & (_Y >= 59) & (_Y <= 76)
         air = _Airspace(cave)
         if not np.any(goal & air.free):
             return None
-        border = (_X <= 16) | (_X >= 151) | (_Y <= -5) | (_Y >= 136)
+        border = left | right | (_Y <= -5) | (_Y >= 136)
         air.risk[border & ~goal] = np.inf
         air.free[border & ~goal] = False
         air.landing = turn[0].isdigit()
@@ -437,11 +434,14 @@ class _Passage:
         place, divider = None, None
         # Try blasting the thin walls between neighboring galleries,
         # from a ledge on either side.
+        # Between these spots we're still striding. Pressing
+        # down can carry us off the ledge without setting a charge.
+        stances = np.array([4, 8])
         for (_, a), (b, _) in pairwise(self.cave.lanes[1]):
             if b - a != 8:
                 continue
-            left = _cell(a - 4 - np.arange(5), 75)
-            right = _cell(b + 4 + np.arange(5), 75)
+            left = _cell(a - stances, 75)
+            right = _cell(b + stances, 75)
             for near, far in ((left, right), (right, left)):
                 ledge = np.asarray(near)[
                     self.air.free[near] & (self.air.contact[near] & 256 != 0)
@@ -456,7 +456,7 @@ class _Passage:
         if key not in self.ledges:
             goal = np.zeros_like(start)
             goal[place] = True
-            self.ledges[key] = _Stop(self.air, goal, (0, 7), True)
+            self.ledges[key] = _Stop(self.air, goal, (0, 47), True)
         return self.ledges[key], divider
 
     def dig(self, column: int) -> _Passage | None:
@@ -594,15 +594,21 @@ def _pilot_lens() -> tuple[SpriteLocator, np.ndarray]:
                 new = front[top : top + 9, 3:11]
                 old = back[top + dy : top + dy + 9, 3 + dx : 11 + dx]
                 photos.append(np.maximum(new, old))
-                labels.append((side, top, dx, dy))
-    return SpriteLocator(np.array(photos)), np.asarray(labels)
+                # Either flight direction gives this same pooled image.
+                # The previous sighting will tell us which end is current.
+                forward = (4, -top, side, dx, dy)
+                reverse = (4 - dx, -top - dy, side, -dx, -dy)
+                labels.append((forward, reverse))
+    return SpriteLocator(np.array(photos)), np.swapaxes(labels, 0, 1)
 
 
 def _pilot(f: np.ndarray) -> np.ndarray:
     find, poses = _pilot_lens()
     y, x, index = find(f)
-    side, offset, dx, dy = poses[index].T
-    return np.column_stack((x + 4, y - offset, side, dx, dy))
+    people = poses[:, index]
+    people[..., 0] += x
+    people[..., 1] += y
+    return people.reshape(-1, 5)
 
 
 @cache
@@ -658,9 +664,7 @@ def _inhabitants() -> Callable[[np.ndarray], _Sight]:
             y.tolist(), x.tolist(), labels[which].tolist(), strict=True
         ):
             if kind in (_SNAKE_LEFT, _SNAKE_RIGHT):
-                edge = left + 7 * (kind == _SNAKE_LEFT)
-                if edge % 4 == 0 and top % 40 == 29:
-                    yield edge, top + 6, kind
+                yield left + 7 * (kind == _SNAKE_LEFT), top + 6, kind
             elif kind == _LAMP:
                 yield left + 5, top + 8, kind
             elif kind == _MINER:
@@ -753,13 +757,19 @@ class _Gate:
 
 
 class _Watch:
-    def __init__(self, cave: _Cave, mine: int) -> None:
+    def __init__(self, cave: _Cave, mine: int, elapsed: int | None) -> None:
+        self.pause = 0
         self.facing = 0
         self.gate = _Gate() if _gate(cave.hot[1]) else None
         self.lanes = cave.lanes
         # Measured by tracking each insect across consecutive pictures.
         self.speed = 4 if mine >= 18 else 2 if mine >= 10 else 1
-        self.now = (2 if mine >= 18 else 0) - self.speed
+        # The first clear view can arrive a decision or two after
+        # crossing the threshold. Insects are moving already.
+        phase = 2 if mine >= 18 else 0
+        if elapsed is not None:
+            phase = max(0, elapsed - 1) * self.speed // 4
+        self.now = phase - self.speed
         self.tracks: dict[int, _Track] = {}
         self.lamps: set[_Point] = set()
 
@@ -779,12 +789,18 @@ class _Watch:
     ) -> bool:
         # We can turn before the points for a laser shot appear.
         previous, self.facing = self.facing, facing
-        self.now += self.speed
+        # A laser hit stops the other insects while the points are on
+        # screen. The pilot can still fly or hit a hot wall.
+        if self.pause:
+            self.pause -= 1
+        else:
+            self.now += self.speed
         alarm = hit
         if self.gate:
             self.gate.observe(image)
             alarm |= self.gate.uncertain
         if hit:
+            self.pause = 4
             for band, track in list(self.tracks.items()):
                 u, v = track.at(self.now)
                 dx = u - here[0]
@@ -822,6 +838,7 @@ class _Query(NamedTuple):
     start: int
     survey: bool
     speed: int
+    pause: int
     sightings: tuple[tuple[int, _Track, int], ...]
     widths: tuple[int, ...]
     blast: _Blast | None
@@ -873,7 +890,7 @@ class _Encounter:
 
     def __init__(self, query: _Query, air: _Airspace) -> None:
         self.query, self.air = query, air
-        times = query.speed * np.arange(55)
+        times = query.speed * np.maximum(0, np.arange(55) - query.pause)
         self.bugs = {
             band: _trail(phase + times, track)
             for band, track, phase in query.sightings
@@ -936,7 +953,7 @@ class _Encounter:
             ))
             graze = alive * np.maximum(0, 3 - gap)
             cost = np.where(
-                alive & (gap < 0), np.inf, cost + (2 * graze - 4 * hit) / 7.5
+                alive & (gap < 0), np.inf, cost + (2 * graze**2 - 4 * hit) / 7.5
             )
         return (end << 4) | kills | (side > 0), np.asarray(cost)
 
@@ -999,7 +1016,7 @@ def _backtrack(
 
 def _search(goal: _Stop, flight: _Encounter, *, detour: bool) -> _Plan:
     # Beam search over flight paths about three seconds long.
-    survey = flight.query.survey
+    survey = flight.query.survey or detour
     states = np.array([flight.query.start], np.int32)
     price = np.zeros(1, np.float32)
     layers: list[tuple[np.ndarray, np.ndarray]] = []
@@ -1069,7 +1086,13 @@ def _search(goal: _Stop, flight: _Encounter, *, detour: bool) -> _Plan:
         else:
             key = step if flight.bugs else body
         ranked = valid[np.argsort(value[valid], kind="stable")]
-        if detour:
+        if goal.plant:
+            # It can take several decisions of uninterrupted thrust or
+            # braking before the suit visibly rises or falls.
+            keep_rotor = (body[ranked] >> 4) & 15
+            first = np.unique(keep_rotor, return_index=True)[1]
+            ranked = np.r_[ranked[np.sort(first)], ranked]
+        elif detour:
             # Keep some routes by time remaining, too. Otherwise
             # they can all end up hovering before a hot spot.
             early = valid[np.lexsort((cost[valid], remain[valid]))]
@@ -1123,18 +1146,26 @@ _FORKS = {
     11: {3: _Note("0"), 6: _Note("^3")},
     12: {2: _Note("0", watch=False)},
     13: {6: _Note("0"), 8: _Note("1c"), 11: _Note("0")},
+    14: {5: _Note("1")},
     15: {2: _Note("0"), 9: _Note("1"), 14: _Note(watch=False)},
     16: {5: _Note("0"), 6: _Note(watch=False)},
     17: {4: _Note("0l")},
     18: {
         1: _Note("0c"),
-        2: _Note("0", watch=False),
+        2: _Note("3"),
+        3: _Note("1"),
         4: _Note("0c", watch=False),
         7: _Note("0l"),
         11: _Note("^3"),
     },
     19: {2: _Note("0"), 16: _Note(rise=True)},
-    20: {3: _Note("0c"), 4: _Note("0l"), 8: _Note("1l"), 14: _Note(rise=True)},
+    20: {
+        3: _Note("0c"),
+        4: _Note("0l"),
+        8: _Note("1l"),
+        9: _Note(watch=False),
+        14: _Note(rise=True),
+    },
 }
 
 
@@ -1249,7 +1280,8 @@ class Hero(Atari):
             if candidate is None:
                 return False
             path = candidate
-        self._watch = _Watch(path.cave, self._mine)
+        elapsed = len(self._pending) if self._crossing else None
+        self._watch = _Watch(path.cave, self._mine, elapsed)
         self._crossing = False
         self._use(path)
         return True
@@ -1350,9 +1382,6 @@ class Hero(Atari):
             best = int((error + abs(spin - rotor) / 64).argmin())
             if not error[best]:
                 rotor = int(spin[best])
-                self._path = ()
-        if apart[k]:
-            self._path = ()
         if dx and lean in (1, 2) and a % 4:
             lean = 3 if dx > 0 else 0
         self._pose = _pack(a, b, rotor, lean)
@@ -1378,9 +1407,12 @@ class Hero(Atari):
             self._pending.clear()
             if self._crossing:
                 return False
+        prediction = self._pose
         self._check_position(
             obs[-1], drift, origin if self._map is was else None, 4 - pause
         )
+        if prediction != self._pose:
+            self._path = ()
         return True
 
     def _plan(self, tick: int) -> tuple[int, ...]:
@@ -1390,6 +1422,7 @@ class Hero(Atari):
             (self._pose << 4) | int(self._facing > 0),
             self._map.survey,
             w.speed,
+            w.pause,
             bugs,
             w.gate.forecast() if w.gate else (),
             self._blast,
@@ -1419,6 +1452,7 @@ class Hero(Atari):
             self._path = self._plan(tick)
         if (
             self._divider is not None
+            and not self._lost
             and not self._path
             and not self._blast
             and self._goal.reached(self._pose)
@@ -1432,10 +1466,10 @@ class Hero(Atari):
                 return DOWN
 
         w = self._watch
-        ledge, look = 17, 3
+        ledge, look = 17, max(0, 3 - len(w.tracks))
         if self._mine >= 13:
             ledge = 21
-            if 1 not in w.tracks and self._map.cave.hot.any():
+            if 1 not in w.tracks and w.gate is not None:
                 look = 9
         if (
             self._map.survey
@@ -1457,7 +1491,8 @@ class Hero(Atari):
         self._facing = int(_STEER[self._button]) or self._facing
         x, y = at
         if self._map.survey:
-            targets = (t.target(w.now + w.speed) for t in w.tracks.values())
+            when = w.now if w.pause else w.now + w.speed
+            targets = (t.target(when) for t in w.tracks.values())
             shoot = any(
                 3 < (u - x) * self._facing <= 24 and abs(y + 4 - v) < 10
                 for u, v in targets
