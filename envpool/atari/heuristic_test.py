@@ -129,6 +129,7 @@ from envpool.atari.heuristic import (
     Turmoil,
     Tutankham,
     UpNDown,
+    Venture,
     VideoCheckers,
     VideoChess,
     VideoCube,
@@ -506,6 +507,12 @@ def _next_phase(obs: np.ndarray) -> bool:
     # the digit the center stroke dims and the right one lights up.
     one, two = obs[[0, -1], 72, 43:45]
     return bool(one[0] > 170 > one[1] and two[0] < 165 < two[1])
+
+
+def _cleared_blue_floor(obs: np.ndarray) -> bool:
+    """After the eighth treasure, the blue hallway switches to pink."""
+    walls = obs[:, 10:72]
+    return bool((walls[0] == 85).sum() > 200 and (walls[-1] == 95).sum() > 200)
 
 
 def _back_at_the_wedding(obs: np.ndarray) -> bool:
@@ -1139,6 +1146,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             # With 12 NOOPs a barrel rolls over the top of the ladder.
             (DonkeyKong, _rivet_board, 4300, 390, (0, 38088)),
             (Krull, _back_at_the_wedding, 4700, 1520, (1002, 8347)),
+            (Venture, _cleared_blue_floor, 2600, 2850),
             # No-FIRE wait 8 left an egg. Default wait 26 lost its first race.
             (Alien, _collected_bonus, 2700, 1700, (37813, 19793)),
             noop_max=30,

@@ -48,6 +48,24 @@ def with_fire(command: int) -> int:
     return command + 8 if command < UF else command
 
 
+_DIRECTIONS_BY_NAME = dict(
+    zip(("U", "R", "L", "D", "UR", "UL", "DR", "DL"), EIGHT_WAY, strict=True)
+)
+_BUTTONS = {
+    **_DIRECTIONS_BY_NAME,
+    **{key + "F": with_fire(d) for key, d in _DIRECTIONS_BY_NAME.items()},
+    "N": NOOP,
+    "F": FIRE,
+}
+
+
+def walk(path: str) -> Iterator[int]:
+    """Expand holds like ``L5 UF2`` into one button press per decision."""
+    for hold in path.split():
+        key = hold.rstrip("0123456789")
+        yield from repeat(_BUTTONS[key], int(hold[len(key) :]))
+
+
 def move_wrapped_cursor(
     here: int,
     there: int,

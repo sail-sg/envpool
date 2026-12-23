@@ -102,6 +102,7 @@ from envpool.atari._turmoil import Turmoil
 from envpool.atari._turret import DemonAttack, Galaxian
 from envpool.atari._tutankham import Tutankham
 from envpool.atari._up_n_down import UpNDown
+from envpool.atari._venture import Venture
 from envpool.atari._video_cube import VideoCube
 from envpool.atari._video_pinball import VideoPinball
 from envpool.atari._wizard_of_wor import WizardOfWor
@@ -207,4 +208,5 @@ GAMES: tuple[type[Atari], ...] = (
     BattleZone,
     Jamesbond,
     YarsRevenge,
+    Venture,
 )
