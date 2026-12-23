@@ -1117,10 +1117,16 @@ hooked each ball four game frames earlier. I tried replaying the
 exact EnvPool button presses, then bowling the two bonus balls.
 That also scored 300.
 
-With the default reset, the first ball is already in play.
-I tried both hooks on each individual game frame of its
-flight, as well as straight. After 9–24 startup frames you're
-stuck with a spare at best. That costs ten points up front.
+If you get **257** instead, look at the first frame on your
+scorecard. With the default reset, FIRE has already served the
+ball. After 9–24 startup frames, the best we can steer it to is
+nine pins. Picking up the spare gives us 20 in the first frame,
+then we can follow the 267 line the rest of the way.
+
+That assumes one hook per ball. I tried both sticks, going
+straight and hooking either way on every individual TV frame.
+Even trying a second hook on a near miss left at least one pin.
+Check the frame number too. Are you looking at a fresh rack?
 
 Set `use_fire_reset=False` and you can get 267 on **all 31**
 openings with 0–30 startup frames.
