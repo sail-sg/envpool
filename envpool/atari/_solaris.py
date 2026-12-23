@@ -37,7 +37,8 @@ _ICONS = (
     "0008eb9dff9deb08 009cb6e703081c08 000e18181c4e261c"
 )
 _UNKNOWN = len(_ICONS.split())
-_EMPTY, _CURSOR, _FLEET, _FUEL, _RESCUE = 1, 2, 5, 6, 9
+_EMPTY, _CURSOR, _FUEL, _RESCUE = 1, 2, 6, 9
+_FLEETS = (4, 5)
 _N, _S, _E, _W = (2, 0), (2, 7), (5, 3), (0, 3)
 _GATES = (_N, _S, _E, _W)
 _STEPS = ((0, 1), (1, 0), (0, -1), (-1, 0))
@@ -45,9 +46,9 @@ _STEPS = ((0, 1), (1, 0), (0, -1), (-1, 0))
 _WEST = ((17, _W), (59, _N))
 _TRIPS = (
     ((17, _E), (59, (0, 1))),
+    ((17, _N), (68, (0, 4))),
     (*_WEST, (132, (4, 7))),
     (*_WEST, (132, (4, 2))),
-    ((17, _N), (68, (0, 4))),
 )
 _BACK = {59: (_E, _W), 132: (_S,), 68: (_S,), 43: (_N,)}
 # Scanner's seven internal horizontal grid lines, in the 84-pixel image.
@@ -142,7 +143,8 @@ def _contacts(f: np.ndarray, self_x: float) -> Iterator[_Contact]:
                 continue
             x = (i + 0.5 * w) * 160 / 84
             y = (j + 10 + 0.5 * h) * 2.5
-            if abs(y - 146) < 9 and abs(x - self_x) < 9:
+            # The thruster flickers several rows behind the hull.
+            if 137 < y < 162 and abs(x - self_x) < 9:
                 continue
             view = shade[j : j + h, i : i + w]
             if abs(view.sum()) < 90:
@@ -378,12 +380,11 @@ class Solaris(Atari):
         gap = self._aim - (x + 4 * self._v)
         turn = int(gap > 2) - int(gap < -2)
         turn = int(turns[np.argmin(abs(turns - turn) + 9 * risk)])
-        brake = not surface or (
-            rescue and abs(x - self._aim) > 10 and t - self._seen < 4
-        )
+        # Slow down so we have time to line up with a passenger.
+        brake = not surface or rescue
         # Fly faster in these battles, where the enemies can otherwise
         # come at us one at a time until we're out of fuel.
-        accelerate = self._kind == _FLEET and np.max(risk) <= 0.5
+        accelerate = self._kind in _FLEETS and np.max(risk) <= 0.5
         key = direction(turn, -1 if accelerate else int(brake))
         # At a filling station, firing can end the stop before we've refueled.
         docked = surface and not rescue and _fuel(f) <= 14

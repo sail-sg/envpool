@@ -58,6 +58,145 @@ def _bitmap(mask: np.ndarray) -> int:
     return int.from_bytes(np.packbits(mask, bitorder="little"), "little")
 
 
+class Aisles:
+    """Plan routes and estimate the chance of meeting an enemy along each aisle."""
+
+    def __init__(
+        self,
+        junctions: np.ndarray,
+        x: np.ndarray,
+        y: np.ndarray,
+        xscale: float,
+        tick: int,
+        lookahead: int,
+        reach: int = 2,
+    ) -> None:
+        """Build from north, east, south and west neighbors (-1 at a wall).
+
+        Distances are in TV lines, after scaling horizontal displacements
+        by xscale to account for the players' relative speed along the
+        two axes. Adjacent sites are an integer multiple of tick apart.
+        """
+        self.open = (junctions >= 0).any(1)
+        start, toward = np.nonzero(junctions >= 0)
+        self.heading = toward
+        self.dest = junctions[start, toward]
+        self._x, self._y = x[start], y[start]
+        self._xscale = xscale
+        self._unit = np.array([(0, -1), (1, 0), (0, 1), (-1, 0)])[toward]
+        self._tick = tick
+        self._lookahead = lookahead
+
+        dx = (x[self.dest] - self._x + 80) % 160 - 80
+        lengths = abs(dx) * xscale + abs(y[self.dest] - self._y)
+        self.length: np.ndarray = lengths.astype(np.int16)
+        edges = np.full_like(junctions, -1)
+        edges[start, toward] = np.arange(len(start))
+        self.reverse = edges[self.dest, (toward + 2) % 4]
+        dead_end = (junctions >= 0).sum(1) == 1
+
+        costs = np.full((len(x), len(x)), 10000, np.int16)
+        costs[start, self.dest] = self.length
+        np.fill_diagonal(costs, 0)
+        for row in np.flatnonzero(self.open):
+            np.minimum(costs, costs[row] + costs[:, row, None], out=costs)
+        self.dist = costs
+
+        # At a junction an enemy chooses any exit but the way it came.
+        dt = self.length // tick
+        choices = edges[self.dest]
+        legal = (choices >= 0) & (
+            (choices != self.reverse[:, None]) | dead_end[self.dest, None]
+        )
+        self._successors = np.where(legal, choices, -1)
+        probability = legal / legal.sum(1, keepdims=True)
+        mass = np.zeros((49, len(start), len(x)), np.float32)
+        mass[dt, np.arange(len(start)), self.dest] = 1
+        for t in range(1, len(mass)):
+            for j in range(4):
+                prior = mass[np.maximum(0, t - dt), choices[:, j]]
+                mass[t] += prior * probability[:, j, None]
+        mass[0, np.arange(len(start)), start] = 1
+        # Contact is possible when we get there up to a tile early
+        # or late. Include encounters midway along a corridor.
+        halo = mass.copy()
+        for offset in range(1, reach + 1):
+            halo[offset:] += mass[:-offset]
+            halo[:-offset] += mass[offset:]
+        np.minimum(halo, 1, out=halo)
+        halo *= 255
+        self.contact = halo.astype(np.uint8)
+
+        self._walks: dict[int, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
+
+    def locate(
+        self, x: np.ndarray, y: np.ndarray, h: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Project a sprite onto the nearest aisle, favoring its heading."""
+        dx = ((x[..., None] - self._x + 80) % 160 - 80) * self._xscale
+        dy = y[..., None] - self._y
+        vx, vy = self._unit.T
+        along = dx * vx + dy * vy
+        d = np.clip(along, 0, self.length)
+        cost = abs(along - d) + abs(dx * vy - dy * vx)
+        edge = (cost + 2 * (self.heading != h[..., None])).argmin(-1)
+        return edge, np.take_along_axis(d, edge[..., None], -1)[..., 0]
+
+    def encounters(
+        self,
+        sites: np.ndarray,
+        travel: np.ndarray,
+        edges: np.ndarray,
+        used: np.ndarray,
+        reverse: np.ndarray,
+    ) -> np.ndarray:
+        """Forecast encounters at each site on our candidate routes.
+
+        Start each enemy partway along its last observed edge. By the
+        time we reach a site it will have traveled another `travel` TV
+        lines. If it might be going the other way (probability `reverse`),
+        consider both headings.
+        """
+
+        def chance(aisle: np.ndarray, offset: np.ndarray) -> np.ndarray:
+            passed = travel + offset[:, None, None]
+            tick = (
+                (passed / self._tick)
+                .round()
+                .astype(int)
+                .clip(0, len(self.contact) - 1)
+            )
+            mass = self.contact[tick, aisle[:, None, None], sites]
+            return mass.astype(np.float32) * (1 / 255.0)
+
+        forward = chance(edges, used)
+        back = chance(self.reverse[edges], self.length[edges] - used)
+        weight = reverse[:, None, None]
+        both: np.ndarray = forward * (1 - weight) + back * weight
+        return both
+
+    def routes(
+        self, edge: int, used: float
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Return walks starting in either direction along the edge."""
+        if edge not in self._walks:
+            paths = walks(
+                self._successors,
+                [edge, int(self.reverse[edge])],
+                self._lookahead,
+            )
+            self._walks[edge] = (
+                paths,
+                first_visits(self.dest[paths]),
+                self.length[paths].cumsum(1),
+            )
+        directions, fresh, lengths = self._walks[edge]
+        already = np.where(
+            directions[:, 0] == edge, used, self.length[edge] - used
+        )
+        return directions, fresh, lengths - already[:, None]
+
+
 class Links:
     """One-step connections such as stairs or tunnels."""
 
@@ -87,9 +226,13 @@ _BITS = [tuple(k for k in range(8) if depth & (1 << k)) for depth in range(256)]
 
 
 def distances(
-    space: np.ndarray, goal: np.ndarray, links: Links | None = None
+    space: np.ndarray,
+    goal: np.ndarray,
+    links: Links | None = None,
+    *,
+    diagonal: bool = True,
 ) -> np.ndarray:
-    """Count eight-way steps to the nearest goal, up to 254.
+    """Count four- or eight-way steps to the nearest goal, up to 254.
 
     Use boolean masks with a closed border so the shifts below can't wrap
     around the map. Unreachable cells have distance 255.
@@ -106,7 +249,8 @@ def distances(
             saved[bit] |= front
         free ^= front
         span = front >> 1 | front | front << 1
-        neighbors = span >> stride | span | span << stride
+        sides = span if diagonal else front
+        neighbors = sides >> stride | span | sides << stride
         if links is not None:
             neighbors |= links.predecessors(front)
         front = neighbors & free

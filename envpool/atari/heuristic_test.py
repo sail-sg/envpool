@@ -31,12 +31,15 @@ from envpool.atari._vision import (
     boxes,
     coverage,
     print_glyphs,
+    print_tiles,
     read_display,
     spans,
 )
+from envpool.atari._yars_revenge import FIVE_TO_NINE
 from envpool.atari.heuristic import (
     Adventure,
     AirRaid,
+    Alien,
     Amidar,
     Assault,
     Asterix,
@@ -46,6 +49,7 @@ from envpool.atari.heuristic import (
     Atlantis2,
     Backgammon,
     BasicMath,
+    BattleZone,
     BeamRider,
     Blackjack,
     Bowling,
@@ -58,6 +62,7 @@ from envpool.atari.heuristic import (
     ChopperCommand,
     CrazyClimber,
     Crossbow,
+    Darkchambers,
     Defender,
     DemonAttack,
     DonkeyKong,
@@ -67,6 +72,7 @@ from envpool.atari.heuristic import (
     Enduro,
     Entombed,
     Et,
+    FishingDerby,
     FlagCapture,
     Freeway,
     Frogger,
@@ -77,8 +83,12 @@ from envpool.atari.heuristic import (
     Hangman,
     HauntedHouse,
     HumanCannonball,
+    IceHockey,
+    Jamesbond,
     JourneyEscape,
+    Kaboom,
     Kangaroo,
+    KeystoneKapers,
     KingKong,
     Koolaid,
     Krull,
@@ -117,6 +127,7 @@ from envpool.atari.heuristic import (
     TimePilot,
     Trondead,
     Turmoil,
+    Tutankham,
     UpNDown,
     VideoCheckers,
     VideoChess,
@@ -124,6 +135,7 @@ from envpool.atari.heuristic import (
     VideoPinball,
     WizardOfWor,
     WordZapper,
+    YarsRevenge,
     Zaxxon,
 )
 from envpool.heuristic import Episode, rollout
@@ -209,6 +221,36 @@ def _ten_to_zero(first: np.ndarray, last: np.ndarray) -> bool:
     want = _ink(first)[6:21]
     want[:, 104:108] = True
     return np.array_equal(want, _ink(last)[6:21])
+
+
+def _anglers(first: np.ndarray, last: np.ndarray) -> tuple[int, int]:
+    red, _, blue = last.transpose(2, 0, 1)
+    scores = read_display(
+        red > blue, 8, 40, 48, 104, 112, extra={"183878181818187e": "1"}
+    )
+    return int(scores[:2]), int(scores[2:])
+
+
+def _lead(_first: np.ndarray, last: np.ndarray) -> int:
+    ink = _ink(last)
+    home, away = (int(read_display(ink, 14, x, x + 9)) for x in (36, 100))
+    return home - away
+
+
+def _in_custody(_first: np.ndarray, last: np.ndarray) -> bool:
+    # Find the officer's blue uniform against the prisoner's stripes.
+    # At the middle stripe his hand reaches two pixels further in.
+    red, green, blue = last[84:].transpose(2, 0, 1)
+    white = (red == green) & (red == blue) & (red >= 180)
+    uniform = (green > red) & (blue > green)
+    touch = white[:, :-1] & uniform[:, 1:]
+    return bool((touch[:-4, 2:] & touch[2:-2, :-2] & touch[4:, 2:]).any())
+
+
+def _buckets_left(_first: np.ndarray, last: np.ndarray) -> int:
+    # Gold staves. The sprays of water above them are blue.
+    red, green, blue = last[[155, 171, 187]].transpose(2, 0, 1)
+    return int(((red == green) & (red > blue)).any(1).sum())
 
 
 def _boxing_result(first: np.ndarray, last: np.ndarray) -> tuple[str, str]:
@@ -484,6 +526,26 @@ def _shields_intact(obs: np.ndarray) -> bool:
     return bool(f[65, 45] >= 48 and f[75, 44] > 10 and not f[75, 47])
 
 
+def _reserve_tank(obs: np.ndarray) -> bool:
+    """See a tank added to the reserve below the score."""
+    # Only the treads are drawn on this line. Each tank adds 243 or
+    # 244 to the sum. Ignore the initial drawing of the row.
+    before, after = obs[[0, -1], 77].sum(axis=1, dtype=int)
+    return bool(before > 0 and after - before > 200)
+
+
+_YAR_COUNTER = print_tiles(FIVE_TO_NINE, np.array([95, 95]), np.array([73, 74]))
+
+
+def _earned_yar(obs: np.ndarray) -> bool:
+    """Read at least five reserves on the card between fights."""
+    f = obs[-1]
+    if f[:, :15].any() or f[:, 65:].any():
+        return False
+    i, j, ink = _YAR_COUNTER
+    return bool(np.min(abs(f[i, j][:, None] - ink).sum((2, 3))) <= 4)
+
+
 def _picked_up_survivor(obs: np.ndarray) -> bool:
     # Each blue ship adds 93 to this scanline of the brown HUD.
     slots = obs[[0, -1], 77, 5:16]
@@ -494,6 +556,30 @@ def _picked_up_survivor(obs: np.ndarray) -> bool:
         and after == before + 93
         and np.count_nonzero(obs[-1, 42:65] == 63) >= 500  # Purple planet.
     )
+
+
+def _collected_bonus(obs: np.ndarray) -> bool:
+    """Look above the last lane. The prize is gone and the player is there."""
+    f = obs[-1]
+    return bool(
+        f[16, 6] == 0 and not f[7, 40:45].any() and f[11, 40:45].max() > 75
+    )
+
+
+def _unlocked_while_armed(obs: np.ndarray) -> bool:
+    """Spend a key at a locked door while carrying the extra gun."""
+    # Check the gun against the black inventory bar to exclude title cards.
+    bar = obs[:, 65]
+    if not (np.all(bar[:, 9] > 110) and not np.any(bar[:, 47])):
+        return False
+    key = obs[:, 65:70, 52].sum(axis=1)
+    return bool(key[0] > 70 and key[-1] <= 70)
+
+
+def _second_tomb(obs: np.ndarray) -> bool:
+    """Entered the red passages, beyond the relic in the first tomb."""
+    f = obs[-1]
+    return bool(f[7, 50] == 111 and np.count_nonzero(f[17:67] == 44) > 500)
 
 
 def _airlifted(obs: np.ndarray) -> bool:
@@ -1028,6 +1114,8 @@ class AtariHeuristicTest(parameterized.TestCase):
             (Phoenix, _pilot_down, 6520, 1120),
             (BeamRider, _three_spares, 440, 640),
             (TimePilot, _year_1940, 3800, 450),
+            (Darkchambers, _unlocked_while_armed, 1150, 2550),
+            (Tutankham, _second_tomb, 240, 850),
             (SirLancelot, _red_castle, 13_500, 460),
             (Pacman, _four_pacmen, 1286, 980),
             (Kangaroo, _third_tree, 3600, 950),
@@ -1040,7 +1128,9 @@ class AtariHeuristicTest(parameterized.TestCase):
             (UpNDown, _fourth_flag, (2800, 3500), 720, (17974, 16838)),
             (MarioBros, _next_phase, 2400, 280),
             (LaserGates, _shields_intact, 1600, 480),
-            (Solaris, _picked_up_survivor, 8000, 1280),
+            (Solaris, _picked_up_survivor, 8000, 2048),
+            (YarsRevenge, _earned_yar, 6000, 136),
+            (BattleZone, _reserve_tank, 50_000, 2336, (1, 92482)),
         ),
         *_players(
             # With 19 opening NOOPs, the last segment disappears
@@ -1049,6 +1139,8 @@ class AtariHeuristicTest(parameterized.TestCase):
             # With 12 NOOPs a barrel rolls over the top of the ladder.
             (DonkeyKong, _rivet_board, 4300, 390, (0, 38088)),
             (Krull, _back_at_the_wedding, 4700, 1520, (1002, 8347)),
+            # No-FIRE wait 8 left an egg. Default wait 26 lost its first race.
+            (Alien, _collected_bonus, 2700, 1700, (37813, 19793)),
             noop_max=30,
         ),
     )
@@ -1408,6 +1500,19 @@ class AtariHeuristicTest(parameterized.TestCase):
             (Tennis, 2, 24, ("00", "60"), _set_score),
             (Surround, 2, 10, True, _ten_to_zero),
             (Boxing, 2, 100, (" 0", "K0"), _boxing_result),
+            # First to 99 wins. The last point is paid but isn't on
+            # the board yet. Return is the final margin of victory.
+            (
+                FishingDerby,
+                16838,  # The previous angler lost by one point here.
+                (3, 99),
+                lambda run: (98, 99 - run.score),
+                _anglers,
+            ),
+            (IceHockey, 29, (1, np.inf), lambda run: run.score, _lead, 120),
+            (KeystoneKapers, 29, (1000, np.inf), True, _in_custody, 665),
+            # Forty catches at four points each finish the fourth wave.
+            (Kaboom, 2, (300, np.inf), 3, _buckets_left, 495),
             (Freeway, 1590, 34, 34, _crossings),
             (Frogger, 1, (630, np.inf), (True, 4), _second_road, 710),
             # On the third reset the computer can play first.
@@ -1466,7 +1571,8 @@ class AtariHeuristicTest(parameterized.TestCase):
 
         def judge(run: Episode, first: np.ndarray, last: np.ndarray) -> None:
             assert read is not None
-            self.assertEqual(read(first, last), expected, str(run))
+            finish = expected(run) if callable(expected) else expected
+            self.assertEqual(read(first, last), finish, str(run))
 
         runs = check_heuristic(
             policy,
@@ -1482,6 +1588,41 @@ class AtariHeuristicTest(parameterized.TestCase):
             self.assertEqual(
                 run.outcome, outcome if read else expected, str(run)
             )
+
+    @parameterized.named_parameters(*_players((Jamesbond,)))
+    def test_bond_missions(self, player: Jamesbond) -> None:
+        """Rescue Anya, then check a game that continues."""
+        seas: list[list[int]] = [[], [], []]
+        first = [0, 0, 0]
+
+        def watch(step: GymnasiumStepReturn) -> None:
+            obs, rewards, *_, info = step
+            for frames, award, slot in zip(
+                obs, rewards, info["env_id"], strict=True
+            ):
+                # The rating and title overwrite the score after a win.
+                if len(seas[slot]) < 3:
+                    first[slot] += int(award)
+                if 5000 <= award < 6000:
+                    # The oldest picture still shows the sea before the
+                    # payout. The rating screen by itself can be a loss.
+                    water = np.bincount(frames[0, 60, 5:])
+                    seas[slot].append(int(water.argmax()))
+
+        # Wait 4 lost its last car when we fired without aiming.
+        # Wait 27 wins, starts again and earns a fourth mission payout
+        # on the last step. This catches getting stuck on the title screen.
+        check_heuristic(
+            player,
+            (12438, 36517),
+            max_episode_steps=5203,
+            record_step=watch,
+        )
+        missions = [64, 41, 60]
+        for score, stages in zip(first, seas, strict=True):
+            self.assertEqual(stages[:3], missions)
+            self.assertGreaterEqual(score, 21_000)
+        self.assertEqual(seas[2][:4], [*missions, 64])
 
     def test_break_the_bank(self) -> None:
         """Place the bet that used to get stuck six chips from winning."""

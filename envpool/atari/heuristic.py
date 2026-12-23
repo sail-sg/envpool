@@ -16,6 +16,7 @@
 
 from envpool.atari._adventure import Adventure
 from envpool.atari._air_raid import AirRaid
+from envpool.atari._alien import Alien
 from envpool.atari._amidar import Amidar
 from envpool.atari._assault import Assault
 from envpool.atari._asterix import Asterix
@@ -23,6 +24,7 @@ from envpool.atari._asteroids import Asteroids
 from envpool.atari._atlantis import Atlantis, Atlantis2
 from envpool.atari._backgammon import Backgammon
 from envpool.atari._basketball import DoubleDunk
+from envpool.atari._battle_zone import BattleZone
 from envpool.atari._beam_rider import BeamRider
 from envpool.atari._board import TicTacToe3d
 from envpool.atari._bowling import Bowling
@@ -39,6 +41,7 @@ from envpool.atari._controller import Atari
 from envpool.atari._crazy_climber import CrazyClimber
 from envpool.atari._crossbow import Crossbow
 from envpool.atari._cubes import Qbert
+from envpool.atari._darkchambers import Darkchambers
 from envpool.atari._defender import Defender
 from envpool.atari._detective import PrivateEye
 from envpool.atari._discs import Trondead
@@ -48,6 +51,7 @@ from envpool.atari._earthworld import Earthworld
 from envpool.atari._elevator_action import ElevatorAction
 from envpool.atari._entombed import Entombed
 from envpool.atari._et import Et
+from envpool.atari._fishing_derby import FishingDerby
 from envpool.atari._flags import FlagCapture
 from envpool.atari._freeway import Freeway
 from envpool.atari._frogger import Frogger
@@ -57,9 +61,13 @@ from envpool.atari._gopher import Gopher
 from envpool.atari._gravitar import Gravitar
 from envpool.atari._gunnery import SpaceWar
 from envpool.atari._haunted import HauntedHouse
+from envpool.atari._ice_hockey import IceHockey
 from envpool.atari._invaders import SpaceInvaders
+from envpool.atari._jamesbond import Jamesbond
 from envpool.atari._journey import JourneyEscape
+from envpool.atari._kaboom import Kaboom
 from envpool.atari._kangaroo import Kangaroo
+from envpool.atari._keystone_kapers import KeystoneKapers
 from envpool.atari._king_kong import KingKong
 from envpool.atari._koolaid import Koolaid
 from envpool.atari._krull import Krull
@@ -92,10 +100,12 @@ from envpool.atari._tetris import Tetris
 from envpool.atari._time_pilot import TimePilot
 from envpool.atari._turmoil import Turmoil
 from envpool.atari._turret import DemonAttack, Galaxian
+from envpool.atari._tutankham import Tutankham
 from envpool.atari._up_n_down import UpNDown
 from envpool.atari._video_cube import VideoCube
 from envpool.atari._video_pinball import VideoPinball
 from envpool.atari._wizard_of_wor import WizardOfWor
+from envpool.atari._yars_revenge import YarsRevenge
 from envpool.atari._zaxxon import Zaxxon
 
 GAMES: tuple[type[Atari], ...] = (
@@ -145,6 +155,7 @@ GAMES: tuple[type[Atari], ...] = (
     Casino,
     JourneyEscape,
     AirRaid,
+    Alien,
     KingKong,
     MrDo,
     Pooyan,
@@ -162,6 +173,7 @@ GAMES: tuple[type[Atari], ...] = (
     StarGunner,
     KungFuMaster,
     Defender,
+    Darkchambers,
     DemonAttack,
     Asteroids,
     Galaxian,
@@ -169,6 +181,7 @@ GAMES: tuple[type[Atari], ...] = (
     Koolaid,
     BeamRider,
     TimePilot,
+    Tutankham,
     Centipede,
     SirLancelot,
     DonkeyKong,
@@ -187,4 +200,11 @@ GAMES: tuple[type[Atari], ...] = (
     Et,
     CrazyClimber,
     Solaris,
+    FishingDerby,
+    IceHockey,
+    KeystoneKapers,
+    Kaboom,
+    BattleZone,
+    Jamesbond,
+    YarsRevenge,
 )

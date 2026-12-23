@@ -169,15 +169,30 @@ def _pair(high: np.ndarray, low: np.ndarray) -> np.ndarray:
 _ROUNDING = 0.53
 
 
+def _bounds(values: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    lo = np.ceil(values - _ROUNDING).clip(0, 255).astype(np.uint8)
+    hi = np.floor(values + _ROUNDING).clip(0, 255).astype(np.uint8)
+    return lo, hi
+
+
 def roundings(values: np.ndarray) -> np.ndarray:
     """Enumerate readings of a few pixels, allowing rounding in either direction."""
-    pixels = values[:, None, :]
-    readings = np.where(
-        list(product((True, False), repeat=values.shape[1])),
-        np.ceil(pixels - _ROUNDING),
-        np.floor(pixels + _ROUNDING),
-    )
-    return readings.clip(0, 255).astype(np.uint8)
+    lo, hi = _bounds(values)
+    choices = list(product((True, False), repeat=values.shape[1]))
+    return np.where(choices, lo[:, None], hi[:, None])
+
+
+def _readings(values: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Distinct probe readings and the stamp each came from."""
+    readings, high = _bounds(values)
+    ids = np.arange(len(readings))
+    for j in range(values.shape[1]):
+        both = readings[:, j] != high[ids, j]
+        other = readings[both]
+        other[:, j] = high[ids[both], j]
+        readings = np.concatenate((readings, other))
+        ids = np.concatenate((ids, ids[both]))
+    return readings, ids
 
 
 Cell = tuple[int, int, str, np.ndarray]
@@ -286,10 +301,10 @@ class SpriteLocator:
             for y, x in (divmod(i, w) for i in chosen)
         ]
 
-        probes = roundings(self.stamps[:, chosen])
+        probes, ids = _readings(self.stamps[:, chosen])
         codes = probes.astype(np.int64) @ (256 ** np.arange(3, -1, -1))
         n = len(self.stamps)
-        entries = codes * n + np.arange(n)[:, None]
+        entries = codes * n + ids
         varied = np.ptp(probes, axis=-1) > 0
         self.keys, self.ids = divmod(np.unique(entries[varied]), n)
         self.starts = np.zeros(65536, bool)
@@ -357,20 +372,24 @@ def phase_detector(
     return phase
 
 
+def _reduce_rows(rows: np.ndarray, size: int, op: np.ufunc) -> np.ndarray:
+    if size <= 1:
+        return rows
+    n, odd = divmod(size, 2)
+    half = _reduce_rows(rows, n, op)
+    pairs = op(half[:-n], half[n:])
+    # For an odd window, take one more row from the original image.
+    return op(pairs[:-1], rows[2 * n :]) if odd else pairs
+
+
 def window_reduce(
     pixels: np.ndarray, height: int, width: int, op: np.ufunc
 ) -> np.ndarray:
-    """Reduce overlapping windows of power-of-two size in logarithmic passes."""
-    for axis, size in enumerate((height, width)):
-        shift = 1
-        while shift < size:
-            pixels = (
-                op(pixels[:-shift], pixels[shift:])
-                if axis == 0
-                else op(pixels[:, :-shift], pixels[:, shift:])
-            )
-            shift *= 2
-    return pixels
+    """Reduce each overlapping rectangle in logarithmic passes."""
+    rows = _reduce_rows(pixels, height, op)
+    if width == 1:
+        return rows
+    return _reduce_rows(rows.swapaxes(0, 1), width, op).swapaxes(0, 1)
 
 
 def spans(mask: np.ndarray) -> np.ndarray:

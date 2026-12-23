@@ -33,7 +33,7 @@ from envpool.atari._controller import (
     UP,
     Atari,
 )
-from envpool.atari._paths import first_visits, walks
+from envpool.atari._paths import Aisles
 from envpool.atari._vision import groups
 
 # At the seam between the two halves of the screen, there is an extra
@@ -47,7 +47,6 @@ _MIRROR = _INDEX.reshape(-1, _WIDTH)[:, ::-1].ravel()
 _LAIR = (_CY > 56) & (_CY < 104) & (abs(_CX - 80) < 17)
 _LAYOUT = _INDEX.reshape(len(_Y), -1)
 _DIRS = (UP, RIGHT, DOWN, LEFT)
-_STEPS = np.array([(0, -1), (1, 0), (0, 1), (-1, 0)])
 _NEXT = np.stack(
     [
         np.roll(_LAYOUT, -d, axis).ravel()
@@ -57,94 +56,23 @@ _NEXT = np.stack(
 )
 _DX = (_CX[_NEXT] - _CX[:, None] + 80) % 160 - 80
 _DY = _CY[_NEXT] - _CY[:, None]
-_LENGTH = abs(_DX) * 1.5 + abs(_DY)
 _MID_X, _MID_Y = ((_CX[:, None] + _DX * 0.5) % 160), (_CY[:, None] + _DY * 0.5)
 _POWER = np.isin(_CY, [20, 152]) & np.isin(_CX, [10, 150])
 _INF = 10000
 _DISCOUNT = 0.95 ** np.arange(14)
 
 
-class _Maze:
-    """Shortest travel times along the aisles, including the tunnels."""
-
-    def __init__(self, links: np.ndarray):
-        self.open = links.any(1)
-        cost = np.where(links, _LENGTH, _INF)
-        d = np.full((len(links), len(links)), _INF, dtype=np.int16)
-        d[_INDEX[:, None], _NEXT] = cost
-        np.fill_diagonal(d, 0)
-        for row in _INDEX[self.open]:
-            np.minimum(d, d[row] + d[:, row, None], out=d)
-        self.dist = d
-        self._src, self.heading = i, k = np.nonzero(links)
-        self._unit = _STEPS[k]
-        edges = np.full_like(_NEXT, -1)
-        edges[i, k] = np.arange(len(i))
-        self.dest = _NEXT[i, k]
-        self.length = _LENGTH[i, k].astype(np.int16)
-        self.reverse = edges[self.dest, (k + 2) % 4]
-        dead_end = links.sum(1) == 1
-
-        # Each ghost advances through the same network of aisles.
-        # Time is measured in units of half a tile.
-        dt = self.length // 6
-        choices = edges[self.dest]
-        legal = (choices >= 0) & (
-            (choices != self.reverse[:, None]) | dead_end[self.dest, None]
-        )
-        self._successors = np.where(legal, choices, -1)
-        probability = legal / legal.sum(1, keepdims=True)
-        mass = np.zeros((49, len(i), len(_INDEX)), np.float32)
-        mass[dt, np.arange(len(i)), self.dest] = 1
-        for t in range(2, len(mass)):
-            for j in range(4):
-                prior = mass[np.maximum(0, t - dt), choices[:, j]]
-                mass[t] += prior * probability[:, j, None]
-        mass[0, np.arange(len(i)), i] = 1
-        # Contact is possible when we get there up to a tile early
-        # or late. Include encounters midway along a corridor.
-        halo = mass.copy()
-        for offset in (1, 2):
-            halo[offset:] += mass[:-offset]
-            halo[:-offset] += mass[offset:]
-        np.minimum(halo, 1, out=halo)
-        halo *= 255
-        self.contact = halo.astype(np.uint8)
-
-        self._walks: dict[int, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
-
-    def locate(
-        self, x: np.ndarray, y: np.ndarray, h: np.ndarray
-    ) -> tuple[np.ndarray, np.ndarray]:
-        # Project each sprite onto the nearest segment. Break ties in
-        # favor of the segment matching its observed heading.
-        dx = ((x[..., None] - _CX[self._src] + 80) % 160 - 80) * 1.5
-        dy = y[..., None] - _CY[self._src]
-        vx, vy = self._unit.T
-        along = dx * vx + dy * vy
-        d = np.clip(along, 0, self.length)
-        cost = abs(along - d) + abs(dx * vy - dy * vx)
-        edge = (cost + 2 * (self.heading != h[..., None])).argmin(-1)
-        return edge, np.take_along_axis(d, edge[..., None], -1)[..., 0]
-
-    def routes(self, edge: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        if edge not in self._walks:
-            paths = walks(
-                self._successors,
-                [edge, int(self.reverse[edge])],
-                len(_DISCOUNT),
-            )
-            self._walks[edge] = (
-                paths,
-                first_visits(self.dest[paths]),
-                self.length[paths].cumsum(1),
-            )
-        return self._walks[edge]
-
-
 @lru_cache(maxsize=4)
-def _graph(packed: bytes) -> _Maze:
-    return _Maze(np.frombuffer(packed, bool).reshape(_NEXT.shape))
+def _graph(packed: bytes) -> Aisles:
+    links = np.frombuffer(packed, bool).reshape(_NEXT.shape)
+    return Aisles(
+        np.where(links, _NEXT, -1),
+        _CX,
+        _CY,
+        xscale=1.5,
+        tick=6,
+        lookahead=len(_DISCOUNT),
+    )
 
 
 class MsPacman(Atari):
@@ -155,7 +83,7 @@ class MsPacman(Atari):
     supports_raw = True
 
     def _reset(self) -> None:
-        self._maze: _Maze | None = None
+        self._maze: Aisles | None = None
         self._sx, self._sy = (1.0, 1.0) if self.raw else (0.525, 0.4)
         self._x, self._y = 80.0, 104.0
         self._heading = 3
@@ -314,13 +242,9 @@ class MsPacman(Atari):
             np.append(h, self._heading),
         )
         edge = int(edges[-1])
-        paths, fresh, duration = maze.routes(edge)
+        paths, fresh, t = maze.routes(edge, used[-1])
         tiles = maze.dest[paths]
         rows = np.arange(len(tiles))[:, None]
-        passed = np.where(
-            paths[:, 0] == edge, used[-1], maze.length[edge] - used[-1]
-        )
-        t = duration - passed[:, None]
         dots = self._dots[tiles] & fresh
         pill = dots & _POWER[tiles]
         merit = (dots + 2.0 * pill) @ _DISCOUNT
@@ -334,24 +258,10 @@ class MsPacman(Atari):
                 np.where(c == hue[0], 0.78, np.where(c == hue[1], 0.68, 0.9)),
             )
             moves = (t + self._now - seen[:, None, None]) * speed[:, None, None]
-            fwd = edges[:-1, None, None]
-            rev = maze.reverse[fwd]
-
-            def overlaps(e: np.ndarray, first: np.ndarray) -> np.ndarray:
-                k = (
-                    ((moves + first[:, None, None]) / 6)
-                    .round()
-                    .astype(int)
-                    .clip(0, 48)
-                )
-                return maze.contact[k, e, tiles].astype(np.float32) * (
-                    1 / 255.0
-                )
-
-            direct = overlaps(fwd, used[:-1])
-            reverse = overlaps(rev, maze.length[edges[:-1]] - used[:-1])
-            unsure = np.where(h < 0, 0.5, 0.04)[:, None, None]
-            encounter = direct * (1 - unsure) + reverse * unsure
+            reverse = np.where(h < 0, 0.5, 0.04)
+            encounter = maze.encounters(
+                tiles, moves, edges[:-1], used[:-1], reverse
+            )
             scared = lit | (
                 blue[:, None, None]
                 & (t < self.frightened + self._powered - self._now)
