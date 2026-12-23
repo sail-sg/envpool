@@ -848,9 +848,9 @@ class AtariHeuristicTest(parameterized.TestCase):
         for run in runs:
             self.assertLessEqual(run.steps * policy.skip, frame_limit, run)
 
-    @parameterized.named_parameters(_players((DoubleDunk,), noop_max=0))
+    @parameterized.named_parameters(_players((DoubleDunk,)))
     def test_basketball(self, policy: Atari) -> None:
-        """Win even if the other team has already stolen the opening ball."""
+        """Win from all three opening possessions."""
 
         def judge(run: Episode, first: np.ndarray, last: np.ndarray) -> None:
             ink = last.max(axis=2) > 0
@@ -862,12 +862,14 @@ class AtariHeuristicTest(parameterized.TestCase):
             ours = int(read_display(ink, 9, 38, 46, extra=digits))
             theirs = int(read_display(ink, 9, 102, 110, extra=digits))
             self.assertEqual(ours, 24)
-            self.assertIn(theirs, (0, 2) if policy.continuous else (0,))
+            self.assertLessEqual(theirs, 2)
             self.assertEqual(
                 (run.score, run.outcome), (ours - theirs, "game_over")
             )
 
-        check_heuristic(policy, (20896, 18271), check_render=judge)
+        # We get the ball, they steal it, or they're already shooting.
+        games = check_heuristic(policy, (21563, 605, 2293), check_render=judge)
+        self.assertEqual([game.score for game in games[:2]], [24, 24])
 
     @parameterized.named_parameters(_players((Superman,)))
     def test_file_at_the_planet(self, player: Superman) -> None:

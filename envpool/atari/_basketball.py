@@ -12,9 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Run set plays at the check ball in Double Dunk."""
-
-from collections.abc import Iterator
+"""Run set plays in Double Dunk."""
 
 import numpy as np
 
@@ -24,6 +22,7 @@ from envpool.atari._controller import (
     DLF,
     FIRE,
     NOOP,
+    RIGHT,
     UF,
     UL,
     UP,
@@ -44,6 +43,10 @@ def _cut(strides: int) -> tuple[int, ...]:
 
 _OPENING = _cut(9) + _shoot(4)
 _CHASE = (UP,) * 8 + (UF,) + (UP,) * 15
+# If they steal the ball, their shot comes later. Jump to block it.
+_TIP = (UP,) * 18 + (UF,) * 8
+# Dribble back beyond the arc before turning to shoot.
+_REBOUND = (NOOP,) + (DL,) * 15 + (RIGHT,) * 6 + _shoot(2)
 _FAST_BREAK = (NOOP,) + (UP,) * 11 + _shoot(3)
 
 # At the check ball, call the outside play or defend the lane.
@@ -59,23 +62,34 @@ class DoubleDunk(Atari):
 
     def _reset(self) -> None:
         self._blank = 0
-        self._defending = False
-        self._play: Iterator[int] = iter(())
+        self._play: tuple[int, ...] = ()
+        self._called = 0
 
     def move(self, obs: np.ndarray, step: int) -> int:
-        """Call a play when the green team's OFF or DEF sign flashes."""
-        sign = obs[-1, 72:76, 18:33]
-        blank = not sign.any()
+        """Call a play when possession changes or the ball needs clearing."""
+        board = obs[-1, 72:76]
+        sign = board[:, 18:33]
         defense = sign[3, 5] >= 20  # Bottom stroke of the E in DEF.
-        if not step:
-            self._play = iter(_CHASE if defense else _OPENING)
-        elif not blank and not (sign[:, 10:] > 20).any():
-            # Defend even on a partial flash. Wait for a full one to inbound.
+        # Look for "CLEAR THE BALL!" while we're waiting for the rebound.
+        clear = self._play in (_TIP, _REBOUND) and board[:, 38:46].any()
+        blank = not (clear or sign.any())
+        call: tuple[int, ...] = ()
+        if step == 0:
+            call = _CHASE if defense else _OPENING
+        elif clear:
+            if self._play is _TIP:
+                call = _REBOUND
+        elif not blank:
             if self._blank >= (1 if defense else 3):
-                self._defending = bool(defense)
-                self._play = iter(_CONTEST if defense else _INBOUND)
-            elif self._defending and not defense:
-                self._defending = False
-                self._play = iter(_FAST_BREAK)
+                call = _CONTEST if defense else _INBOUND
+            elif self._play is _CONTEST and not defense:
+                call = _FAST_BREAK
+            elif defense and self._play not in (_CHASE, _CONTEST, _TIP):
+                call = _TIP
         self._blank = self._blank + 1 if blank else 0
-        return next(self._play, DL if self._defending else NOOP)
+        if call:
+            self._play, self._called = call, step
+        i = step - self._called
+        if i < len(self._play):
+            return self._play[i]
+        return DL if self._play is _CONTEST else NOOP
