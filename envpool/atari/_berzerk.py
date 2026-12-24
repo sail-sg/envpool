@@ -324,6 +324,9 @@ class Berzerk(Atari):
             if value and costs[0] - 18 * value <= costs[stride]:
                 self._reload = step + max(1, round(flight))
                 return shot
+        # If we can't shoot, we can still let a bullet pass.
+        if self._shots and costs[0] + 8 < costs[stride]:
+            stride = 0
         return int(_KEYS[stride])
 
     def move(self, obs: np.ndarray, step: int) -> int:
