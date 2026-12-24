@@ -207,7 +207,7 @@ def _ink(frame: np.ndarray, margin: int = 72) -> np.ndarray:
     return np.any(frame != frame[:, margin : margin + 1], axis=2)
 
 
-def _second_road(
+def _three_on_second_road(
     _first: np.ndarray, last: np.ndarray
 ) -> tuple[bool, int, bool]:
     # Two pink cars, each eight pixels long, become four after we
@@ -218,7 +218,7 @@ def _second_road(
     homes = last[13:26, :, 1].reshape(13, 5, 32)[:, :, 10:22]
     filled = (homes == 126).sum(axis=(0, 2)) == 52
     lives = int((spares[1:] & ~spares[:-1]).sum())
-    return bool(cars.sum() > 2 * 8), lives, bool(filled.sum() >= 2)
+    return bool(cars.sum() > 2 * 8), lives, bool(filled.sum() >= 3)
 
 
 def _borne_off(_first: np.ndarray, last: np.ndarray) -> bool:
@@ -1689,10 +1689,10 @@ class AtariHeuristicTest(parameterized.TestCase):
             (
                 Frogger,
                 1309423,
-                (620, np.inf),
+                (668, np.inf),
                 (True, 4, True),
-                _second_road,
-                617,
+                _three_on_second_road,
+                720,
             ),
             # On the third reset the computer can play first.
             (Backgammon, 12438, 1, True, _borne_off, None, 2),

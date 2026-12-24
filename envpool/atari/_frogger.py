@@ -132,21 +132,29 @@ def _phase(obs: np.ndarray) -> int:
     return int(((templates - _scan(obs)[1:]) ** 2).sum((1, 2, 3)).argmin()) - 1
 
 
-def _traffic(obs: np.ndarray, t: int, level: int) -> list[int]:
-    # Cars can change phase when the frog gets home. Refit them
-    # directly rather than extrapolating through the celebration.
+def _traffic(obs: np.ndarray, t: int, level: int, turtles: int) -> list[int]:
+    """Locate the five lanes of cars and the first row of turtles."""
     current = _scan(obs)
     _, tiles = _lanes(_LAYOUTS[level])
     phase = []
-    for j, v in enumerate(_SPEED[level][:5]):
-        error = np.zeros(160)
+    for j, v in enumerate(_SPEED[level][:6]):
+        if j == 5:
+            # The turtles dive. When the lane is empty, favor a
+            # position close to where the current should have carried them.
+            drift = np.arange(-4, 5)
+            offset = turtles + drift
+            error = 0.1 * abs(drift)
+        else:
+            # Cars can change phase when the frog gets home.
+            offset = np.arange(160) - _motion(t, v)
+            error = np.zeros(160)
         for k in range(4):
             moment = t + 4 * k - 12
-            shift = np.arange(160) + _motion(moment, v) - _motion(t, v)
-            before = shift + _motion(moment - 1, v) - _motion(moment, v)
+            shift = offset + _motion(moment, v)
+            before = offset + _motion(moment - 1, v)
             pair = np.maximum(tiles[j, shift % 160], tiles[j, before % 160])
             error += ((pair - current[k, j]) ** 2).sum(axis=1)
-        phase.append(int(error.argmin()) - _motion(t, v))
+        phase.append(int(offset[error.argmin()]))
     return phase
 
 
@@ -276,7 +284,7 @@ def _route(
     for _, hop in history:
         via = origins.pop()
         last = next(
-            i for i in (1, 0, 2, 3, 4) if (i == 0 or i != last) and bit & via[i]
+            i for i in (1, 4, 2, 0, 3) if (i == 0 or i != last) and bit & via[i]
         )
         bit = hop.land(bit, last)
         route.append((bit, last))
@@ -497,7 +505,10 @@ class Frogger(Atari):
             self._occupied, sum(bool(flags & g) for g in _GOALS)
         )
         self._here = _CURB
-        self._offsets = _traffic(obs, frame, self._stage % 10) + self._river
+        self._offsets = (
+            _traffic(obs, frame, self._stage % 10, self._river[0])
+            + self._river[1:]
+        )
         self._snake = _snake(f) - _motion(frame, _SPEED[self._stage % 10][-1])
         self._reroute(frame, step, flags)
         if not self._route:
@@ -525,6 +536,10 @@ class Frogger(Atari):
         while free not in plans:
             trips: dict[int, tuple[int, int, int]] = {}
             for filled, (ready, length, target) in plans.items():
+                # Avoid leaving the rightmost home for last. A crocodile
+                # can take it while the current carries us toward it.
+                if self._stage % 2 and free ^ filled == _GOALS[-1]:
+                    continue
                 _, later = tee(river)
                 current = islice(later, ready, None)
                 for slot, t, _ in _crossings(_CURB, current, free ^ filled):
@@ -542,12 +557,8 @@ class Frogger(Atari):
         free = _HOMES & ~flags
         if not free:
             return
-        # Use the last two pixels at the right edge of a slot
-        # only if we can't find a crossing with more clearance.
-        for landings in (free & (free >> 2), free):
-            route = self._next_trip(frame, landings)
-            if route:
-                self._route = route
-                self._retry = step + len(route) + self._turnaround
-                self._deadline = self._retry + 75
-                return
+        route = self._next_trip(frame, free)
+        if route:
+            self._route = route
+            self._retry = step + len(route) + self._turnaround
+            self._deadline = self._retry + 75
