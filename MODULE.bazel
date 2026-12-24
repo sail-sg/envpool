@@ -188,7 +188,6 @@ use_repo(
     "opensimplex",
     "openxla_ffi_headers",
     "pettingzoo_upstream",
-    "pretrain_weight",
     "procgen",
     "pugixml",
     "pybind11",

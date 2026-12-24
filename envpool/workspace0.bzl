@@ -710,18 +710,6 @@ perl -Iperllib -I. macros/macros.pl version.mac 'macros/*.mac' 'output/*.mac'
         ],
     )
 
-    # Atari/VizDoom pretrained weight for testing pipeline
-
-    maybe(
-        http_archive,
-        name = "pretrain_weight",
-        sha256 = "b1b64e0db84cf7317c2a96b27f549147dfcb4074ed2d799334c23a067075ac1c",
-        urls = [
-            "https://cdn.sail.sea.com/sail/pretrain.tar.gz",
-        ],
-        build_file = "//third_party/pretrain_weight:pretrain_weight.BUILD",
-    )
-
     maybe(
         http_archive,
         name = "procgen",

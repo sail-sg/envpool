@@ -312,7 +312,7 @@
   "moduleExtensions": {
     "//envpool:workspace0.bzl%repositories": {
       "general": {
-        "bzlTransitiveDigest": "qHwJThlewbMcJg9YvcU/t1Jzep6a8/aOeATFkXinVQU=",
+        "bzlTransitiveDigest": "jB/TP55FRWI/rbXfRAz8EXHgdZiHtw/Tee+G6oN8MVU=",
         "usagesDigest": "SajRKIR8nOGpEzuKj8QlLVuws2HdnARUg1NP1i0Q7/M=",
         "recordedInputs": [
           "REPO_MAPPING:,bazel_tools bazel_tools"
@@ -1276,16 +1276,6 @@
               "patch_cmds": [
                 "sed -i.bak 's/^#define USE_EXCEPTIONS$/\\/\\/ #define USE_EXCEPTIONS/' Box2D/Common/b2Settings.h"
               ]
-            }
-          },
-          "pretrain_weight": {
-            "repoRuleId": "@@bazel_tools//tools/build_defs/repo:http.bzl%http_archive",
-            "attributes": {
-              "sha256": "b1b64e0db84cf7317c2a96b27f549147dfcb4074ed2d799334c23a067075ac1c",
-              "urls": [
-                "https://cdn.sail.sea.com/sail/pretrain.tar.gz"
-              ],
-              "build_file": "@@//third_party/pretrain_weight:pretrain_weight.BUILD"
             }
           },
           "procgen": {
