@@ -27,6 +27,8 @@ from envpool.atari._vision import boxes
 _TIME = np.arange(0.5, 34, 0.5)
 _FIRST = np.ceil(_TIME - 2.25)
 _LAST = np.floor(_TIME - 0.5)
+# We can move the sight one turn before we can fire again.
+_RELOAD = 4
 
 
 class _Target(NamedTuple):
@@ -47,6 +49,7 @@ class _Shot(NamedTuple):
     cost: float
     aim: _Aim
     needed: bool
+    can_wait: bool
 
 
 class _Room:
@@ -147,6 +150,7 @@ class _Room:
             float(cost[i]),
             (x[i], y[i], name if not first[i] else None),
             needed,
+            bool(_LAST[i] >= _RELOAD + max(0, travel[i] - 1)),
         )
 
     def _plan(self, targets: list[_Target], wait: int) -> _Aim:
@@ -156,6 +160,10 @@ class _Room:
             for t in targets
             if (shot := self._window(t, wait, park)) is not None
         ]
+        # If we could save someone on this turn, set aside any targets
+        # that we could still hit after reloading and moving the sight.
+        if any(s.needed and s.aim[2] for s in shots):
+            shots = [s for s in shots if not s.can_wait]
         if shots:
             best = min(shots, key=lambda s: (not s.needed, s.cost))
             if best.cost < 20 or best.needed:
@@ -186,7 +194,7 @@ class _Room:
         self.x, dx = _turn(self.x, x, left, right)
         self.y, dy = _turn(self.y, y, top, bottom)
         if target and not (dx or dy) and step >= self.reload:
-            self.reload = step + 4
+            self.reload = step + _RELOAD
             if self._opening:
                 self._opening.popleft()
             self._shot(target)
