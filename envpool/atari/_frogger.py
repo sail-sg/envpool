@@ -58,6 +58,10 @@ def _motion(t: int, v: int) -> int:
     return pixels if v > 0 else -pixels
 
 
+def _first_drift(t: int, v: int) -> bool:
+    return _motion(t + 3, v) != _motion(t + 2, v)
+
+
 def _repeat(width: int, *starts: int) -> int:
     strip = sum(bit_range(x, x + width) for x in starts)
     strip = (strip | strip >> 160) & bit_range(0, 160)
@@ -157,11 +161,11 @@ _TILES = 32 + _TILES * np.array([0, 72, 100, 100, 100])[:, None, None]
 _READ = fixed_display((x, 13, ".f*<>", _TILES) for x in range(12, 160, 32))
 
 
-def _residents(f: np.ndarray) -> tuple[int, int, int]:
+def _residents(f: np.ndarray) -> tuple[int, int, int, int]:
     homes = dict.fromkeys(".f*<>", 0)
     for who, bit in zip(_READ(f), _GOALS, strict=True):
         homes[who] |= bit
-    return homes["f"], homes["<"], homes[">"]
+    return homes["f"], homes["<"], homes[">"], homes["*"]
 
 
 def _snake(f: np.ndarray) -> int:
@@ -199,15 +203,16 @@ def _choices(positions: _Front) -> _Front:
 class _Hop(NamedTuple):
     # Group destinations that drift the same distance after landing.
     drifts: tuple[tuple[int, int], ...]
-    launch: bool
+    boarding: bool
+    leaving: bool
     guest: int
 
     def _boarding(self, bits: int, button: int, direction: int) -> int:
-        # The first turtle can start carrying us one beat late.
-        # The last beat of its drift can carry us back onto the bank.
-        if button == 1 and self.launch:
+        # On the first beat after a hop, the new lane sets the speed.
+        # Whether we're riding still depends on the lane we left.
+        if button == 1 and self.boarding:
             row = 7
-        elif button == 4:
+        elif button == 4 and self.leaving:
             row = 6
         else:
             return bits
@@ -240,6 +245,7 @@ class _Hop(NamedTuple):
 
 
 _Place = tuple[int, int]  # One position bit and the last direction.
+_GUEST_LANE = 9 * _W
 _CURB: _Place = (1 << 79, 0)
 
 
@@ -314,6 +320,7 @@ class Frogger(Atari):
     actions = NOOP, UP, RIGHT, LEFT, DOWN
 
     def _reset(self) -> None:
+        self._fly = 0
         self._phase = 0
         self._stage = 0
         self._aboard: tuple[int, int] | None = None
@@ -362,7 +369,7 @@ class Frogger(Atari):
                 else:
                     # Land with the center of our foot on the log.
                     allowed = _INNER & (positions >> 3)
-                    dx = _motion(t + 3, v) - _motion(t - 1, v)
+                    dx = _motion(t + 5, v) - _motion(t + 1, v)
                 safe[dx] = safe.get(dx, 0) | (allowed << (row * _W))
             avoid = 0
             if self._stage >= 3:
@@ -378,28 +385,31 @@ class Frogger(Atari):
                         else max(114, 2 * center - 160)
                     )
                     gap = 13 if self._stage >= 9 else 12
-                    avoid |= bit_range(
-                        max(0, x - gap - 5), min(160, x + gap)
-                    ) << (9 * _W)
+                    avoid |= (
+                        bit_range(max(0, x - gap - 5), min(160, x + gap))
+                        << _GUEST_LANE
+                    )
             yield _Hop(
                 tuple((mask & ~avoid, dx) for dx, mask in safe.items()),
-                t % 4 == 2,
+                _first_drift(t, speed[5]),
+                _first_drift(t, speed[-1]),
                 self._meeting(frame, speed[6]),
             )
 
-    def _guest(self, f: np.ndarray, frame: int) -> None:
+    def _guest(self, f: np.ndarray, frame: int) -> bool:
         # A white frog hops between the two ends of the short log.
         xs = np.flatnonzero(np.maximum(f[27], f[28]) > 150)
         self._aboard = None
         if not xs.size:
-            return
+            return False
         v = _SPEED[self._stage % 10][6]
         left = (_motion(frame, v) + self._river[1] + 124 + 10) % 160 - 10
         delta = (int(xs[0] + xs[-1]) + 1) * 80 / 84 - left
         place = round((delta + 2) / 8)
         if not 0 <= place <= 2:
-            return
-        if frame - self._last_seen > 100:
+            return False
+        appeared = frame - self._last_seen > 100
+        if appeared:
             self._end = 0
         self._last_seen = frame
         if place != 1:
@@ -407,6 +417,7 @@ class Frogger(Atari):
         swing = 3 if place == 1 and self._end == 2 else place
         # Record the log offset and hop phase on the same river clock.
         self._aboard = left - _motion(frame, v), swing - (frame + 4) // 64
+        return appeared
 
     def _meeting(self, frame: int, v: int) -> int:
         if self._aboard is None:
@@ -418,7 +429,7 @@ class Frogger(Atari):
         return 31 << (8 * _W + x - 2) if 4 <= x < 150 else 0
 
     def move(self, obs: np.ndarray, step: int) -> int:
-        """Plan at the curb and change course if a crocodile takes our slot."""
+        """Pick a route at the curb. Watch for crocodiles and bonuses on the way."""
         if step < 3:
             return NOOP
         if step == 3:
@@ -428,27 +439,34 @@ class Frogger(Atari):
         if frame < 437:
             return NOOP
         f = obs[-1]
-        self._guest(f, frame)
-        flags, tips, jaws = _residents(f)
+        new_guest = self._guest(f, frame)
+        flags, tips, jaws, fly = _residents(f)
+        new_fly = fly != 0 and fly != self._fly
+        self._fly = fly
         spares = int((f[74, 10:17:2] > 140).sum())
         if spares < self._spares:
             self._route.clear()
             self._retry = step
         self._spares = spares
         guard = tips | jaws
-        change = guard != self._blocked
-        if change:
+        if guard != self._blocked:
             self._blocked = guard
             # The tips and the open jaws each last about 156 frames.
             self._opens = frame + (320 if tips else 160)
+        elif guard:
+            # A home that's still guarded can't be safe to jump into now.
+            self._opens = max(self._opens, frame + 4)
         if not self._route:
             self._leave_curb(obs, frame, step, flags)
-        elif (
-            change
-            and self._route[-1][0] & guard
-            and frame + 4 * len(self._route) < self._opens
-        ):
-            self._reroute(frame, step, flags)
+        else:
+            home, _ = self._route[-1]
+            landing = frame + 4 * (len(self._route) - 1)
+            if (
+                (home & guard and landing < self._opens)
+                or (new_fly and not home & fly)
+                or (new_guest and self._here[0] < 1 << _GUEST_LANE)
+            ):
+                self._reroute(frame, step, flags)
 
         if self._route:
             self._here = self._route.popleft()
@@ -490,9 +508,12 @@ class Frogger(Atari):
         return 4 if self._stage >= 9 else 5
 
     def _next_trip(self, frame: int, free: int) -> deque[_Place]:
-        # Filling a home puts us back on the curb. Of two orders
-        # that fill the same homes, keep the one that gets us
-        # back sooner. We can wait there for the next log.
+        # Rank orders that fill the same homes by when we get back
+        # to the curb. A fly is worth a few extra steps.
+        def cost(trip: tuple[int, int, int]) -> int:
+            ready, _, target = trip
+            return ready - (4 if target & self._fly else 0)
+
         river, first = tee(self._steps(frame, free))
         history: list[tuple[_Front, _Hop]] = []
         plans = {
@@ -508,13 +529,13 @@ class Frogger(Atari):
                 current = islice(later, ready, None)
                 for slot, t, _ in _crossings(_CURB, current, free ^ filled):
                     homes = filled | slot
-                    due = ready + t + self._turnaround
-                    if homes not in trips or due < trips[homes][0]:
-                        trips[homes] = due, length, target
+                    trip = ready + t + self._turnaround, length, target
+                    if homes not in trips or cost(trip) < cost(trips[homes]):
+                        trips[homes] = trip
             if not trips:
                 break
             plans = trips
-        _, length, target = min(plans.values(), key=lambda p: p[0])
+        _, length, target = min(plans.values(), key=cost)
         return _route(self._here, history[:length], target)
 
     def _reroute(self, frame: int, step: int, flags: int) -> None:
