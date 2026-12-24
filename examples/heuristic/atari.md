@@ -1585,26 +1585,34 @@ Rematches can still cost lives or require more matches.
 
 ## Who has the first shot in Double Dunk?
 
+You're Green. White has the ball in both of these openings. Try to
+stop the first shot. To replay these two games, use
+[this version of the player](https://github.com/sail-sg/envpool/blob/3fef1323dc4847b43aac0ed4eaf8a92f39717433/envpool/atari/_basketball.py).
+
 ```sh
-python examples/heuristic DoubleDunk-v5 --episodes 1
+python examples/heuristic DoubleDunk-v5 --seed 38332 --episodes 1
+python examples/heuristic DoubleDunk-v5 --seed 8347 --episodes 1
 ```
 
-You're green. Look at the sign below your feet. On **OFF**, dribble
-up the right side, cut left toward the hoop and release the shot on
-the way up. On **DEF**, contest their shot at the top of the key.
-The instant the sign changes to OFF, break for the basket.
-You can try other plays from [the
-playbook](https://www.atariage.com/2600/manuals_old/double_dunk.html).
+| Seed | Opening wait in game frames | First basket | Green–White | Episode return |
+| ---: | ---: | :--- | ---: | ---: |
+| 38332 | 20 | Green | 24–0 | 24 |
+| 8347 | 21 | White | 24–2 | 22 |
 
-With opening waits of 0 through 10 game frames, we won **24–0**.
-Wait 11 through 30 and we take over on defense. White makes its
-first shot and we answer with twelve straight baskets. Check the
-final scoreboard against the return. A basket pays +1 twice.
+Watch the ball over the paint. Green jumps to block at the same
+decision in both games. In the first, the ball comes back down and
+**CLEAR THE BALL!** appears. In the second, White scores and Green
+has to inbound from the end line.
 
-Mean winning margin **22.71 ± 0.96** across all 31 waits on either
-stick with four-frame holds.
+Once you're clear to shoot, dribble up the right side, cut left
+toward the hoop and release the shot on the way up. You can try
+other plays from [the playbook](https://www.atariage.com/2600/manuals_old/double_dunk.html).
+
+To check your return, subtract White's final score from Green's.
+Count both payments for each basket. In the second game, the two
+−1 rewards arrive eight decisions apart. For comparison,
 [R2D2 with Retrace](https://proceedings.mlr.press/v119/badia20a/badia20a-supp.pdf#page=17)
-averages 24. I haven't found a way to block that first shot.
+averaged a margin of 24.
 
 ## Where did my 255 points go in Entombed?
 
