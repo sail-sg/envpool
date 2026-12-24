@@ -116,13 +116,13 @@ def _lines(bricks: np.ndarray) -> np.ndarray:
 
 
 @cache
-def _heads() -> SpriteLocator:
+def _heads(margin: int) -> SpriteLocator:
     # Arms and legs change shape. The head is always 2 by 4, moving
     # at most one pixel between the two exposures of a pooled frame.
-    portraits = np.zeros((9, 10, 6), np.uint8)
-    portraits[:, 6:10, 2:4] = 183
+    portraits = np.zeros((9, margin + 4, 6), np.uint8)
+    portraits[:, margin:, 2:4] = 183
     for portrait, (x, y) in zip(portraits, _STEPS.values(), strict=True):
-        portrait[6 - y : 10 - y, 2 - x : 4 - x] = 183
+        portrait[margin - y : margin + 4 - y, 2 - x : 4 - x] = 183
     return SpriteLocator(portraits)
 
 
@@ -168,6 +168,28 @@ def _axis_risk(
     )
 
 
+def _sighting(
+    f: np.ndarray, guesses: list[_Point], margin: int
+) -> _Point | None:
+    closest = 12.0
+    near: set[_Point] = set()
+    top, left, _ = _heads(margin)(f)
+    for x, y in zip(left + 2.5, top + margin + 10, strict=True):
+        if y >= 187 or f[int((y - 1) * 0.4), int((x + 0.5) * 0.525)] < 65:
+            continue
+        d = min(max(abs(x - a), abs(y - b)) for a, b in guesses)
+        if d < closest:
+            closest = d
+            near.clear()
+        if d == closest:
+            near.add((x, y))
+    if not near:
+        return None
+    return sum(x for x, _ in near) / len(near), sum(y for _, y in near) / len(
+        near
+    )
+
+
 class Berzerk(Atari):
     """Approach on diagonals so we can fire before a robot has a clear shot."""
 
@@ -179,6 +201,7 @@ class Berzerk(Atari):
         self._last = RF
 
     def _enter(self, f: np.ndarray, step: int) -> None:
+        self._unseen = 0
         walls = _walls(f)
         self._rays = _lines(walls)
         self._border = _expand(walls[_IMAGE], 1, 1)
@@ -218,24 +241,16 @@ class Berzerk(Atari):
         u, v = _STEPS.get(self._last, (0, 0))
         expected = (self._x + u * _PACE, self._y + v * _PACE)
         guesses = [expected, *self._entrances]
-        top, left, _ = _heads()(f)
-        closest = 12.0
-        near: set[_Point] = set()
-        for x, y in zip(left + 2.5, top + 16, strict=True):
-            if y >= 187 or f[int((y - 1) * 0.4), int((x + 0.5) * 0.525)] < 65:
-                continue
-            d = min(max(abs(x - a), abs(y - b)) for a, b in guesses)
-            if d < closest:
-                closest = d
-                near.clear()
-            if d == closest:
-                near.add((x, y))
-        if not near:
+        found = _sighting(f, guesses, 6)
+        # Under a wall the top of the portrait can overlap the bricks.
+        # If we keep losing sight of him, try a smaller top margin.
+        self._unseen = self._unseen + 1 if found is None else 0
+        if self._unseen > 48:
+            found = _sighting(f, guesses, 4)
+        if found is None:
             return expected
         self._entrances.clear()
-        return sum(x for x, _ in near) / len(near), sum(
-            y for _, y in near
-        ) / len(near)
+        return found
 
     def _detect(self, f: np.ndarray) -> None:
         self._x, self._y = self._locate(f)
