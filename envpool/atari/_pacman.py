@@ -33,6 +33,7 @@ from envpool.atari._controller import DOWN, LEFT, NOOP, RIGHT, UP, Atari
 # column. Number rows from the top. For R4, go vertically to row 4,
 # then over to R. A star means take the outward exit and eat all the
 # wafers in that corner. Entering on the lower row reverses the sweep.
+# A double star loops back to the center to intercept a returning ghost.
 # Keep using familiar routes when they work on later boards.
 _ROUTES = {
     "R6 C7 R0 R1* L4 L1* R5 L7* R6 R7* L1 R4 L2 L0": (1,),
@@ -47,7 +48,7 @@ _ROUTES = {
     "L6 L7* R7* R3* L0 R1 L2 L1* R4 L5 R6": (11, 14),
     "L6 R5 L7* R0 R1* L2 R1 L0 L1* R6 R7* L4": (12,),
     "L6 R5 L7* R0 R1* L0 L1* R6 R7* L4 R2 L1": (13,),
-    "L6 R5 L7* R7* L2 R1* L0 L1* R4 C6": (16, 34),
+    "L6 R5 L7* R7* L2 R1* L0 L1* R4 C6": (16,),
     "L6 R5 L7* R0 R1* L1* R6 R7* L4 R2 L1": (17, 32),
     "L6 C7 R0 R1* L6 R7* L1* L7* R5 L4 R2 L1 L0": (18,),
     "R6 C7 L0 L1* R7* L2 R1* C0 L7* R5 L4": (19, 25),
@@ -55,6 +56,7 @@ _ROUTES = {
     "R6 C7 R0 L1* R7* L2 R1* L7* R5 L4 L0": (27,),
     "L6 L7* R7* R3* L1 R2 L0 L1* R4 L5 R6": (28,),
     "L6 L7* R7* L6 L3* R1 L0 R2 R3* L4 R5": (33,),
+    "L6 R5 L7* R7** L2 R1* L0 L1* R4 C6": (34,),
 }
 _TOURS = {board: tour for tour, boards in _ROUTES.items() for board in boards}
 
@@ -63,14 +65,15 @@ _SCAN = np.array(_ROWS) * 84 // 250
 _UNIT = {UP: (0, -1), LEFT: (-1, 0), RIGHT: (1, 0), DOWN: (0, 1)}
 
 
-def _corner(side: str, door: int) -> list[tuple[int, int]]:
+def _corner(side: str, door: int, hunt: bool) -> list[tuple[int, int]]:
     path = [(92, 5)]
+    across = ((120, 6), (120, 5), (80, 5), (92, 7)) if hunt else ((120, 7),)
     for column, row in (
         (104, 4),
         (132, 5),
         (152, 4),
         (104, 5),
-        (120, 7),
+        *across,
         (104, 6),
         (152, 7),
         (132, 6),
@@ -99,7 +102,7 @@ def _route(tour: str) -> tuple[_Turn, ...]:
         lane = {"L": 68, "R": 92, "C": 80}[side]
         path.extend(((path[-1][0], row), (lane, row)))
         if stop.endswith("*"):
-            path.extend(_corner(side, row))
+            path.extend(_corner(side, row, stop.endswith("**")))
 
     turns: list[_Turn] = []
     for (x, i), (u, j) in pairwise(path):
