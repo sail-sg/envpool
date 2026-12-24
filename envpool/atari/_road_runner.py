@@ -263,7 +263,8 @@ def _plan(
             more = 0 if k == 1 and need[0] & foot else k
             ok = viable[1][more] & ground[1]
             can = (dy for dy in (0, 1, -1) if ok & (1 << _walk(road[1], y, dy)))
-            if seed is not None and not lure:
+            if seed is not None and (not lure or (k == 1 and pause > 0)):
+                # If we stopped to eat, step into the seed's lane now.
                 target = seed[1]
             elif lure or on_bridge:
                 target = 154

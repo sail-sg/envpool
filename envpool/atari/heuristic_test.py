@@ -1152,7 +1152,8 @@ class AtariHeuristicTest(parameterized.TestCase):
             self.assertEqual(run.score, 200)
 
     @parameterized.named_parameters(
-        ("fourth_finish", RoadRunner(), 9207, 12_600, _finish_line, 4, 55_000),
+        # On this opening the bird has to change lanes while waiting for food.
+        ("fourth_finish", RoadRunner(), 34951, 12_700, _finish_line, 4, 55_000),
         ("third_ride", CrazyClimber(), 38615, 28_000, _airlifted, 3, 160_000),
     )
     def test_later_levels(
