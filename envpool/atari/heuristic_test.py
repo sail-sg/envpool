@@ -1009,7 +1009,7 @@ class AtariHeuristicTest(parameterized.TestCase):
 
     @parameterized.named_parameters(_players((Seaquest,)))
     def test_rescue(self, player: Seaquest) -> None:
-        """Bring the crew home, then score again without losing a boat."""
+        """Bring six divers home and pick up another without losing a boat."""
         seed = 0
         if player.raw:
             frames, fare, score = 1440, 50, 1200
@@ -1020,29 +1020,31 @@ class AtariHeuristicTest(parameterized.TestCase):
         else:
             frames, fare, score = 5200, 150, 6000  # Third full crew.
 
-        # Each diver disembarking pays 50 points on the first trip, 100 on
-        # the second, etc. Count the blue icons left aboard at each payment.
-        aboard: list[int] = []
+        # Watch a full crew disembark one person at a time. The step
+        # paying a fare can also pay the last oxygen refill bonus.
+        aboard: int | None = None
         lives = 0
-        back_at_sea = False
+        another_boarded = False
 
         def watch(info: InfoDict) -> None:
-            nonlocal lives, back_at_sea
+            nonlocal aboard, lives, another_boarded
             remaining = int(info["lives"][0])
             self.assertGreaterEqual(remaining, lives)
             lives = remaining
-            if award := info["reward"][0]:
-                back_at_sea |= aboard[-6:] == [5, 4, 3, 2, 1, 0]
-                if award == fare:
-                    seats = info["photo"]()[181, 64:112:8]
-                    aboard.append(
-                        int(np.count_nonzero(seats[:, 2] > seats[:, 0]))
-                    )
-                else:
-                    aboard.clear()
+            award = info["reward"][0]
+            if another_boarded:
+                return
+            seats = info["photo"]()[181, 64:112:8]
+            count = int(np.count_nonzero(seats[:, 2] > seats[:, 0]))
+            if aboard == 0:
+                another_boarded = count > 0
+            elif count == 6 or (aboard == count + 1 and award >= fare):
+                aboard = count
+            elif award and count != aboard:
+                aboard = None
 
         (episode,) = play_for(player, frames, watch, seed=seed)
-        self.assertTrue(back_at_sea, episode)
+        self.assertTrue(another_boarded, episode)
         self.assertGreaterEqual(episode.score, score, episode)
         self.assertEqual(episode.outcome, "time_limit", episode)
 
