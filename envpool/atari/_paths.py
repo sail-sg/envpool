@@ -28,10 +28,14 @@ def reflect[T: (float, np.ndarray)](value: T, low: float, high: float) -> T:
     return high - abs((value - low) % (2 * span) - span)
 
 
+def earlier_visits(tiles: np.ndarray) -> np.ndarray:
+    """For each landing, mark earlier stops on the same tile."""
+    return np.tril(tiles[:, :, None] == tiles[:, None, :], k=-1)
+
+
 def first_visits(tiles: np.ndarray) -> np.ndarray:
     """Count each dot or cube only once along each path."""
-    same = tiles[:, :, None] == tiles[:, None, :]
-    return np.logical_not(np.tril(same, k=-1).any(axis=2))
+    return np.logical_not(earlier_visits(tiles).any(axis=2))
 
 
 def walks(neighbors: np.ndarray, start: list[int], length: int) -> np.ndarray:

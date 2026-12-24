@@ -31,7 +31,7 @@ from envpool.atari._controller import (
     UP,
     Atari,
 )
-from envpool.atari._paths import first_visits, walks
+from envpool.atari._paths import earlier_visits, walks
 from envpool.atari._vision import groups
 
 _TILES = tuple((r, c) for r in range(6) for c in range(r + 1))
@@ -58,7 +58,7 @@ _DISTANCE = abs(
 @lru_cache(maxsize=128)
 def _routes(tile: int, depth: int) -> tuple[np.ndarray, np.ndarray]:
     paths = walks(_ADJACENT, [tile], depth + 1)[:, 1:]
-    return paths, first_visits(paths)
+    return paths, earlier_visits(paths).sum(2)
 
 
 def _area(n: int, out: int) -> np.ndarray:
@@ -100,6 +100,8 @@ class Qbert(Atari):
         self._walls: np.ndarray | None = None
         self._goal = 0.0
         self._tile = -1
+        self._landing: tuple[int, int, np.ndarray, float] | None = None
+        self._undo = 0
         self._queued = 0
         self._cmd = NOOP
         self._last = -64
@@ -252,26 +254,58 @@ class Qbert(Atari):
     hunt = 4.0
     lure = 7.0
     early = 8.0
-    guard = 3.0
+    guard = 1.0
     hop = 30.0
 
-    def _plan(self, t: int, at: int) -> int:
-        paths, fresh = _routes(at, self.depth)
+    def _work(self, t: int, at: int) -> np.ndarray:
+        """Look back at the tile we've just uncovered."""
         work = abs(self._colors - self._goal) > 7
-        # The occupied tile is almost entirely covered by the player.
-        work[at] = False
-        paint = work[paths] & fresh
+        here = True  # If its old color was hidden, assume we just painted it.
+        if self._landing is not None:
+            then, prev, old, goal = self._landing
+            if abs(goal - self._goal) > 7 or (old != work).sum() > 6:
+                self._undo = 0
+            elif prev == at:
+                here = bool(old[at])
+            elif t - then < 128 and _DISTANCE[prev, at] == 1:
+                here = bool(old[at])
+                if not old[prev]:
+                    # Did a finished tile stay painted when we stepped on it?
+                    if not work[prev]:
+                        self._undo = max(0, self._undo - 1)
+                    elif (
+                        abs(self._colors - self._colors[prev]) <= 3
+                    ).sum() >= 2:
+                        self._undo = min(3, self._undo + 1)
+        work[at] = here
+        self._landing = t, at, work.copy(), self._goal
+        work[at] = bool(self._undo and not here)
+        return work
+
+    def _plan(self, t: int, at: int) -> int:
+        paths, earlier = _routes(at, self.depth)
+        work = self._work(t, at)
+        if self._undo:
+            paint = np.where(work[paths] ^ (earlier % 2 != 0), 1, -1)
+        else:
+            paint = work[paths] & (earlier == 0)
         k = np.arange(1, self.depth + 1)
-        weights = 0.88 ** (k - 1)
+        weights = 0.96 ** (k - 1)
         merit = (paint * weights).sum(1)
         remaining = _DISTANCE @ work
         left = remaining[paths[:, -1]] - (
             paint * _DISTANCE[paths[:, -1:], paths]
         ).sum(1)
-        merit -= (0 if self.raw else 0.06) * left
+        merit -= 0.09 * left
+        if self._undo:
+            # Estimate the hops left to finish. On these boards, even a
+            # route to the last unfinished cube can undo previous work.
+            todo = work.sum() - paint.cumsum(1)
+            finish = np.where(todo == 0, k, self.depth + todo[:, -1:]).min(1)
+            merit = 0.12 * merit - 1.4 * finish
         if self._bonus_seen >= max(0, t - 16):
             merit += self.hunt * (
-                ((paths == self._bonus) * 0.68 ** (k - 1)).max(1)
+                ((paths == self._bonus) * 0.6 ** (k - 1)).max(1)
             )
         if self._enemy_seen >= max(0, t - 128):
             d = _DISTANCE[self._foe]
@@ -292,6 +326,8 @@ class Qbert(Atari):
                 escape = launches[paths] & ~unsafe
                 merit += self.lure * (escape * weights).max(1)
                 unsafe &= escape.cumsum(1) == 0
+            if self._undo:
+                unsafe &= k <= finish[:, None]
             # A safe first hop can lead into a corner. When a snake
             # is chasing us, rank routes by their first unsafe landing.
             look = 3 if self._snake else 1
