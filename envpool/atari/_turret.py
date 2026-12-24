@@ -201,6 +201,7 @@ class Turret(Atari):
     field: tuple[slice, slice]
     fall = 6.4
     drift = 12.0
+    growing_missiles = False
     dive_spread = 0.0
     alternate = False
     margin = 7
@@ -241,6 +242,10 @@ class Turret(Atari):
             gain = (1 if p.fresh else 0.75) / (1 + p.missed)
             vx, vy = p.vx + gain * dx, p.vy + gain * dy
             if not p.ship:
+                if self.growing_missiles:
+                    # A lance can reach us while its tail is still on
+                    # the bird that fired it. Use the speed of its tip.
+                    vy += gain * (q.h - p.h)
                 vx = max(-self.drift, min(self.drift, vx))
                 vy = max(self.fall * 0.8, vy)
             now[j] = q._replace(vx=vx, vy=vy, fresh=False)
@@ -446,6 +451,7 @@ class DemonAttack(Turret):
     laser = Laser(172, 8, 174, 3, dock=175, fastest=6)
     field = (slice(10, 75), slice(None))
     fall = 8.0
+    growing_missiles = True
     drift = 1.0
     lead = 3
     defer = 3

@@ -1223,7 +1223,6 @@ class AtariHeuristicTest(parameterized.TestCase):
             # Ten kills worth 21 points in each of the first four waves.
             (Assault, _split_aliens, 840, 1024),
             # After 16 opening no-ops, we used to fall one cannon short.
-            (DemonAttack, _fifth_cannon, 160, 640, (1309423, 2293)),
             (StarGunner, _second_swarm, 4000, 900),
             (Defender, _over_city, 7000, 480),
             (ChopperCommand, _next_wave, 2500, 1100),
@@ -1281,6 +1280,10 @@ class AtariHeuristicTest(parameterized.TestCase):
             # After ten NOOPs we miss the first pickup. The passenger's
             # beacon reappears on the map when we move the cursor away.
             (Solaris, _picked_up_survivor, 8000, 2048, (31660, 38255)),
+            # At wait 28 the old player earns a fifth cannon, then loses
+            # one in wave four (step 865). Seed 957 on its first reset
+            # gives us this shot. Keep all our cannons through step 900.
+            (DemonAttack, _fifth_cannon, 200, 900, (1309423, 2293, 957), True),
             noop_max=30,
         ),
         *_players(
@@ -1300,14 +1303,22 @@ class AtariHeuristicTest(parameterized.TestCase):
         # wait on the extra reset, then 18 and 13 on the scored starts.
         # Another opening can keep the pinball in the bumpers for this
         # whole test without giving the player a chance to save it.
-        seeds: tuple[int, int] = (31660, 2293),
+        seeds: tuple[int, ...] = (31660, 2293),
+        no_losses: bool = False,
     ) -> None:
         """Catch the event on screen in each scored game."""
-        pending = {0, 1, 2}
+        pending = set(range(len(seeds) + 1))
+        lives = np.zeros(len(pending), dtype=int) if no_losses else None
 
         def watch(step: GymnasiumStepReturn) -> None:
             obs, *_, info = step
-            for frame, slot in zip(obs, info["env_id"], strict=True):
+            ids = info["env_id"]
+            if lives is not None:
+                current = info["lives"]
+                if np.any(current < lives[ids]):
+                    self.fail(f"Lives dropped from {lives[ids]} to {current}")
+                lives[ids] = current
+            for frame, slot in zip(obs, ids, strict=True):
                 if slot in pending and visible(frame):
                     pending.remove(slot)
 
