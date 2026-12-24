@@ -94,23 +94,31 @@ def _branches() -> np.ndarray:
     return inside * np.where(_ODD == enter_odd[..., None], 1, -1)
 
 
-def _finish_odd(at: int, work: np.ndarray, paths: np.ndarray) -> np.ndarray:
-    """Estimate hops to finish on an odd row. The first two can use any edge."""
+def _finish(
+    at: int, work: np.ndarray, paths: np.ndarray, balance: int, pads: np.ndarray
+) -> np.ndarray:
+    """Estimate hops to finish. The first two can use any edge."""
     first, last = _routes(at, 2)[0].T
     visits = np.eye(len(work), dtype=int)
     need = (work - visits[first] - visits[last]) % 3
 
-    # Each landing needs a hop in and a hop out. Subtract the
-    # last hop out at each possible finish. A hop within a branch
+    # Each landing needs a hop in and a hop out. A hop within a branch
     # touches an even and an odd row, so cancels out of the signed
     # sum. That leaves the hops across the edge into the branch.
     branches = _branches()[last]
     degree = 2 * need[:, None, :, None]
-    crossings = (branches @ degree - branches[..., _ODD]) % 6
+    # The final tile needs one less hop out. A disc ride
+    # supplies one hop out at the disc and one hop in at the apex.
+    after = visits[_ODD == ((balance + 1) % 3)]
+    flights = [after + visits[0] + visits[i] for i in pads]
+    end = np.vstack((visits[_ODD == balance], *flights)).T
+    crossings = (branches @ (degree - end)) % 6
     # Three trips in and out leave both colors unchanged.
     # Take them if we'd otherwise miss tiles that need painting.
-    active = abs(branches) @ degree > 0
+    active = abs(branches) @ (degree + end) > 0
     hops = np.where(active & (crossings == 0), 6, crossings).sum(2)
+    # Allow six hops' worth of time for the ride.
+    hops += 6 * (end.sum(0) > 1)
     cost = np.zeros_like(_DISTANCE)
     cost[first, last] = hops.min((1, 2))
     return 2 + cost[paths[:, 0], paths[:, 1]]
@@ -167,6 +175,7 @@ class Qbert(Atari):
         self._landing: tuple[int, int, np.ndarray, int] | None = None
         self._undo = 0
         self._repaint = 1
+        self._spare = True
         self._two_hits: float | None = None
         self._queued = 0
         self._cmd = NOOP
@@ -214,6 +223,8 @@ class Qbert(Atari):
             digits, paper, ink = tv[:, 2:5, 18:26], tv[:, 4, 16], tv[:, 4, 36]
         if ink.any() and not paper.any() and digits.any():
             self._goal = int(ink[0])
+            if self.raw:
+                self._spare = bool(f[16:29, 33:41].any())
         board = surface + fitted[self._ids] * self._alpha
         if self.raw:
             tint = fitted
@@ -422,11 +433,13 @@ class Qbert(Atari):
                 # even row paints the apex and adds one. We'd be stuck
                 # at 2 if we took the last such disc.
                 balance = work[_ODD].sum() - work[~_ODD].sum() + _ODD[at]
-                save_last_disc = (
-                    balance % 3 == 1 and (self._disks & ~_ODD).sum() == 1
-                )
-                if save_last_disc:
-                    along_trees = _finish_odd(at, work, paths)
+                balance %= 3
+                pads = np.flatnonzero(self._disks & ~_ODD)
+                save_last_disc = balance == 1 and pads.size == 1
+                # On the last life, plan how to finish with the remaining
+                # discs. We can't count on respawning at the top.
+                if save_last_disc or (not self._spare and 1 <= pads.size <= 2):
+                    along_trees = _finish(at, work, paths, int(balance), pads)
                     estimate = np.where(
                         finish <= self.depth, finish, along_trees
                     )
