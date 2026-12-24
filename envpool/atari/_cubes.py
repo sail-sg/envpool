@@ -332,7 +332,7 @@ class Qbert(Atari):
         return work
 
     def _plan(self, t: int, at: int) -> int | None:
-        """Return a direction, or None to lure the snake onto a disc."""
+        """Return the next tile, this one to wait, or None for a disc ride."""
         paths, earlier = _routes(at, self.depth)
         work = self._work(t, at)
         due = work[paths] - earlier
@@ -381,7 +381,18 @@ class Qbert(Atari):
             reach = np.maximum(0, 1 + np.floor((clear - until) / self._tempo))
             possible = d <= reach[:, None]
             if not self._snake:
-                possible &= _XY[:, 1] >= _XY[self._foe, 1]
+                if self.raw:
+                    # Each bounce takes the ball one row lower.
+                    drop = _DISTANCE[0] - _DISTANCE[0, self._foe]
+                    possible &= d == drop
+                    if (
+                        d[at] >= 2
+                        and t - self._enemy_seen <= 8
+                        and possible[0, paths[:, 0]].all()
+                    ):
+                        return at  # Look again in one game frame.
+                else:
+                    possible &= _XY[:, 1] >= _XY[self._foe, 1]
             unsafe = possible[k - 1, paths]
             penalty = self.guard * (0.56 ** (k - 2))
             if self._snake:
@@ -392,7 +403,16 @@ class Qbert(Atari):
                     # faces in the next three hops and still be safe.
                     progress = safe[:, 2] & (paint[:, :3].sum(1) >= 2)
                     if not (clears | progress).any():
-                        return None
+                        # A high disc can take us straight back to
+                        # the snake. Wait for him to leave the apex.
+                        wait = d[at] > 1 or (
+                            not self.raw
+                            and _TILES[self._foe][0] == 1
+                            and _XY[self._foe, 1] < self._y
+                            and self._tempo >= 55
+                            and t - self._change < 8
+                        )
+                        return at if wait else None
                 merit += 18 * clears
                 escape = self._disks[paths] & ~unsafe
                 merit += self.lure * (escape * weights).max(1)
@@ -404,8 +424,7 @@ class Qbert(Atari):
             look = 3 if self._snake else 1
             merit -= 100 * (unsafe[:, :look] * k[look - 1 :: -1]).max(1)
             merit -= (unsafe * penalty).sum(1)
-        landing = paths[np.argmax(merit), 0]
-        return int(np.argmax(_ADJACENT[at] == landing))
+        return int(paths[np.argmax(merit), 0])
 
     def move(self, obs: np.ndarray, step: int) -> int:
         """Choose the next cube just as Q*bert lands."""
@@ -430,27 +449,16 @@ class Qbert(Atari):
                 return self._cmd
         if at == self._tile and dt < 42 and not self._pausing:
             return self._cmd
-        direction = self._plan(t, at)
-        if direction is None:
-            # At a high disc the snake may be chasing from above. If
-            # it hops slowly, give it time to leave the apex before our
-            # ride takes us back there.
-            wait = (
-                not self.raw
-                and _TILES[self._foe][0] == 1
-                and _XY[self._foe, 1] < self._y
-                and self._tempo >= 55
-                and t - self._change < 8
-            )
-            if _DISTANCE[self._foe, at] > 1 or wait:
-                self._pausing = True
-                self._cmd = NOOP
-                return NOOP
+        landing = self._plan(t, at)
+        if landing is None:
             self._riding = self._last = t
             self._cmd = LEFT if _XY[at, 0] < 80 else UP
             return self._cmd
-        self._pausing = False
-        self._queued = _ADJACENT[at, direction]
-        self._cmd = FOUR_WAY[direction]
-        self._tile, self._last = at, t
+        self._pausing = landing == at
+        if self._pausing:
+            self._cmd = NOOP
+        else:
+            direction = int(np.argmax(_ADJACENT[at] == landing))
+            self._cmd = FOUR_WAY[direction]
+            self._queued, self._tile, self._last = landing, at, t
         return self._cmd
