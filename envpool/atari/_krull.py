@@ -157,7 +157,10 @@ def _strand_risk() -> np.ndarray:
 
 @cache
 def _travel(pace: int, side: int, height: int, later: bool) -> np.ndarray:
-    edge = (_COLS >= 139) if side > 0 else (_COLS <= 16.5)
+    if side:
+        edge = (_COLS >= 139) if side > 0 else (_COLS <= 16.5)
+    else:
+        edge = abs(_COLS - 80) < 4
     door = edge & (abs(_ROWS - height) <= 3)
     posts = ((_COLS < 22) | (_COLS > 136)) & ~door
     risk = _strand_risk() + (2 * posts).astype(np.int16)
@@ -208,7 +211,7 @@ _SPIDER_Y = (np.arange(61)[:, None] + 10) * 1.25
 
 
 class _Crossing:
-    """From the cocoon to the door that lit up."""
+    """Cross the web to the cocoon or the door that lit up."""
 
     def __init__(self, rescues: int) -> None:
         self.pace = 1 + rescues // 2
@@ -259,7 +262,9 @@ class _Crossing:
         landing = np.maximum(abs(x + dx - u), abs(y + dy - v) * 1.2)
         return np.where(steps > 1, np.minimum(halfway, landing), landing)
 
-    def step(self, x: int, y: int, side: int, height: int, t: int) -> int:
+    def step(
+        self, x: int, y: int, side: int, height: int, t: int, margin: int
+    ) -> int:
         age = t - self.takeoff
         if age < 8:
             lift = (0, 2, 5, 5, 5, 5, 5, 2)[age]
@@ -280,9 +285,9 @@ class _Crossing:
         eta = steps + _travel(self.pace, side, height, self.later)[phase, i, j]
 
         outside = abs(row - v) + abs(col - u)
-        bitten = np.maximum(0, 8 - self._clearance(x, y, dx, dy, steps))
+        bitten = np.maximum(0, margin - self._clearance(x, y, dx, dy, steps))
         wrong = (abs(u - 78) > 61) & (
-            (side * (u - 78) < 0) | (abs(v - height) >= 7)
+            (side * (u - 78) <= 0) | (abs(v - height) >= 7)
         )
         direct = abs(80 + 66 * side - u) + abs(height - v)
         turn = abs(np.sign(dx) - self.heading[0]) + abs(
@@ -309,6 +314,7 @@ class Krull(JoystickSequence):
     """Follow Colwyn through the wedding, web and castle."""
 
     task = "Krull-v5"
+    _via_gaps: bool | None
 
     def _fence(self) -> Iterator[int]:
         x, row = 78, 80
@@ -420,8 +426,16 @@ class Krull(JoystickSequence):
                     side = 1 if right else -1
                     exit_y = (17, 39, 63, 79)[height]
 
-            if side:
-                yield guide.step(x, y, side, exit_y, self.step)
+            if inward and rescues and self._via_gaps is None:
+                # Go round the spider if he's still across the room
+                # and we can reach the cocoon before sunrise.
+                # Keep the same approach on retries.
+                self._via_gaps = (
+                    guide.spider[0] >= 80 and self._sunrise >= self.step + 64
+                )
+            if side or (inward and self._via_gaps):
+                margin = 14 if self._via_gaps else 8
+                yield guide.step(x, y, side, exit_y or 20, self.step, margin)
                 continue
             inward |= y <= 40
             u = 80 if inward else 18
@@ -536,11 +550,26 @@ class Krull(JoystickSequence):
         """Pick up the next scene, even after losing a life."""
         scene = lives = -1
         rescues = 0
+        twilight = 0
+        self._sunrise = np.inf
+        self._via_gaps = None
         coach = self._ride()
         while True:
             f = self.obs[-1]
             hall = _scene(f)
-            rescues += scene == _CASTLE and hall == _WEDDING
+            if scene == _CASTLE and hall == _WEDDING:
+                rescues += 1
+                self._via_gaps = None
+            prev, sky = self.obs[-2:, 2, 3]
+            if prev == 73 and sky == 49:
+                twilight = self.step
+            elif prev == 87 and sky == 74:
+                # A night lasts about 3.7 times as long as the
+                # twilight leading into it. Measure each night
+                # separately as the game speeds up.
+                self._sunrise = self.step + 3.7 * (self.step - twilight)
+            elif prev == 87 and sky == 85:
+                self._sunrise = np.inf
             men = int((f[74:79, 31:40:4] > f[74:79, 1:2]).any(0).sum())
             if hall != scene or men < lives:
                 if hall == _WEDDING:
