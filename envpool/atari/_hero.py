@@ -1133,7 +1133,8 @@ _FORKS = {
     3: {2: _Note("0c"), 3: _Note("0"), 4: _Note(watch=True)},
     4: {6: _Note("0")},
     5: {5: _Note("0"), 7: _Note("0")},
-    6: {3: _Note("0c"), 4: _Note("1"), 8: _Note("0")},
+    # The left shaft puts us on the exit side of the red wall below.
+    6: {2: _Note("0"), 3: _Note("0c"), 4: _Note("1"), 8: _Note("0")},
     7: {4: _Note("0")},
     8: {
         2: _Note("0c"),

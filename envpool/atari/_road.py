@@ -20,6 +20,7 @@ of the distance between the road edges on the SAME row. Now a car you
 spotted far away can be tracked in its lane even as you round a bend.
 """
 
+from collections import deque
 from functools import cache
 from typing import NamedTuple
 
@@ -193,7 +194,14 @@ class Enduro(Atari):
 
         self._speed, self._bend = 6.0, 0.0
         self._middle = np.full_like(self._y, 87.5)
-        self._seen = self._traffic = np.zeros((len(_BINS), len(_LANES)), bool)
+        # Look for the same cars four frames apart. On raw RGB we also
+        # steer halfway between those frames.
+        empty = np.zeros((len(_BINS), len(_LANES)), bool)
+        self._look_every = 2 if self.raw else 1
+        looks = 4 // (self.skip * self._look_every)
+        self._history = deque([(empty, empty)] * looks, looks)
+        self._interval = 1.0 / looks
+        self._gain = 1 - 0.7**self._interval if self.raw else 0.3
         self._steering = 0
         self._button = FIRE
 
@@ -209,7 +217,7 @@ class Enduro(Atari):
         # Predict how far the road moved and correct that estimate
         # with the fragments of the curve we can still see.
         dx = 0.4 * max(-6.0, min(6.0, self._bend)) - 4 * _TURNS[self._steering]
-        prior = self._middle + (0.65 * dx if ice else dx)
+        prior = self._middle + self._interval * (0.65 * dx if ice else dx)
         if pair.any():
             correction = middle[pair] - prior[pair]
             prior = prior + np.interp(self._y, self._y[pair], correction)
@@ -257,45 +265,44 @@ class Enduro(Atari):
         across = (self._x[j] - self._middle[i] - 0.8) / self._width[i]
         lane = np.rint(across / 0.27)
         car = (abs(lane) <= 1) & (abs(across - 0.27 * lane) <= 0.07)
-        seen = np.zeros_like(self._seen)
+        seen = np.zeros((len(_BINS), len(_LANES)), bool)
         seen[self._z[i[car]], lane[car].astype(int) + 1] = True
         return seen, float(offset), y, int(surface)
 
     def _forecast(self, seen: np.ndarray, y: float, ice: bool) -> np.ndarray:
+        previous, traffic = self._history[0]
         z, lane = seen.nonzero()
         if z.size:
             # At what speed would these be the same cars we saw last time?
-            last = 3 * self._seen.astype(np.int16)
-            last[1:] += self._seen[:-1]
-            last[:-1] += self._seen[1:]
+            last = 3 * previous.astype(np.int16)
+            last[1:] += previous[:-1]
+            last[:-1] += previous[1:]
             votes = last[_PREVIOUS[:, z], lane].sum(axis=1)
             fit = votes - 0.02 * z.size * (_SPEEDS - self._speed) ** 2
-            self._speed += 0.3 * (_SPEEDS[fit.argmax()] - self._speed)
+            self._speed += self._gain * (_SPEEDS[fit.argmax()] - self._speed)
 
         # Keep track of a car hidden by our own. On ice a car in
         # plain sight can disappear for one observation, just like an edge.
         here = float(_depth(np.asarray(y)))
         old = _PREVIOUS[round(self._speed) - _SPEEDS[0]]
         depth = _BINS[:, None]
-        self._traffic = seen | (self._traffic[old] & (depth <= here + 5))
+        traffic = seen | (traffic[old] & (depth <= here + 5))
         if ice:
-            self._traffic |= self._seen[old]
-        self._seen = seen
+            traffic |= previous[old]
+        self._history.append((seen, traffic))
 
         # For each planned position along the road, find the nearest
         # car in each lane, in front of or behind that position.
-        behind = np.maximum.accumulate(np.where(self._traffic, depth, -200))
-        ahead = np.minimum.accumulate(
-            np.where(self._traffic, depth, 200)[::-1]
-        )[::-1]
+        behind = np.maximum.accumulate(np.where(traffic, depth, -200))
+        ahead = np.minimum.accumulate(np.where(traffic, depth, 200)[::-1])[::-1]
         future = here + _TIME * max(1, self._speed) + 1
         lower = future[:, 0].astype(int).clip(0, len(_BINS) - 2)
         gap = np.minimum(future - behind[lower], ahead[lower + 1] - future)
         return np.exp(-((gap.clip(0, 40) / _UNCERTAINTY) ** 2))
 
     def move(self, obs: np.ndarray, step: int) -> int:
-        """Read the road and choose a new action every four game frames."""
-        if self.raw and step % 4:
+        """Read the road and accelerate into a gap in traffic."""
+        if step % self._look_every:
             return self._button
         seen, offset, y, surface = self._look(obs)
         ice = surface > 200

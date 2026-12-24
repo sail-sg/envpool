@@ -199,6 +199,8 @@ often as they occur on reset.
 
 Between these two photos from the **same race**, we got **+2,015**
 in ALE. How many more cars did we pass toward our quotas?
+To repeat the race and the 31-start comparison below, use
+[the drivers that took the photos](https://github.com/sail-sg/envpool/tree/87a105a0623a9c54d246b73cd9df7b85dc89ba7c).
 
 ![At frame 108,000 we're on day 9 with 215 cars left. At frame
 119,809 we're starting day 10 with 300 left.](two-finishes.png)
@@ -244,6 +246,12 @@ flags on the TV, I replaced the driver's chosen button with DOWN.
 We still reached day nine with the trophy. On Linux I even scored
 **17 more** that way (2,363 vs. 2,346). I'd pick the driver who
 kept going. It finished at **1,630.2 km**, a full **455.9 km** ahead.
+
+**Can you qualify any earlier?** Try reading the road twice as often.
+In Raw we still measure a car's speed over four frames, but we can
+steer after just two. On the zero-wait start we used to earn the
+200th pass at 2 minutes 2 seconds. We now get it at 1 minute 52
+and cover 4.4 km more in the first 2½ minutes.
 
 To see how the driver steers, pause on a bend and pick a car.
 What fraction of the way across the road is it? Measure between the

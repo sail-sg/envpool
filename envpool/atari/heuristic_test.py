@@ -1134,7 +1134,7 @@ class AtariHeuristicTest(parameterized.TestCase):
         # From the 200th pass, cover at least one game km every
         # two seconds on average. Just holding FIRE doesn't make it.
         qualified = min(splits)
-        self.assertLess(qualified, sprint)
+        self.assertLess(qualified, 120 * 60 if player.raw else sprint)
         seconds = (sprint - qualified) / 60
         self.assertGreaterEqual(
             lap.km - splits[qualified].km, seconds / 2, splits
