@@ -1204,7 +1204,8 @@ class AtariHeuristicTest(parameterized.TestCase):
             # Play through the lock that leaves just enough room to spawn.
             (Tetris, _four_rows, (63, 74), 680),
             (Entombed, _refilled, 8, 1600),
-            (Et, _et_back_home, 9000, 1250),
+            # With this 27-frame wait we used to miss the first ship.
+            (Et, _et_back_home, 9000, 1250, (31660, 36517)),
             (CrazyClimber, _airlifted, 25_000, 2100),
             (KingKong, _reunited, (890, 760), 1024),
             (KungFuMaster, _victoria, 100_000, 3800),

@@ -125,7 +125,7 @@ def _actors(
     ink[:, :3] = 0
     mass = window_reduce(ink, 8, 8, np.add)
     flag = None
-    cars = []
+    cars: list[_Point] = []
     for _ in range(8):
         r, c = divmod(int(mass.argmax()), mass.shape[1])
         size = mass[r, c]
