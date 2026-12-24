@@ -186,9 +186,10 @@ class Qbert(Atari):
         if self.raw:
             miss = (color != 181) * 60
         else:
-            miss = np.where(
-                color > 116, 40, np.minimum(np.abs(color - 107), 4.0)
-            )
+            # After a fall, a flashing disc can be closer to our last
+            # sighting than Q*bert. It looks just as bright but is shorter.
+            tint = np.minimum(abs(color - 107), 4.0)
+            miss = np.where((h < 9) | (color > 116), 40, tint)
         loss = 3 * walk + abs(h - 18) + miss
         hero = int(np.argmin(loss))
         self._enemies = self._sprites[:, np.arange(len(x)) != hero]
