@@ -158,13 +158,22 @@ class _Wand:
         self.row = (row + dy).clip(0, _HEIGHTS.size - 1)
         self.v = self.row - row
 
-    def insects(self, signal: np.ndarray, p: int) -> np.ndarray:
-        # Exclude our own trail.
+    def insects(
+        self, signal: np.ndarray, lanes: np.ndarray, p: int
+    ) -> np.ndarray:
+        """Find insects in the light left after removing the wand."""
         at, h = self.walk.x[self.state[p]], self.row[p]
-        before = h - self.v[p]
-        rows = _HEIGHTS[[h, before if 0 <= before < _HEIGHTS.size else h]]
-        top, bottom = rows.min() - 9, rows.max() + 9
-        left, right = sorted((at, at - self.u[p]))
+        footprints = np.ravel_multi_index(
+            ([h, h - self.v[p]], [at - 18, at - 18 - self.u[p]]),
+            (_HEIGHTS.size, 125),
+            mode="clip",
+        )
+        s = _stencils()
+        # Erase just the wand's footprint in the two pooled frames.
+        # An insect on the next row may still be visible beside it.
+        covered = s.pixels[footprints][s.full[footprints] > 0]
+        signal.flat[covered] = 0
+        signal = lanes @ signal
         occupied = np.zeros((20, 85), bool)
         occupied[:, :84] = signal > 5
         bugs = []
@@ -174,22 +183,20 @@ class _Wand:
             if signal[row, i:j].sum() >= 13:
                 x = (i + j) * 80 / 84 - 0.5
                 y, w = 8 + 9 * row, (j - i) * 80 / 84
-                if not (
-                    top <= y <= bottom
-                    and left - 3 <= x - w + 1
-                    and x + w - 1 <= right + 3
-                ):
-                    bugs.append((x, y, w))
+                bugs.append((x, y, w))
         return np.asarray(bugs).reshape(-1, 3).T
 
 
-def _follow(seen: np.ndarray, previous: np.ndarray) -> np.ndarray:
+def _follow(seen: np.ndarray, previous: np.ndarray, wand: int) -> np.ndarray:
     x, y, w = seen
     a, b, width, u, v, n, age = previous
+    # It can change direction as it drops to the next row.
+    reverses = ((x - a[:, None]) * u[:, None] < 0) & (y == b[:, None])
     error = (
         abs((a + u)[:, None] - x)
         + abs((b + v)[:, None] - y)
         + 0.5 * abs(width[:, None] - w)
+        + 4 * reverses
     )
     pairs, lost, _ = associate(
         len(a),
@@ -208,21 +215,18 @@ def _follow(seen: np.ndarray, previous: np.ndarray) -> np.ndarray:
             v[i] + 0.35 * (y[j] - b[i] - v[i]),
             n[i] + 1,
         )
-    # When the spider moves into our row, a centipede traveling along
-    # it can disappear for several frames, even at a different x.
-    # Coast only through that occlusion, until the next turn at most.
-    if len(lost) and 179 in y:
-        entered = any(b[i] < y[j] == 179 and n[i] for i, j, _ in pairs)
+    # A moving insect can flicker out of both frames of an input.
+    # Follow it for up to two more decisions in the bottom two rows.
+    if len(lost):
         keep = [
             i
             for i in lost
-            if b[i] == 179
-            and n[i] >= 3
-            and abs(v[i]) <= 1
+            if b[i] >= 170
+            and age[i] < 2
             and abs(u[i]) >= 1
-            and (age[i] or entered)
-            and age[i] < 4
             and 17 <= a[i] + u[i] <= 142
+            and abs(wand - a[i]) <= 32
+            and not ((y == b[i]) & (abs(x - a[i] - u[i]) <= width[i])).any()
         ]
         if keep:
             unseen = previous[:, keep]
@@ -338,14 +342,18 @@ class Centipede(Atari):
         stain = abs(sky - background @ emit)
         # A dark gap next to a mushroom can give a large residual.
         # Only count light we can actually see in that pixel.
-        bugs = lanes @ np.maximum(0, np.minimum(sky, stain) - 1.5)
+        light = np.maximum(0, np.minimum(sky, stain) - 1.5)
         caps, spark = emit[:20, _CAPS], emit[20:]
         drawn = caps[caps > 33]
         ink = max(35, float(np.median(drawn)) - 3) if drawn.size else 45
-        covered = (bugs[:, _CAPS] > 5) | (spark[:, _CAPS] > 0.18 * ink)
+        covered = (lanes @ light[:, _CAPS] > 5) | (spark[:, _CAPS] > 0.18 * ink)
         np.copyto(self._caps, caps > 0.6 * ink, where=~covered)
         p = self._wand.match(obs[-1], ink)
-        self._bugs = _follow(self._wand.insects(bugs, p), self._bugs)
+        self._bugs = _follow(
+            self._wand.insects(light, lanes, p),
+            self._bugs,
+            self._wand.walk.x[self._wand.state[p]],
+        )
         t = _reload(spark - lanes @ stain, self._caps)
         dx, dy = self._choose(p, t)
         self._wand.step(dx, dy)

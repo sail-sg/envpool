@@ -1265,10 +1265,11 @@ class AtariHeuristicTest(parameterized.TestCase):
             # The old player can score 550 on the second discrete
             # start without making it through the door.
             (Berzerk, _through_the_door, 500, 320, (0, 19793)),
-            # With 13 opening NOOPs the old analog player scored 3874
-            # without reaching the third wave. With 19, the last
-            # segment disappears just as the spider enters its row.
-            (Centipede, _third_centipede, 3000, 375, (3102, 9207)),
+            # With 25 NOOPs the old discrete player passed the score
+            # check while still on wave two. With 14 the continuous
+            # player needs both the narrower wand mask and the new
+            # tracker to reach the third wave in time.
+            (Centipede, _third_centipede, 3000, 375, (10053, 174)),
             # With 12 NOOPs a barrel rolls over the top of the ladder.
             (DonkeyKong, _rivet_board, 4300, 390, (0, 38088)),
             # With seven opening NOOPs the old player never rescued Lyssa.
