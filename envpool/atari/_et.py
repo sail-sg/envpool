@@ -746,7 +746,7 @@ class Et(Atari):
 
     def _assemble(self) -> Iterator[int]:
         wells = self._parts
-        late = self._step - self._pickup >= 400
+        late = self._step - self._pickup >= 690
         if not wells and self._start and not late:
             chance = self._world.odds(self._notes.tobytes(), "p")
             wells = set(np.flatnonzero(chance > 0.8).tolist()) - self._visited
