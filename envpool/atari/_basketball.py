@@ -90,6 +90,16 @@ class DoubleDunk(Atari):
         if call:
             self._play, self._called = call, step
         i = step - self._called
+        # Once we're in reach, contest the shot as the ball rises above
+        # the paint. If it's already higher up, stay on the ground.
+        if (
+            self._play is _CHASE
+            and i >= 17
+            and obs[-1, 28, 40:44].any()
+            and not obs[:, 21:28, 40:44].any()
+        ):
+            self._play, self._called = _TIP, step + 1
+            return DF
         if i < len(self._play):
             return self._play[i]
         return DL if self._play is _CONTEST else NOOP

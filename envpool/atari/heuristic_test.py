@@ -870,9 +870,11 @@ class AtariHeuristicTest(parameterized.TestCase):
                 (run.score, run.outcome), (ours - theirs, "game_over")
             )
 
-        # We get the ball, they steal it, or they're already shooting.
-        games = check_heuristic(policy, (21563, 605, 2293), check_render=judge)
-        self.assertEqual([game.score for game in games[:2]], [24, 24])
+        # Block a shot, take possession, lose the ball to a steal.
+        # In the last game we're already too late for the block.
+        seeds = (106452, 21563, 605, 36517)
+        games = check_heuristic(policy, seeds, check_render=judge)
+        self.assertEqual([game.score for game in games[:3]], [24] * 3)
 
     @parameterized.named_parameters(_players((Superman,)))
     def test_file_at_the_planet(self, player: Superman) -> None:
