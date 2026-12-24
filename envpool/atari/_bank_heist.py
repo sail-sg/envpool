@@ -208,9 +208,9 @@ class BankHeist(Atari):
         # loop farther from the last target, so we can drop a charge
         # and escape before the next bank appears.
         if city.hue == _GREEN:
-            pursuit = 31, 26, 19, 17, 6, -11, 20
+            pursuit = 31, 26, 19, 17.0, 6, -11, 20
         elif city.hue != _YELLOW:
-            pursuit = 24, 28, 19, 17, 6, -11, 15
+            pursuit = 24, 28, 21, 8.5, 6, -11, 15
         elif self.robbed < 3 or self.flanked and self.robbed < 6:
             pursuit = 36, 36, 16, 35, 7, 3, 20
         elif self.flanked:
@@ -278,12 +278,17 @@ class BankHeist(Atari):
                 if city.hue != _YELLOW and self.robbed < 2
                 else 0
             )
-            self.goal = min(
-                self.banks,
-                key=lambda i: (
-                    city.distance(i)[here] + (detour if _Y[i] < 72 else 0)
-                ),
-            )
+
+            def trip(i: int) -> float:
+                cost = city.distance(i)[here] + (detour if _Y[i] < 72 else 0)
+                if len(self.banks) < 2 or city.hue in (_YELLOW, _GREEN):
+                    return cost
+                # Consider the drive to the next bank, leaving one near
+                # the exit till later if we can.
+                onward = min(city.distance(k)[i] for k in self.banks if k != i)
+                return cost + 1.5 * onward - 0.25 * city.distance(_EXIT)[i]
+
+            self.goal = min(self.banks, key=trip)
         if self.goal < 0:
             # With no open bank, pick a distant unvisited turn.
             if (
