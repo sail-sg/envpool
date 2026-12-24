@@ -67,6 +67,11 @@ def _last_bank(land: np.ndarray) -> np.ndarray:
 def _river(view: np.ndarray) -> np.ndarray:
     patch = view[:, _CELL]
     land = (patch == 132) | (patch == 74)
+    # A sprite on open water can have the same gray as the bank,
+    # often lasting for just one of our smaller pixels.
+    wide = land & (
+        (patch == view[:, _CELL - 1]) | (patch == view[:, _CELL + 1])
+    )
     land = land | land[:, ::-1]
     wet = (patch == 64) | (patch == 68)
     wet |= wet[:, ::-1]
@@ -77,7 +82,13 @@ def _river(view: np.ndarray) -> np.ndarray:
     near = np.minimum.accumulate(np.where(land, scanline, 99)[::-1], axis=0)[
         ::-1
     ]
-    land |= (near - far <= 9) & ~wet
+
+    # Where a road crosses both banks, project the far shore through it.
+    left, right = view[:, 6:7], view[:, -4:-3]
+    road = (left == right) & (left != 132) & (left != 74)
+    hidden_bank = road & (far > _last_bank(wet))
+    land = (land | (near - far <= 9) | hidden_bank) & ~wet
+    land |= wide | wide[:, ::-1]
     land[:, :3] = land[:, -2:] = True
     return land
 
