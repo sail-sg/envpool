@@ -568,8 +568,8 @@ class _River:
             for fire in (False, True) if can_turn else (False,):
                 self.consider(fire, chase)
                 if plan := self.cross(x, path):
-                    # Allow an extra leap before resorting to a reversal.
-                    options.append((plan[2] + 9 * fire, fire, plan, chase))
+                    # Favor riding on when the two arrival times are close.
+                    options.append((plan[2] + 2 * fire, fire, plan, chase))
         if options:
             _, fire, best, chase = min(options)
             self.consider(fire, chase)
@@ -704,6 +704,9 @@ class Frostbite(Atari):
         # to turn white again. Keep skating until the door opens.
         row = self._row
         path = _route(row, 1 if self._built else white or 30)
+        if not self._built:
+            # Look one jump beyond the last white row before committing.
+            path += _route(path[-1], 30)[1:2]
         x = round(self._x)
         plan = river.quickest(x, path, can_turn)
         if plan is None and self._built and river.bear is not None:
