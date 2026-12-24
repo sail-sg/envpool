@@ -322,16 +322,10 @@ class Riverraid(Atari):
             if p.kind != _DEPOT:
                 cost += 180 * ((gap < 4) & (escape < 9))
                 cost += (gap < 8) & (escape < 12)
-                if p.kind == _VESSEL and abs(p.dx) <= 0.75:
-                    # A boat passing under us can still set off sideways at
-                    # two pixels per step. Leave room on both sides of it.
-                    cost += 28 * ((gap < 6 + 2 * _N) & (escape < 9) & (_N <= 8))
-                    if not p.dx and not land[60, 20]:
-                        # Choose the unblocked channel while we're upstream of the fork.
-                        lane = solid[:, 20, None] & (
-                            (_AIR >= 80) == (p.x >= 80)
-                        )
-                        cost += 35 * (lane & (escape < 18))
+                if p.kind == _VESSEL and not p.dx and not land[60, 20]:
+                    # Choose the unblocked channel while we're upstream of the fork.
+                    lane = solid[:, 20, None] & ((_AIR >= 80) == (p.x >= 80))
+                    cost += 35 * (lane & (escape < 18))
             if refuel is p:
                 # Stay over the sign longer if we take this pass slowly.
                 end = abs(y - 151) <= 14
