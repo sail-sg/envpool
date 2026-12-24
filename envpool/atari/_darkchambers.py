@@ -153,7 +153,11 @@ def _rivals() -> tuple[SpriteLocator, np.ndarray]:
     votes = []
     labels = []
     for family, palette, sheet in _PORTRAITS:
-        patch = _turns(sheet, palette)[:, 1:-1, 1:-1]
+        patch = _turns(sheet, palette)
+        if family == "skull":
+            # A ghost behind the skull is visible through its eyes.
+            patch = np.vstack((patch, _turns(sheet, (0, *palette[1:]))))
+        patch = patch[:, 1:-1, 1:-1]
         kept = np.unique(patch, axis=0)
         # If a black sprite flashes off against the gray floor,
         # max pooling will erase it.
@@ -545,7 +549,7 @@ class Darkchambers(Atari):
                 continue
             now = max(abs(x - i), abs(y - j))
             threat = np.maximum(
-                abs(arrive - i - a * 3) / 7, abs(travel - j - b * 3) / 11
+                abs(arrive - i - a * 2) / 7, abs(travel - j - b * 2) / 11
             )
             approach = 30 * np.maximum(0, 1 - threat / 1.65) ** 2
             if skull:
@@ -569,7 +573,7 @@ class Darkchambers(Atari):
 
             steps += approach
             exposure += float(approach[4])
-            h = min(eta, 6) * 0.6
+            h = min(eta, 6) * 0.4
             dx = i + a * h + 1 - x
             dy = j + b * h - y
             across = np.maximum(

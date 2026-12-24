@@ -272,7 +272,7 @@ def _reach(buttons: tuple[int, ...], face: int) -> tuple[np.ndarray, ...]:
     lance = np.array([_heading(b) or face for b in buttons])
     wrong = (_SIDE == lance[:, None, None, None]) * (_T <= 4)
     follow = np.where(uy != 0, 8, 4)
-    taps = sum(np.maximum(0, _T - follow - j) for j in range(0, 84, 8))
+    taps = np.maximum(0, (_T - follow)[..., None] - np.arange(0, 84, 8)).sum(-1)
     return ux, uy, wrong, 0.37 * taps, 0.40 * taps, lance[:, None, None]
 
 
