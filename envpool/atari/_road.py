@@ -259,8 +259,12 @@ class Enduro(Atari):
             x = expect
         offset = x - np.median(self._middle[abs(self._y - y) < 4])
 
-        # Exclude our own car, then bin traffic by depth and lane.
-        traffic &= (abs(self._y[:, None] - y) >= 10) | (abs(self._x - x) >= 11)
+        # In RGB the rival alongside us has a different color.
+        # In grayscale we have to exclude our own car by position.
+        if not self.raw:
+            traffic &= (abs(self._y[:, None] - y) >= 10) | (
+                abs(self._x - x) >= 11
+            )
         i, j = traffic.nonzero()
         across = (self._x[j] - self._middle[i] - 0.8) / self._width[i]
         lane = np.rint(across / 0.27)
