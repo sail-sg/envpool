@@ -147,6 +147,9 @@ def _actors(
             if np.mean((axis[seen] / rows[seen] - u) ** 2) <= 0.14:
                 flag = a, 114 - b
                 continue
+        # Two bright patches can come from the same car.
+        if any(abs(u - a) <= 10 and abs(z - (111 - b)) <= 10 for u, z in cars):
+            continue
         cars.append((a, 111 - b))
     return flag, cars
 
@@ -206,7 +209,11 @@ def _track(old: list[_Car], points: list[_Point], scroll: int) -> list[_Car]:
     for i, j, s in matches:
         e = old[i]
         cars[j] = _Car(*points[j], 0.55 * e.speed + 0.45 * s, 0, e.views + 1)
+    # If two tracks converge on one patch, keep the better match.
+    claimed = {i for _, i, _, _ in costs}
     for i in lost:
+        if i in claimed:
+            continue
         e = old[i]
         if e.views >= 2 and e.missed < 5:
             cars.append(_Car(e.x, e.z - scroll, e.speed, e.missed + 1, e.views))
@@ -299,13 +306,24 @@ class UpNDown(Atari):
             return -np.inf, False, 0
         danger = _traffic(lanes, cross, times, self._cars)
         flag, z = self._pole
-        station = round(z * 0.25)
         n = len(lanes)
+        # When we can steer, reward following the lane past the flag.
+        # With only a jump to change roads, line up a little earlier
+        # and aim at the flag itself.
+        lead, span = (2, 2) if self.continuous else (4, 1)
+        station = round((z - lead) * 0.25)
+        if self.continuous and 0 <= station < n:
+            left, right = lanes[station]
+            line = left if left + right > 2 * flag else right
+            flag += max(-7, min(7, line - flag))
+        bonus = 12 / (2 * span + 1)
         land = [(0.0, 0)] * (2 * n)
         answer = 0.0, False, 0
 
         def collects(i: int, x: float, airborne: float) -> float:
-            points = 12.0 if i == station and abs(x - flag) <= 14 else 0.0
+            points = 0.0
+            if abs(i - station) <= span:
+                points = bonus * min(1.0, max(0.0, (18 - abs(x - flag)) / 8))
             for u, nearest in danger[i]:
                 if abs(x - u) > 13:
                     continue

@@ -157,8 +157,8 @@ class _Room:
             if (shot := self._window(t, wait, park)) is not None
         ]
         if shots:
-            best = min(shots, key=lambda shot: shot.cost)
-            if best.cost < 20 or any(shot.needed for shot in shots):
+            best = min(shots, key=lambda s: (not s.needed, s.cost))
+            if best.cost < 20 or best.needed:
                 return best.aim
         return park, self.guard, None
 

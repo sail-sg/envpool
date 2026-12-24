@@ -735,7 +735,7 @@ class Et(Atari):
             yield self._walk([away])
 
     def _meet(self) -> int:
-        if self._step - self._call >= 470:
+        if self._step - self._call >= 461:
             if self._room == _FOREST and self._icon == "X":
                 return NOOP
             return self._seek("X", _PAD)
