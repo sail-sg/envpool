@@ -1275,7 +1275,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             # Three opening NOOPs (15393) used to strand us on the blue floor.
             (Venture, _cleared_blue_floor, 3900, 2700, (31660, 15393)),
             # No-FIRE wait 8 left an egg. Default wait 26 lost its first race.
-            (Alien, _collected_bonus, 2700, 1700, (37813, 19793)),
+            (Alien, _collected_bonus, 2700, 1020, (37813, 19793)),
             # After ten NOOPs we miss the first pickup. The passenger's
             # beacon reappears on the map when we move the cursor away.
             (Solaris, _picked_up_survivor, 8000, 2048, (31660, 38255)),

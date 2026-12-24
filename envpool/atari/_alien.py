@@ -223,7 +223,8 @@ def _camera() -> tuple[SpriteLocator, np.ndarray]:
     stamps = np.where(poses, _PALETTE[:, None, None, None], 64).reshape(
         -1, 8, 8
     )
-    return SpriteLocator(np.concatenate((stamps, people))), palette
+    # The outer columns also see the maze wall as a sprite rounds a corner.
+    return SpriteLocator(np.concatenate((stamps, people))[:, :, 1:-1]), palette
 
 
 def _study(f: np.ndarray) -> list[_Pose]:
@@ -234,7 +235,7 @@ def _study(f: np.ndarray) -> list[_Pose]:
     return sorted(
         set(
             zip(
-                (x + 3).tolist(),
+                (x + 2).tolist(),
                 (y + 6).tolist(),
                 palette[j].tolist(),
                 strict=False,
