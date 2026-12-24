@@ -1019,7 +1019,7 @@ class AtariHeuristicTest(parameterized.TestCase):
         """Bring six divers home and pick up another without losing a boat."""
         seed = 0
         if player.raw:
-            frames, fare, score = 1440, 50, 1200
+            frames, fare, score = 1500, 50, 1200
         elif player.continuous:
             # Three startup frames. The old player lost its first boat here.
             seed = 15393

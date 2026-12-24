@@ -33,7 +33,6 @@ _DIVER, _FISH, _SUB, _BOMB = range(4)
 # Watch two fish in different lanes. Their fins rise and fall together,
 # moving one pixel every four frames and reversing after eight positions.
 _FIN = np.repeat(np.r_[0:8, 7:-1:-1] - 8, 4)
-_APPROACH = np.array([0.4, 0.9, 0.9, 1.7])[:, None]
 _BERTHS = np.arange(31, 142, 6)
 
 _DX = np.tile([0, 1, -1], 5)[:, None]
@@ -95,7 +94,7 @@ class Seaquest(Atari):
         self._pace = 3 / 8
         self._next_fare = -1
         self._fit = np.zeros(len(_FIN))
-        self._prev = np.zeros((len(_APPROACH), len(_DEPTH)))
+        self._prev = np.zeros((len(_RADIUS), len(_DEPTH)))
         self._motion = np.zeros_like(self._prev)
         self._drift = 0.25
         self._patrol: float | None = None
@@ -249,14 +248,16 @@ class Seaquest(Atari):
         miss = here - (self._prev + self.skip * self._motion)
         convoys = slice(_FISH, _SUB + 1)
         miss[convoys] = (miss[convoys] + 8) % 16 - 8
-        born = np.where(here < 84, _APPROACH, -_APPROACH)
+        born = np.where(here < 84, 0.9, -0.9)
         update = np.clip(self._motion + miss * 0.1, -4, 4)
         self._motion = np.where(tracked, update, born)
 
         # Each full crew increases convoy speed by 1/16 pixel per TV
-        # frame. We still need to track which way each is heading.
-        traffic = self._motion[convoys, :4]
+        # frame. Swimmers travel at half that speed. In both cases
+        # we still need to track which way they're heading.
+        traffic = self._motion[:_BOMB, :4]
         np.copysign(self._pace, traffic, out=traffic)
+        traffic[_DIVER] *= 0.5
 
         # An enemy torpedo travels five eighths of a pixel faster than
         # the submarine that fired it, including in later waves.
@@ -322,6 +323,16 @@ class Seaquest(Atari):
         py = np.clip(self._y + self._rise, 53, 148)
         distance = abs(px - np.clip(tx, 29, 142)) + abs(py - ty)
         cost = 0.5 * (distance[:, 0] + distance.min(1))
+        if self.skip > 1:
+            # A fish can enter our row between decisions. Leave
+            # room to move clear on the side we can't shoot at.
+            left, right = px - 8, 159 - px
+            if self._shot:
+                gap = left if self._shot[1] > 0 else right
+            else:
+                gap = np.minimum(left, right)
+            reach = 12 + self._pace * (10 + self.skip)
+            cost += 2 * np.maximum(reach - gap, 0).max(1)
         sweep = (patrol + 15 - px - self._drift * t) % 256
         limit = np.where(sweep < 96, 63, 0) if self._surface else 56
         cost += 24 * np.maximum(limit - py, 0).max(1)
