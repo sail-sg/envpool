@@ -56,6 +56,11 @@ def _banks(frame: np.ndarray) -> list[int]:
 class _Streets:
     def __init__(self, frame: np.ndarray, banks: list[int]) -> None:
         self.hue = int(frame[17, 32])
+        # Choose a route on arrival. In later towns we hurry to refuel
+        # unless we have a fourth car (second row by the fuel gauge).
+        self.hurry = self.hue not in (_YELLOW, _GREEN) and not np.any(
+            frame[6:9, 46:51] > int(frame[6, 43]) + 12
+        )
         cells = frame[_CY[:, None], _CX]
         walls = (cells >= 0.77 * self.hue) & (cells <= self.hue + 1)
         for pos in [*banks, _ENTRY]:
@@ -210,7 +215,8 @@ class BankHeist(Atari):
         if city.hue == _GREEN:
             pursuit = 31, 26, 19, 17.0, 6, -11, 20
         elif city.hue != _YELLOW:
-            pursuit = 24, 28, 21, 8.5, 6, -11, 15
+            margin, weight = (21, 8.5) if city.hurry else (19, 17.0)
+            pursuit = 24, 28, margin, weight, 6, -11, 15
         elif self.robbed < 3 or self.flanked and self.robbed < 6:
             pursuit = 36, 36, 16, 35, 7, 3, 20
         elif self.flanked:
@@ -281,7 +287,7 @@ class BankHeist(Atari):
 
             def trip(i: int) -> float:
                 cost = city.distance(i)[here] + (detour if _Y[i] < 72 else 0)
-                if len(self.banks) < 2 or city.hue in (_YELLOW, _GREEN):
+                if len(self.banks) < 2 or not city.hurry:
                     return cost
                 # Consider the drive to the next bank, leaving one near
                 # the exit till later if we can.
