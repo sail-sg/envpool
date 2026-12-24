@@ -68,7 +68,7 @@ def _agent(
     return x, y, err
 
 
-def _aim(ink: np.ndarray, x: float, y: float, face: int) -> int:
+def _aim(ink: np.ndarray, x: float, y: float, aim: int) -> int:
     # Guards remain visible as their door opens and the lights change.
     # Expect motion/shade in both halves. Reject short streaks of bullets.
     free = ink.copy()
@@ -77,7 +77,6 @@ def _aim(ink: np.ndarray, x: float, y: float, face: int) -> int:
     marks = window_reduce(free.clip(0, 10), 4, 4, np.add)
     pairs = np.minimum(marks[:-3], marks[3:])
     best = (np.inf, 0.0)
-    aim = -face
     for _ in range(7):
         r, c = divmod(int(pairs.argmax()), pairs.shape[1])
         if pairs[r, c] < 12:
@@ -118,7 +117,7 @@ class ElevatorAction(Atari):
     def _reset(self) -> None:
         self._x, self._y = 80.0, 70.0
         self._floor = self._seen = 30
-        self._doors: dict[int, float] = {}
+        self._door: float | None = None
         self._through, self._face = 0, 1
         self._enter = 0.0
 
@@ -129,7 +128,10 @@ class ElevatorAction(Atari):
         # Leave the building through the left end of the basement.
         if n == 0 and self._floor <= 2:
             return direction(-1, 0)
-        if n == self._seen and 1 <= n <= 30:
+        if n == self._seen and n != self._floor and 1 <= n <= 30:
+            # The door below us can appear before the floor number
+            # changes. Look for the lit door again on the new floor.
+            self._door = None
             self._floor = n
         self._seen = n
         n = self._floor
@@ -147,11 +149,11 @@ class ElevatorAction(Atari):
             target = self._enter
         else:
             if 2 <= lit.size <= 6 and lit[-1] - lit[0] < 6:
-                self._doors[n] = float(lit[0] + lit[-1] + 13) * 80 / 84
-            if n in self._doors:
-                target = self._doors[n]
+                self._door = float(lit[0] + lit[-1] + 13) * 80 / 84
+            if self._door is not None:
+                target = self._door
                 if abs(x - target) < 2 and err < 100:
-                    del self._doors[n]
+                    self._door = None
                     self._enter = target - 4 * self._face
                     self._through = step + 10
             elif 16 <= n <= 18:
@@ -176,9 +178,11 @@ class ElevatorAction(Atari):
             dx = min(dx, 0)
         dy = int(not dx)
         if lift and n < 30:
+            # Fire into the hall as the side lift approaches street level.
+            aim = 1 if x < 18 and n <= 2 else -self._face
             if abs(x - target) <= 7 and _shot_below(obs, x, y):
                 dx, dy = 0, -1
-            elif step % 2 == 0 and _aim(ink, x, y, self._face) != self._face:
+            elif step % 2 == 0 and _aim(ink, x, y, aim) != self._face:
                 dx, dy = -self._face, 1
         self._face = dx or self._face
         self._x, self._y = min(156, max(4, x + 2.5 * dx)), y
