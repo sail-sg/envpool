@@ -1265,7 +1265,8 @@ class AtariHeuristicTest(parameterized.TestCase):
             (DonkeyKong, _rivet_board, 4300, 390, (0, 38088)),
             # With seven opening NOOPs the old player never rescued Lyssa.
             (Krull, _back_at_the_wedding, 4700, 1620, (1002, 6518)),
-            (Venture, _cleared_blue_floor, 3900, 3000),
+            # Three opening NOOPs (15393) used to strand us on the blue floor.
+            (Venture, _cleared_blue_floor, 3900, 2700, (31660, 15393)),
             # No-FIRE wait 8 left an egg. Default wait 26 lost its first race.
             (Alien, _collected_bonus, 2700, 1700, (37813, 19793)),
             # After ten NOOPs we miss the first pickup. The passenger's

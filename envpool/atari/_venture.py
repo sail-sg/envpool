@@ -46,6 +46,7 @@ from envpool.atari._venture_screen import (
 from envpool.atari._vision import associate
 
 _STEPS = np.arange(DEPTH + 1)[None, :, None]
+_GUARD_TRAVEL = 0.75 * _STEPS[:, :, 0].astype(np.float32)
 # In a room the archer takes about four paces per three decisions.
 _ARRIVAL = np.rint(np.arange(DEPTH) * 0.75).astype(int)
 _FLIGHT = np.arange(1, 61)
@@ -56,6 +57,11 @@ class _Guards:
         self.wall = wall
         # Center, velocity, role and number of missed sightings.
         self._last = np.empty((0, 6), int)
+
+    @property
+    def live(self) -> np.ndarray:
+        """Which of the tracks can still move and be shot."""
+        return self._last[:, None, 4] == GUARD
 
     def _blocked(self, sites: np.ndarray) -> np.ndarray:
         x, y = np.moveaxis(sites.clip(0, [159, 104]), -1, 0)
@@ -104,7 +110,7 @@ class _Guards:
 
         when = np.minimum(DEPTH, (_FLIGHT + 3) // 4 - 1 + delay)
         error = abs(ray[:, None] - patrol[None, :, when]).max(3)
-        live = self._last[:, None, 4] == GUARD
+        live = self.live
         hits = (error <= 2) & visible[:, None] & live & (_FLIGHT >= 4)
         distance = np.where(hits, _FLIGHT, 100).min(2)
         for i, guard in enumerate(distance.argmin(1)):
@@ -115,7 +121,7 @@ class _Guards:
 def _danger(
     center: np.ndarray,
     patrol: np.ndarray,
-    radius: int,
+    radius: int | np.ndarray,
     cost: float,
 ) -> np.ndarray:
     x, y = center
@@ -367,7 +373,7 @@ class _Electric(_Chamber):
         center = plan.nearest[tuple(at[::-1])]
         x, y = center
         distance = abs(abs(x + DX - 80) - (predicted[:, None, None] - 80))
-        overlap = np.minimum(6.5 - distance, 9.5 - abs(y + DY - 52))
+        overlap = np.minimum(7.5 - distance, 9.5 - abs(y + DY - 52))
         cost = (np.maximum(0, overlap) * 30).astype(np.float32)
         votes = plan.costs(center, cost, self._motion.paces)
         go = _steer(center, at, self._motion.action, votes)
@@ -394,10 +400,13 @@ class _Guarded(_Chamber):
         plan = self._routes[self.got]
 
         def vote(near: np.ndarray) -> np.ndarray:
-            return plan.costs(at, near.max(0, initial=0), self._motion.paces)
+            cost = near.max(0, initial=0)[_ARRIVAL]
+            return plan.costs(at, cost, self._motion.paces)
 
-        attacks = _danger(at, patrol[:, _ARRIVAL], 13, 0.62)
-        evade = vote(attacks)
+        # A live guard may turn. Widen its predicted path up to impact.
+        radius = 13 + self._guards.live * _GUARD_TRAVEL
+        danger = _danger(at, patrol, radius[:, :, None, None], 0.62)
+        evade = vote(danger)
         go = int(evade.argmin())
         best, flight = evade[go], 0
         if self._cooldown > 0 or not len(patrol):
@@ -408,11 +417,11 @@ class _Guarded(_Chamber):
         aim = self._guards.shots(patrol, at + MOVE, facing, 1)
         for delay, shots in enumerate((now, aim)):
             for guard, gap, heading in shots:
-                # A fallen guard still hurts if we touch it.
+                # Allow movement through the turn the arrow arrives.
+                # The body still hurts if we touch it.
                 impact = delay + gap // 4
-                stopped = patrol[guard, np.minimum(_ARRIVAL, impact)]
-                risks = attacks.copy()
-                risks[guard] = _danger(at, stopped[None], 13, 0.62)[0]
+                risks = danger.copy()
+                risks[guard, impact:] = danger[guard, impact : impact + 1]
                 hit = vote(risks) - (6 if self.got else 0)
 
                 # The further the shot, the less we rely on hitting.
