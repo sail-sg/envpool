@@ -870,9 +870,9 @@ class AtariHeuristicTest(parameterized.TestCase):
                 (run.score, run.outcome), (ours - theirs, "game_over")
             )
 
-        # Block a shot, take possession, lose the ball to a steal.
+        # Save a loose rebound, take possession, lose the ball to a steal.
         # In the last game we're already too late for the block.
-        seeds = (106452, 21563, 605, 36517)
+        seeds = (38088, 21563, 605, 36517)
         games = check_heuristic(policy, seeds, check_render=judge)
         self.assertEqual([game.score for game in games[:3]], [24] * 3)
 

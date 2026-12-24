@@ -405,8 +405,10 @@ actual progress verified on screen (e.g. sections cleared in Entombed).
    If neither is available, derive a measurable goal from the task's rules.
    Beating a weak baseline or passing a CI threshold is insufficient.
 2. **Iterate to convergence.** Refine both the rules and their parameters.
-   Compare candidates on the same development seeds and confirm gains across
-   starts. Stop early only if the policy demonstrably attains the optimum.
+   Compare candidates on the same development seeds. When a change fixes a
+   failed start, also try it on a start the previous policy handled well.
+   Confirm gains across starts. Stop early only if the policy demonstrably
+   attains the optimum.
    Otherwise require at least 100 consecutive iterations without a confirmed
    gain for each task and mode. Count each rule revision or search generation
    once. Replaying an unchanged policy does not count. Reset the count
