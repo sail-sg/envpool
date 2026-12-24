@@ -48,6 +48,11 @@ _ADJACENT = np.array([
     for r, c in _TILES
 ])
 
+_EDGE = np.array([j for j, (r, c) in enumerate(_TILES) if r and c in (0, r)])
+_PADS = _XY[_EDGE] + np.column_stack((
+    np.where(_XY[_EDGE, 0] < 80, -14, 14),
+    np.full(len(_EDGE), -11),
+))
 _DISTANCE = abs(
     np.subtract.outer([c for r, c in _TILES], [c for r, c in _TILES])
 ) + abs(
@@ -97,11 +102,21 @@ class Qbert(Atari):
         """Learn the static background from the opening board."""
         self._ids, self._alpha, self._probes = _tops(self.raw)
         self._sx, self._sy = (1.0, 1.0) if self.raw else (84 / 160, 0.4)
+        self._disks = np.zeros(len(_TILES), bool)
+        col, row = _PADS.T
+        x = col[:, None, None] + np.arange(-3, 3)
+        y = row[:, None, None] + np.arange(-3, 1)[:, None]
+        self._pad_x = (x * self._sx).astype(int)
+        gap = 2 if self.raw else 1
+        self._pad_y = (y * self._sy).astype(int) + (np.arange(-1, 2) * gap)[
+            :, None, None, None
+        ]
         self._walls: np.ndarray | None = None
         self._goal = 0.0
         self._tile = -1
         self._landing: tuple[int, int, np.ndarray, float] | None = None
         self._undo = 0
+        self._two_hits: float | None = None
         self._queued = 0
         self._cmd = NOOP
         self._last = -64
@@ -154,13 +169,12 @@ class Qbert(Atari):
         moving = abs(f - board) > (2 if self.raw else 4)
         moving[: round(14 * self._sy)] = False
         moving[: round(31 * self._sy), : round(66 * self._sx)] = False
-        disks = slice(int(137 * self._sy), round(141 * self._sy))
-        self._disks = (
-            np.max(f[disks, : round(20 * self._sx)]) > 25,
-            np.max(f[disks, round(140 * self._sx) :]) > 25,
-        )
-        moving[disks, : round(21 * self._sx)] = False
-        moving[disks, round(138 * self._sx) :] = False
+        # Discs flash in several colors, including green on black.
+        above, stripe, below = tv[:, self._pad_y, self._pad_x].max(0)
+        narrow = (stripe > 12) & (np.maximum(above, below) < 4)
+        active = narrow.sum(2).max(1) >= 5
+        self._disks[_EDGE] = active
+        moving[self._pad_y[1, active], self._pad_x[active]] = False
         j, i = np.nonzero(moving)
         ids = groups(j, i, dx=2, dy=3 if self.raw else 2)
         count = np.bincount(ids)
@@ -258,37 +272,52 @@ class Qbert(Atari):
     hop = 30.0
 
     def _work(self, t: int, at: int) -> np.ndarray:
-        """Look back at the tile we've just uncovered."""
-        work = abs(self._colors - self._goal) > 7
-        here = True  # If its old color was hidden, assume we just painted it.
+        """Count the visits each cube still needs."""
+        colors = self._colors.copy()
+        here = np.inf  # We may never have seen the apex uncovered.
         if self._landing is not None:
             then, prev, old, goal = self._landing
-            if abs(goal - self._goal) > 7 or (old != work).sum() > 6:
+            if abs(goal - self._goal) > 7 or (abs(colors - old) > 7).sum() > 6:
+                self._two_hits = None
                 self._undo = 0
             elif prev == at:
-                here = bool(old[at])
+                here = old[at]
             elif t - then < 128 and _DISTANCE[prev, at] == 1:
-                here = bool(old[at])
-                if not old[prev]:
-                    # Did a finished tile stay painted when we stepped on it?
-                    if not work[prev]:
-                        self._undo = max(0, self._undo - 1)
-                    elif (
-                        abs(self._colors - self._colors[prev]) <= 3
-                    ).sum() >= 2:
+                # Compare the same cube before we covered it and just
+                # after we hopped off it. Check that the new tint really
+                # occurs on the pyramid.
+                here = old[at]
+                before, after = old[prev], colors[prev]
+                finished = abs(before - goal) <= 7
+                next_color = abs(after - goal) > 7
+                if finished and not next_color:
+                    self._undo = max(0, self._undo - 1)
+                elif next_color and (abs(colors - after) <= 3).sum() >= 2:
+                    if finished:
                         self._undo = min(3, self._undo + 1)
-        work[at] = here
-        self._landing = t, at, work.copy(), self._goal
-        work[at] = bool(self._undo and not here)
+                    elif (
+                        abs(before - after) > 7
+                        and (abs(colors - before) <= 3).sum() >= 2
+                    ):
+                        self._two_hits = float(before)
+
+        colors[at] = here
+        self._landing = t, at, colors, self._goal
+        work = (abs(colors - self._goal) > 7).astype(np.int8)
+        if self._two_hits is not None:
+            work += abs(colors - self._two_hits) <= 3
+        work[at] = work[at] - 1 if work[at] else bool(self._undo)
         return work
 
-    def _plan(self, t: int, at: int) -> int:
+    def _plan(self, t: int, at: int) -> int | None:
+        """Return a direction, or None to lure the snake onto a disc."""
         paths, earlier = _routes(at, self.depth)
         work = self._work(t, at)
+        due = work[paths] - earlier
         if self._undo:
-            paint = np.where(work[paths] ^ (earlier % 2 != 0), 1, -1)
+            paint = np.where((due > 0) | (due % 2 != 0), 1, -1)
         else:
-            paint = work[paths] & (earlier == 0)
+            paint = due > 0
         k = np.arange(1, self.depth + 1)
         weights = 0.96 ** (k - 1)
         merit = (paint * weights).sum(1)
@@ -297,10 +326,10 @@ class Qbert(Atari):
             paint * _DISTANCE[paths[:, -1:], paths]
         ).sum(1)
         merit -= 0.09 * left
+        todo = work.sum() - paint.cumsum(1)
         if self._undo:
             # Estimate the hops left to finish. On these boards, even a
             # route to the last unfinished cube can undo previous work.
-            todo = work.sum() - paint.cumsum(1)
             finish = np.where(todo == 0, k, self.depth + todo[:, -1:]).min(1)
             merit = 0.12 * merit - 1.4 * finish
         if self._bonus_seen >= max(0, t - 16):
@@ -321,9 +350,16 @@ class Qbert(Atari):
             unsafe = possible[k - 1, paths]
             penalty = self.guard * (0.56 ** (k - 2))
             if self._snake:
-                launches = np.zeros(len(work), bool)
-                launches[[10, 14]] = self._disks
-                escape = launches[paths] & ~unsafe
+                safe = ~np.maximum.accumulate(unsafe, 1)
+                clears = (safe & (todo == 0)).any(1)
+                if self._disks[at] and t - self._enemy_seen <= 24:
+                    # Leave the disc if we can finish, or paint two
+                    # faces in the next three hops and still be safe.
+                    progress = safe[:, 2] & (paint[:, :3].sum(1) >= 2)
+                    if not (clears | progress).any():
+                        return None
+                merit += 18 * clears
+                escape = self._disks[paths] & ~unsafe
                 merit += self.lure * (escape * weights).max(1)
                 unsafe &= escape.cumsum(1) == 0
             if self._undo:
@@ -359,21 +395,16 @@ class Qbert(Atari):
                 return self._cmd
         if at == self._tile and dt < 42 and not self._pausing:
             return self._cmd
-        if (
-            self._snake
-            and t - self._enemy_seen <= 24
-            and at in (10, 14)
-            and self._disks[int(at == 14)]
-        ):
+        direction = self._plan(t, at)
+        if direction is None:
             if _DISTANCE[self._foe, at] > 1:
                 self._pausing = True
                 self._cmd = NOOP
                 return NOOP
             self._riding = self._last = t
-            self._cmd = LEFT if at == 10 else UP
+            self._cmd = LEFT if _XY[at, 0] < 80 else UP
             return self._cmd
         self._pausing = False
-        direction = self._plan(t, at)
         self._queued = _ADJACENT[at, direction]
         self._cmd = FOUR_WAY[direction]
         self._tile, self._last = at, t
