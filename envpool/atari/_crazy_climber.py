@@ -134,6 +134,9 @@ class CrazyClimber(Atari):
         self.until = 0.0
         self.objects: list[tuple[float, float, float, float, int]] = []
 
+    def _open(self, height: np.ndarray, step: int) -> np.ndarray:
+        return height < 5 - 3 * (self.closing[: len(height)] > step)
+
     def _reach(self, frame: np.ndarray, step: int) -> int:
         self.x = _position(frame, self.x)
         score = frame[12:16, 23:59].tobytes()
@@ -157,7 +160,7 @@ class CrazyClimber(Atari):
         self.closing[height > self.height] = step + 28
         self.closing[height < self.height] = 0
         self.height = height
-        openings = height < 5 - 3 * (self.closing > step)
+        openings = self._open(height, step)
         delta = _climb(openings, k, self.retry > step) - k
         since = step - self.paid
         if not delta and self.retry[k] > step:
@@ -177,14 +180,17 @@ class CrazyClimber(Atari):
         self.attempt = k, step, not delta
         return self.gesture.pop()
 
-    def _look_up(self, frame: np.ndarray, step: int, sidle: int) -> None:
+    def _look_up(self, frame: np.ndarray, step: int, sidle: int) -> np.ndarray:
         wall = np.bincount(frame[22:59, 20:64].ravel())
         rails = np.flatnonzero(wall >= 43)
         if rails.size and rails[-1]:
             self.paint = int(rails[-1])
         rows, cols = np.nonzero(frame[19:63] >= self.paint + 19)
         labels = groups(rows, cols)
+        fresh_grip = self.paint == 47 and step - self.paid < 4
+        hit = np.zeros_like(_CENTER, bool)
         fresh = []
+        soonest = 12.0
         for i in np.flatnonzero(np.bincount(labels) >= 2):
             obj = labels == i
             u = cols[obj]
@@ -208,13 +214,18 @@ class CrazyClimber(Atari):
             fresh.append((x, y, vx, vy, n))
             if n >= 2 and vy > 0.4 and y >= 84:
                 approach = (166 - y) / max(2.0, vy)
-                target = self.x + sidle * 2 * min(3.0, approach)
-                if (
-                    approach <= 12
-                    and abs(x + approach * vx - target) < w * 80 / 84 + 7
-                ):
+                reach = 2 * min(3.0, approach)
+                target = self.x + sidle * reach
+                impact = x + approach * vx
+                radius = w * 80 / 84 + 7
+                if fresh_grip:
+                    stops = np.clip(_CENTER, self.x - reach, self.x + reach)
+                    hit |= abs(stops - impact) < radius
+                if approach <= soonest and abs(impact - target) < radius:
+                    soonest = approach
                     self.until = step + max(3, min(12, approach + 3))
         self.objects = fresh
+        return hit
 
     def move(self, obs: np.ndarray, step: int) -> int:
         """Climb, sidle along a ledge or wait for the falling object to pass."""
@@ -227,12 +238,20 @@ class CrazyClimber(Atari):
             if abs(rotor - self.x) < 9:
                 return UP
             return RIGHT if rotor > self.x else LEFT
-        self._look_up(frame, step, (key == RIGHT) - (key == LEFT))
+        hit = self._look_up(frame, step, (key == RIGHT) - (key == LEFT))
         if step >= self.until:
             self.holding = 0
         elif self.holding < 24:
             self.holding += 1
             self.attempt = None
             self.gesture.clear()
+            if hit.any():
+                # We just pulled up to a new ledge. Can we sidle clear?
+                k = int(np.argmin(abs(_CENTER - self.x)))
+                height, _ = _windows(frame)
+                floor = self._open(height[:1], step)
+                delta = _climb(floor, k, hit) - k
+                if abs(delta) == 1:
+                    return RIGHT if delta > 0 else LEFT
             return DOWN
         return key

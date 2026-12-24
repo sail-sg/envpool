@@ -208,7 +208,7 @@ class _Drawbridge(_Room):
     start_y, body = 96, 160
     face = 151
     lead, guard = 6, 103
-    watch, detour = 64, 0.6
+    watch, detour = 64, 0.25
     opening = (142, 127), (158, 127)
 
     def __init__(self) -> None:
