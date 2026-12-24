@@ -297,7 +297,7 @@ class Berzerk(Atari):
         value = (
             clear
             * np.maximum(0, 1 - 0.5 * miss**2)
-            / (1 + 0.09 * np.maximum(flight, 0))
+            / (1 + 0.075 * np.maximum(flight, 0))
         )
         axis, target = divmod(int(value.argmax()), len(x))
         return (
@@ -329,14 +329,16 @@ class Berzerk(Atari):
         if bots:
             # On the routes where we stop after walking, price the shot
             # we could take. The cost of staying exposed is already in paths.
-            close = _PAUSES[paths[_PAUSES] < paths.min() + 6]
+            reward = 8
+            close = _PAUSES[paths[_PAUSES] < paths.min() + reward]
             if close.size:
                 n = _STRIDE
-                ahead = [(a + n * u, b + n * v, u, v) for a, b, u, v in bots]
+                t = n / 2
+                ahead = [(a + t * u, b + t * v, u, v) for a, b, u, v in bots]
                 for route in close:
                     x0, y0 = x[route, n - 1], y[route, n - 1]
                     if 5 <= x0 < 152 and 15 <= y0 < 164:
-                        paths[route] -= 6 * self._aim(ahead, x0, y0)[1]
+                        paths[route] -= reward * self._aim(ahead, x0, y0)[1]
         best = paths.reshape(len(_KEYS), -1).min(axis=1)
         return best - 0.1 * (_KEYS == self._last)
 

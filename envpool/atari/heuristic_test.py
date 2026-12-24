@@ -1271,7 +1271,7 @@ class AtariHeuristicTest(parameterized.TestCase):
         *_players(
             # The old player can score 550 on the second discrete
             # start without making it through the door.
-            (Berzerk, _through_the_door, 500, 320, (0, 19793)),
+            (Berzerk, _through_the_door, 600, 400, (0, 19793, 12438), True),
             # With 25 NOOPs the old discrete player passed the score
             # check while still on wave two. With 14 the continuous
             # player needs both the narrower wand mask and the new
