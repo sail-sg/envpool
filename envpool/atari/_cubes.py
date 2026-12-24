@@ -59,6 +59,8 @@ _DISTANCE = abs(
     np.subtract.outer([r - c for r, c in _TILES], [r - c for r, c in _TILES])
 )
 
+_PAINTED = -1
+
 
 @lru_cache(maxsize=128)
 def _routes(tile: int, depth: int) -> tuple[np.ndarray, np.ndarray]:
@@ -112,9 +114,9 @@ class Qbert(Atari):
             :, None, None, None
         ]
         self._walls: np.ndarray | None = None
-        self._goal = 0.0
+        self._goal = 0
         self._tile = -1
-        self._landing: tuple[int, int, np.ndarray, float] | None = None
+        self._landing: tuple[int, int, np.ndarray, int] | None = None
         self._undo = 0
         self._two_hits: float | None = None
         self._queued = 0
@@ -148,7 +150,7 @@ class Qbert(Atari):
         tops = (f - surface).ravel()[self._probes] / self._alpha.ravel()[
             self._probes
         ]
-        self._colors = np.median(tops, axis=1)
+        fitted = np.median(tops, axis=1)
         # The score is printed in the target color. It disappears near
         # the apex, and the whole screen flashes at the end of a board.
         # Check for both ink and black background before updating.
@@ -162,10 +164,24 @@ class Qbert(Atari):
         else:
             digits, paper, ink = tv[:, 2:5, 18:26], tv[:, 4, 16], tv[:, 4, 36]
         if ink.any() and not paper.any() and digits.any():
-            # This stroke of the last digit (0 or 5) covers 35% of
-            # pixel (4, 36) after downsampling.
-            self._goal = float(ink[0]) / (1 if self.raw else 0.35)
-        board = surface + self._colors[self._ids] * self._alpha
+            self._goal = int(ink[0])
+        board = surface + fitted[self._ids] * self._alpha
+        if self.raw:
+            tint = fitted
+            painted = tint == self._goal
+        else:
+            # Two unfinished tints can be just one gray level apart.
+            # Use the whole pixel inside a cube if it agrees with
+            # its neighbors. Someone crossing the cube can hide it.
+            pixel = f.ravel()[self._probes[:, -1]]
+            clear = abs(pixel - fitted) <= 1
+            tint = np.where(clear, pixel, fitted)
+            # The last digit's ink fills 7/20 of the score pixel.
+            # Allow half a unit of rounding there. Keep the wider
+            # fit tolerance of seven levels for partly hidden faces.
+            painted = abs(7 * tint - 20 * self._goal) <= np.where(clear, 10, 49)
+            tint = np.rint(tint.clip(0, 255))
+        self._colors = np.where(painted, _PAINTED, tint)
         moving = abs(f - board) > (2 if self.raw else 4)
         moving[: round(14 * self._sy)] = False
         moving[: round(31 * self._sy), : round(66 * self._sx)] = False
@@ -274,10 +290,12 @@ class Qbert(Atari):
     def _work(self, t: int, at: int) -> np.ndarray:
         """Count the visits each cube still needs."""
         colors = self._colors.copy()
+        score_change = 7 if self.raw else 2
         here = np.inf  # We may never have seen the apex uncovered.
         if self._landing is not None:
             then, prev, old, goal = self._landing
-            if abs(goal - self._goal) > 7 or (abs(colors - old) > 7).sum() > 6:
+            altered = colors != old
+            if abs(goal - self._goal) > score_change or altered.sum() > 6:
                 self._two_hits = None
                 self._undo = 0
             elif prev == at:
@@ -288,24 +306,21 @@ class Qbert(Atari):
                 # occurs on the pyramid.
                 here = old[at]
                 before, after = old[prev], colors[prev]
-                finished = abs(before - goal) <= 7
-                next_color = abs(after - goal) > 7
+                finished = before == _PAINTED
+                next_color = after != _PAINTED
                 if finished and not next_color:
                     self._undo = max(0, self._undo - 1)
-                elif next_color and (abs(colors - after) <= 3).sum() >= 2:
+                elif next_color and (colors == after).sum() >= 2:
                     if finished:
                         self._undo = min(3, self._undo + 1)
-                    elif (
-                        abs(before - after) > 7
-                        and (abs(colors - before) <= 3).sum() >= 2
-                    ):
+                    elif before != after and (colors == before).sum() >= 2:
                         self._two_hits = float(before)
 
         colors[at] = here
         self._landing = t, at, colors, self._goal
-        work = (abs(colors - self._goal) > 7).astype(np.int8)
+        work = (colors != _PAINTED).astype(np.int8)
         if self._two_hits is not None:
-            work += abs(colors - self._two_hits) <= 3
+            work += colors == self._two_hits
         work[at] = work[at] - 1 if work[at] else bool(self._undo)
         return work
 
@@ -331,6 +346,11 @@ class Qbert(Atari):
             # Estimate the hops left to finish. On these boards, even a
             # route to the last unfinished cube can undo previous work.
             finish = np.where(todo == 0, k, self.depth + todo[:, -1:]).min(1)
+            if not self.raw and self._two_hits is not None:
+                # If only one landing is left, getting there can undo
+                # every finished cube along the way.
+                repairs = np.where(todo[:, -1] == 1, (left - 1).clip(min=0), 0)
+                finish += 2 * repairs * (finish > self.depth)
             merit = 0.12 * merit - 1.4 * finish
         if self._bonus_seen >= max(0, t - 16):
             merit += self.hunt * (
@@ -397,7 +417,17 @@ class Qbert(Atari):
             return self._cmd
         direction = self._plan(t, at)
         if direction is None:
-            if _DISTANCE[self._foe, at] > 1:
+            # At a high disc the snake may be chasing from above. If
+            # it hops slowly, give it time to leave the apex before our
+            # ride takes us back there.
+            wait = (
+                not self.raw
+                and _TILES[self._foe][0] == 1
+                and _XY[self._foe, 1] < self._y
+                and self._tempo >= 55
+                and t - self._change < 8
+            )
+            if _DISTANCE[self._foe, at] > 1 or wait:
                 self._pausing = True
                 self._cmd = NOOP
                 return NOOP
