@@ -385,8 +385,8 @@ class _Passage:
         if shaft in "lrc":
             shaft, bias = turn[-2], shaft
         left, right = _X <= 15, _X >= 151
+        down = shaft.isdigit() and not turn.startswith("^")
         if shaft.isdigit():
-            down = turn[0] != "^"
             lanes = cave.lanes[2 if down else 0]
             number = int(shaft)
             if number >= len(lanes):
@@ -417,8 +417,10 @@ class _Passage:
         border = left | right | (_Y <= -5) | (_Y >= 136)
         air.risk[border & ~goal] = np.inf
         air.free[border & ~goal] = False
-        air.landing = turn[0].isdigit()
-        rotor = (11, 17) if air.landing else (0, 63)
+        air.landing = down
+        rotor = (11, 17) if down else (0, 63)
+        if turn.startswith("v"):
+            rotor = (4, 11)
         return _Passage(
             cave, turn, slow, air, _Stop(air, goal & air.free, rotor), miner
         )
@@ -500,7 +502,8 @@ class _Blast:
             else room.frame(body, action)
         )
         price = room.price(end)
-        if 33 <= age <= 47:
+        # We can turn back toward the wall before its last flash.
+        if 33 <= age <= 37:
             price = price + self.risk[end >> 8]
         return end, price
 
@@ -1029,7 +1032,7 @@ def _search(goal: _Stop, flight: _Encounter, *, detour: bool) -> _Plan:
     blast = flight.query.blast
     until = 35 - flight.query.age if blast else 0
     static_after = (until + 17) // 4 if blast else 0
-    via = flight.via_shot(goal) if survey else None
+    via = flight.via_shot(goal)
     price_live = 0.0
     if goal.plant and 1 in flight.bugs:
         xs = [v.x for v in flight.bugs[1]]
@@ -1117,13 +1120,14 @@ _BADGES = np.arange(98, 50, -8) * 84 // 160
 
 class _Note(NamedTuple):
     exit: str = ""
-    watch: bool | None = None  # Hover a moment to watch the insects.
+    watch: bool | None = None  # Look for a shot at a passing insect.
     rise: bool = False  # Start by lifting off the ledge.
 
 
 # By mine, counting screens as we enter them, including return visits.
-# Shafts below are numbered from the left, starting at zero. A caret
-# means one above. l/r/c mean enter it on the left, right or center.
+# Shafts below are numbered from the left, starting at zero. Prefix ^
+# for one above or v to take one below at the fastest safe descent
+# speed. Add l/r/c to enter it on the left, right or center.
 # With no note, try the rightmost reachable shaft below, then east,
 # west and up. Check the door we came through last.
 #
@@ -1132,44 +1136,25 @@ class _Note(NamedTuple):
 # See the source credits in https://github.com/sail-sg/envpool/pull/462.
 _FORKS = {
     2: {2: _Note("0")},
-    # We only saw the bat under the right shaft after we went down.
-    3: {2: _Note("0c"), 3: _Note("0"), 4: _Note(watch=True)},
+    3: {3: _Note("0")},
     4: {6: _Note("0")},
     5: {5: _Note("0"), 7: _Note("0")},
     # The left shaft puts us on the exit side of the red wall below.
-    6: {2: _Note("0"), 3: _Note("0c"), 4: _Note("1"), 8: _Note("0")},
+    6: {4: _Note("1"), 8: _Note("0")},
     7: {4: _Note("0")},
-    8: {
-        2: _Note("0c"),
-        3: _Note(watch=False),
-        4: _Note("0", watch=False),
-        7: _Note("0"),
-    },
-    9: {2: _Note("0"), 15: _Note(watch=True)},
-    10: {7: _Note("1l")},
+    8: {4: _Note("0"), 7: _Note("0")},
+    9: {2: _Note("0")},
+    10: {7: _Note("1")},
     11: {3: _Note("0"), 6: _Note("^3")},
-    12: {2: _Note("0", watch=False)},
-    13: {6: _Note("0"), 8: _Note("1c"), 11: _Note("0")},
+    12: {2: _Note("0")},
+    13: {6: _Note("0"), 11: _Note("0"), 15: _Note(watch=False)},
     14: {5: _Note("1")},
-    15: {2: _Note("0"), 9: _Note("1"), 14: _Note(watch=False)},
-    16: {5: _Note("0"), 6: _Note(watch=False)},
-    17: {4: _Note("0l")},
-    18: {
-        1: _Note("0c"),
-        2: _Note("3"),
-        3: _Note("1"),
-        4: _Note("0c", watch=False),
-        7: _Note("0l"),
-        11: _Note("^3"),
-    },
-    19: {2: _Note("0"), 16: _Note(rise=True)},
-    20: {
-        3: _Note("0c"),
-        4: _Note("0l"),
-        8: _Note("1l"),
-        9: _Note(watch=False),
-        14: _Note(rise=True),
-    },
+    15: {2: _Note("0"), 3: _Note("v0"), 9: _Note("1")},
+    16: {1: _Note("v2"), 3: _Note(rise=True), 5: _Note("0")},
+    17: {2: _Note("v1c"), 5: _Note("0r")},
+    18: {4: _Note(watch=False), 7: _Note("0"), 11: _Note("^3")},
+    19: {2: _Note("0")},
+    20: {3: _Note("0c"), 9: _Note(watch=False)},
 }
 
 
@@ -1236,7 +1221,7 @@ class Hero(Atari):
                 entry = "<" if last == ">" else ">"
             else:
                 # Going down, we enter through this room's ceiling.
-                descending = not last.startswith("^")
+                descending = self._map.air.landing
                 ceiling, _, floor = cave.lanes
                 x = _pose(self._pose)[0]
                 for i, (left, right) in enumerate(
@@ -1342,7 +1327,7 @@ class Hero(Atari):
     def _cross(self) -> int:
         # Can't see enough of the next chamber yet. Keep flying.
         rotor = self._cross_spin
-        down = self._map.turn[0].isdigit()
+        down = self._map.air.landing
         if self._map.turn.startswith("^"):
             self._button = 4
         elif down:

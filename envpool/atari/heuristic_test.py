@@ -1714,7 +1714,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             (MiniatureGolf, 2, 26, True, _ten_strokes),
             # Rescue three miners. The 13,200 includes shooting
             # both the spider and the moth in the dark.
-            (Hero, 2, 13200, ("4", 3), _mine_and_spares, 630),
+            (Hero, 2, 13210, ("4", 3), _mine_and_spares, 612),
         ),
         *_players(
             # On Linux these seeds wait 30 and 14 frames. The old players
