@@ -368,5 +368,8 @@ class Gravitar(JoystickSequence):
                 ship = _Spiral()
                 while self._tunnel():
                     yield ship.fly(self.obs[-1])
-                if np.argmax(self._lights()) == (system + 1) % 3:
+                lights = self._lights()
+                next_port = int(np.argmax(lights))
+                # In a bunker all three ports can be dark.
+                if next_port == (system + 1) % 3 and lights[next_port] > 635:
                     system += 1
