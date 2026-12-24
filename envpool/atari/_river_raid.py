@@ -45,7 +45,7 @@ _JET = Mount(
 _ROCKET = Laser(120, 8, 150, 6)
 
 
-_VESSEL, _DEPOT, _FIGHTER = range(3)
+_VESSEL, _DEPOT, _FIGHTER, _BRIDGE = range(4)
 
 
 class _Contact(NamedTuple):
@@ -56,6 +56,18 @@ class _Contact(NamedTuple):
     kind: int = _VESSEL
     dx: float = 0.0
     missing: int = 0
+
+
+def _span(image: np.ndarray) -> _Contact | None:
+    # The intact deck joins the abutments on both banks.
+    deck = image[:65, 36]
+    wood = (deck > 93) & (deck <= 134) & (image[:65, 45] == deck)
+    intact = np.nonzero(
+        wood & (image[:65, 14] == 170) & (image[:65, 63] == 170)
+    )[0]
+    if not intact.size:
+        return None
+    return _Contact(80.0, 1.25 * (intact[0] + intact[-1]), 15.0, 9.0, _BRIDGE)
 
 
 def _last_bank(land: np.ndarray) -> np.ndarray:
@@ -308,6 +320,7 @@ class Riverraid(Atari):
         ray: int | None,
         at: int,
         wakes: list[np.ndarray],
+        span: _Contact | None,
     ) -> tuple[float, int, int, float]:
         rate, trip, view = _voyage(self._pace, gear)
         solid = land[view].any(0)
@@ -315,17 +328,39 @@ class Riverraid(Atari):
         pursuit = np.full_like(cost, np.inf)
         nearest = banks[view[0, :, None], _AIR // 4] * 2.5
         lock = np.zeros_like(cost)
-        for p, x in zip(self._ships, wakes, strict=True):
+        targets = list(zip(self._ships, wakes, strict=True))
+        if span is not None:
+            targets.append((span, span.x + 0.0 * _N))
+        paths: list[tuple[np.ndarray, np.ndarray | None]] = [(pursuit, None)]
+        for p, x in targets:
             y = p.y + trip
             gap = abs(_AIR - x) - p.w
             escape = abs(y - 151) - p.h
-            if p.kind != _DEPOT:
+            blocks_bridge = (
+                span is not None
+                and p.kind == _VESSEL
+                and span.y < p.y < 132
+                and abs(p.x - span.x) < p.w + 16
+                and (refuel is None or abs(refuel.x - p.x) > 16)
+            )
+            if blocks_bridge:
+                without_boat = cost.copy()
+            if p is span:
+                # Line up with the opening we'll make.
+                cost += 15 * ((y > 80) & (y < 170) & (gap > -5))
+            elif p.kind != _DEPOT:
                 cost += 180 * ((gap < 4) & (escape < 9))
                 cost += (gap < 8) & (escape < 12)
-                if p.kind == _VESSEL and not p.dx and not land[60, 20]:
-                    # Choose the unblocked channel while we're upstream of the fork.
-                    lane = solid[:, 20, None] & ((_AIR >= 80) == (p.x >= 80))
-                    cost += 35 * (lane & (escape < 18))
+                if p.kind == _VESSEL and abs(p.dx) <= 0.75:
+                    # A boat passing under us can still set off sideways at
+                    # two pixels per step. Leave room on both sides of it.
+                    cost += 28 * ((gap < 6 + 2 * _N) & (escape < 9) & (_N <= 8))
+                    if not p.dx and not land[60, 20]:
+                        # Choose the unblocked channel while we're upstream of the fork.
+                        lane = solid[:, 20, None] & (
+                            (_AIR >= 80) == (p.x >= 80)
+                        )
+                        cost += 35 * (lane & (escape < 18))
             if refuel is p:
                 # Stay over the sign longer if we take this pass slowly.
                 end = abs(y - 151) <= 14
@@ -346,26 +381,39 @@ class Riverraid(Atari):
                 # island even when we're in its column.
                 clear = (nearest <= p.y + p.h) & (y < 136)
                 end = clear & (_N >= delay) & (abs(crosses - y) < p.h + 17)
-                bonus = (60, 80, 100)[p.kind]
+                bonus = (60, 80, 100, 100)[p.kind]
                 # Stay in the firing lane for a turn, even when a
                 # more valuable target appears on the other bank.
                 if refuel is None:
                     center = np.maximum(0, 1 - abs(_AIR - x) / (p.w + 2))
                     np.maximum(lock, clear * center, out=lock)
             price = _RETAIN * (np.maximum(0, gap + 1) * 20 - bonus)
+            if blocks_bridge:
+                hit = end & (gap <= -1.5) & (abs(crosses - y) <= 14)
+                # If we can shoot the boat on our approach, the
+                # channel behind it will be open on subsequent turns.
+                offer = np.where(hit, price - 50, np.inf)
+                paths.append((offer, (cost - without_boat) * _RETAIN))
             np.minimum(pursuit, np.where(end, price, np.inf), out=pursuit)
         cost -= 12 * lock
         cost *= _RETAIN
         cost += 0.001 * abs(_AIR - 80)
         src, links = _corridors()
-        k, _, score = fire_from(
-            links,
-            at,
-            cost[:, src],
-            pursuit[:, src],
-            np.zeros(links.shape[1]),
-            0.0,
+        parking = np.zeros(links.shape[1])
+        travel = cost[:, src]
+        routes = (
+            fire_from(
+                links,
+                at,
+                travel,
+                goal[:, src],
+                parking,
+                0.0,
+                after=None if boat is None else travel - boat[:, src],
+            )
+            for goal, boat in paths
         )
+        k, _, score = min(routes, key=lambda route: route[2])
         return score - 0.45 * float(trip[-1, 0]), k - 1, gear, rate
 
     def move(self, obs: np.ndarray, step: int) -> int:
@@ -386,6 +434,7 @@ class Riverraid(Atari):
         if valid is not None:
             self._fuel = valid
         ray = _shell(image, x)
+        span = _span(surface)
         service: _Contact | None = None
         if self._fuel <= (98 if self._parked else 89):
             good = [
@@ -403,7 +452,7 @@ class Riverraid(Atari):
         banks = _last_bank(land)
         # Plan once holding up (accelerate), once holding down.
         _, self._key, gear, self._pace = min(
-            self._price(land, banks, gear, service, ray, at, wakes)
+            self._price(land, banks, gear, service, ray, at, wakes, span)
             for gear in (-1, 1)
         )
         self._held = min(32, (base + 4) * abs(self._key))
@@ -416,4 +465,13 @@ class Riverraid(Atari):
         )
         self._parked = service is not None and service.y > 90
         key = direction(self._key, gear)
-        return with_fire(key) if service is None else key
+        if service is None:
+            return with_fire(key)
+        # Could a shot reach this fuel stop, even if launched at
+        # the end of our move and steered back at it afterwards?
+        separation = (
+            min(abs(x - service.x), abs(self._x - service.x)) - service.w
+        )
+
+        frames = (151 + service.h - service.y) / 6.5
+        return with_fire(key) if separation > 1 + frames or frames < -1 else key

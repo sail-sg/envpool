@@ -155,12 +155,15 @@ def fire_from(
     shot: np.ndarray,
     park: np.ndarray,
     hold: float | np.ndarray,
+    *,
+    after: np.ndarray | None = None,
 ) -> tuple[int, bool, float]:
     """Return the move, trigger and cost of the best route.
 
     Keep pricing the route after the shot. The target can hit us
     before our laser reaches it. Prices can be per destination
     (turn, site) or per leg (turn, move, origin).
+    Supply `after` if firing opens a cheaper route.
     """
     # Add each destination's cost once. All legs leading there
     # can share it. For leg prices, gather the onward costs first.
@@ -169,9 +172,15 @@ def fire_from(
     onward, legs = (all_sites, links) if by_site else (links, all_sites)
     first = links[:, at] if by_site else at
     fired, ready = park, park + hold
-    for leg, cost in zip(travel[::-1], shot[::-1], strict=True):
-        go = leg + fired[onward]
-        now = go + cost
+    if after is None:
+        after = travel
+    for leg, cost, cleared in zip(
+        travel[::-1], shot[::-1], after[::-1], strict=True
+    ):
+        continue_from = fired[onward]
+        approach = leg + continue_from
+        now = approach + cost
+        go = approach if after is travel else cleared + continue_from
         later = leg + ready[onward]
         ready = np.minimum(now, later)[legs].min(0)
         fired = go[legs].min(0)
