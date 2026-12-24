@@ -130,6 +130,19 @@ def _snakes(*positions: int, left: bool = False) -> tuple[_Band, ...]:
     return tuple((x - 3 + left, x + 4 + left) for x in positions)
 
 
+@cache
+def _walk_after_landing() -> list[float]:
+    """Expected walk to within jumping distance of the next jewel."""
+    # Where 581 jewels appeared in our games, in 15-pixel bins.
+    # Treat each spot within a bin as equally likely.
+    spots = np.arange(18.5, 138)
+    counts = np.repeat([37, 31, 48, 54, 84, 118, 102, 107], 15)
+    # Jump 10 pixels either way by the apex and reach another 11.5.
+    walk = np.maximum(0, abs(np.arange(160)[:, None] - spots) - 21.5)
+    expected: list[float] = np.average(walk, axis=1, weights=counts).tolist()
+    return expected
+
+
 class MontezumaRevenge(JoystickSequence):
     """Follow landmarks from room to room, timing jumps from the screen."""
 
@@ -504,19 +517,16 @@ class MontezumaRevenge(JoystickSequence):
 
     def _treasure(self) -> Iterator[int]:
         """Keep collecting jewels until the clock sends us to the next pyramid."""
-        grounded = True
+        after = _walk_after_landing() if self.raw else None
+        vertical_reach, lateral_jump = (5.5, 20) if self.raw else (6.5, 19)
         while True:
             if self._feet > 99:  # The game is moving us to the next pyramid.
                 yield NOOP
                 continue
             row = self.obs[2, 54, 8:] if self.raw else self.obs[-1, 21, 5:]
             ink = abs(row.astype(np.int16) - int(row[0]))
-            ready = (grounded or not self.raw) and self._prev not in (
-                FIRE,
-                RF,
-                LF,
-            )
             grounded = self._feet >= 92
+            ready = grounded and self._prev not in (FIRE, RF, LF)
             x = self._hat(93) if grounded else self._x
             if not ink.any():
                 yield RIGHT if x < 78 else LEFT
@@ -528,15 +538,21 @@ class MontezumaRevenge(JoystickSequence):
             for d, jump in ((-1, LF), (0, FIRE), (1, RF)):
                 # How far to walk so the jewel is within reach at the apex?
                 gap = jewel - (x + 10 * d)
-                reach = 11.5 if d else 6.5
+                reach = 11.5 if d else vertical_reach
                 walk = ceil(max(0.0, abs(gap) - reach) / self.skip) * self.skip
-                action = jump if ready and grounded else NOOP
+                action = jump if ready else NOOP
                 if walk:
                     action = RIGHT if gap > 0 else LEFT
-                landing = x + (walk if gap > 0 else -walk) + 19 * d
-                # Favor landing near the middle of the 120-pixel jewel row.
-                # This estimates extra walking to the next, still unseen jewel.
-                cost = walk + (min(154, max(5, landing)) - 78) ** 2 / 120
+                landing = x + (walk if gap > 0 else -walk) + lateral_jump * d
+                landing = min(154, max(5, landing))
+                # With action repeat we collected more by favoring the
+                # center of the row. Keep that estimate for pooled frames.
+                extra = (
+                    after[round(landing)]
+                    if after is not None
+                    else (landing - 78) ** 2 / 120
+                )
+                cost = walk + extra
                 options.append((cost, action))
             yield min(options)[1]
 
