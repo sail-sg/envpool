@@ -92,8 +92,8 @@ def _heading(b: int) -> int:
     return 0
 
 
-def _flap(r: _Rider, b: int) -> _Rider:
-    rise = (
+def _lift(b: int) -> float:
+    return (
         0.0
         if b in (LEFT, RIGHT)
         else 0.415
@@ -102,6 +102,10 @@ def _flap(r: _Rider, b: int) -> _Rider:
         if b in (DF, DRF, DLF)
         else 0.314
     )
+
+
+def _flap(r: _Rider, b: int) -> _Rider:
+    rise = _lift(b)
     vx = max(-3.125, min(3.125, r.vx + (0.39 * _heading(b) if rise else 0)))
     return _Rider(r.x, r.y, vx, max(-3.125, r.vy - rise))
 
@@ -292,15 +296,18 @@ def _meet(
         dragon = foes[0]
         gap = us.y - tactics.dragon
         dy = np.sqrt(0.09 + 0.017 * abs(gap)) * (-1 if gap >= -2 else 1)
+        # Its body spans 24 pixels. Aim at the leading end. Chasing
+        # a projected position past the edge misses it when it turns.
+        heading = np.sign(dragon.vx or us.x - dragon.x)
+        x = min(152, max(8, dragon.x + 12 * heading))
         if gap > 0:
             # Fly up beside the dragon. If we'd hit a wall going
             # around him, take the other side.
-            x = dragon.x + 8 * dragon.vx
-            edge = 28 * np.sign(dragon.vx or us.x - dragon.x)
+            edge = 28 * heading
             aim = x + edge if 8 <= x + edge <= 152 else x - edge
             dx = (aim - us.x) / 8
         else:
-            aim = dragon.x + 8 * (dragon.vx - us.vx)
+            aim = x - 8 * us.vx
             dx = dragon.vx + (aim - us.x) / 12
         side = 1 if aim >= us.x else -1
         penalty = (
@@ -335,19 +342,25 @@ def _meet(
     return buttons[best.argmin()]
 
 
-def _sweep(us: _Rider, foes: list[_Rider]) -> int:
-    # Sweep the dark sky in one direction. Aim just above the
-    # highest visible pair of eyes at the apex of the next flap.
+def _sweep(us: _Rider, foes: list[_Rider], ready: bool, analog: bool) -> int:
+    # Make a pass across the dark sky. Aim above the highest pair
+    # of eyes at the apex of the next flap.
+    left = not analog and us.vx < 0
+    glide = LEFT if left else RIGHT
+    if not ready:
+        return glide
     target = max(29.0, min((q.y for q in foes), default=0.0) - 10.0)
 
-    def cost(pair: tuple[float, int]) -> float:
-        impulse, _ = pair
+    def cost(b: int) -> float:
+        impulse = _lift(b)
         vy = us.vy - impulse
         apex = us.y - vy * vy / (2 * 0.0085) if vy < 0 else us.y + 24 * vy
-        speed = abs(us.vx + 0.39 * bool(impulse) - 3.125)
+        forward = -us.vx if left else us.vx
+        speed = abs(forward + 0.39 * bool(impulse) - 3.125)
         return abs(apex - target) + 0.5 * speed + 0.2 * impulse
 
-    return min(((0.0, RIGHT), (0.184, DRF), (0.415, URF)), key=cost)[1]
+    beats = (DRF, URF) if analog else (LF if left else RF,)
+    return min((glide, *beats), key=cost)
 
 
 class SirLancelot(Atari):
@@ -375,10 +388,11 @@ class SirLancelot(Atari):
         us = _locate(f, self._here) or _Rider(145.0, 186.0)
         night = not room and f[58:61, 18:30].min() == 68
         seen = _foes(f, us, room, night, self._tactics)
-        self._tracks = _track(self._tracks, seen, self._tactics.hold)
+        hold = 0 if room and seen else self._tactics.hold
+        self._tracks = _track(self._tracks, seen, hold)
         foes = [q for q, _ in self._tracks]
-        if night and self.continuous:
-            b = _sweep(us, foes) if self._ready else RIGHT
+        if night:
+            b = _sweep(us, foes, self._ready, self.continuous)
         else:
             b = _meet(us, foes, self._ready, self._face, room, self._tactics)
         self._here = _fly(_flap(us, b), room)
