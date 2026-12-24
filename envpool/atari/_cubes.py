@@ -48,6 +48,7 @@ _ADJACENT = np.array([
     for r, c in _TILES
 ])
 
+_ODD = np.array([r % 2 != 0 for r, c in _TILES])
 _EDGE = np.array([j for j, (r, c) in enumerate(_TILES) if r and c in (0, r)])
 _PADS = _XY[_EDGE] + np.column_stack((
     np.where(_XY[_EDGE, 0] < 80, -14, 14),
@@ -66,6 +67,53 @@ _PAINTED = -1
 def _routes(tile: int, depth: int) -> tuple[np.ndarray, np.ndarray]:
     paths = walks(_ADJACENT, [tile], depth + 1)[:, 1:]
     return paths, earlier_visits(paths).sum(2)
+
+
+@lru_cache
+def _branches() -> np.ndarray:
+    """For each start and tree edge, mark the tiles across that edge.
+
+    Use +1 on the same row parity as the first tile we land on
+    across that edge, -1 on the opposite parity, and 0 outside.
+    """
+    # Pick one parent in the row above. Try both sides of the pyramid.
+    trees = []
+    up = _ADJACENT[:, ::2]
+    for side in up.T:
+        parent = np.where(side >= 0, side, up.max(1))
+        below = np.eye(len(_TILES), dtype=bool)
+        for j in range(len(_TILES) - 1, 0, -1):
+            below[parent[j]] |= below[j]
+        trees.append(below[1:])
+    branches = np.array(trees)
+    # Each branch usually gets entered from above. If we start
+    # inside it, look uphill toward its parent instead.
+    reverse = branches.transpose(2, 0, 1)
+    inside = branches ^ reverse[..., None]
+    enter_odd = _ODD[1:] ^ reverse
+    return inside * np.where(_ODD == enter_odd[..., None], 1, -1)
+
+
+def _finish_odd(at: int, work: np.ndarray, paths: np.ndarray) -> np.ndarray:
+    """Estimate hops to finish on an odd row. The first two can use any edge."""
+    first, last = _routes(at, 2)[0].T
+    visits = np.eye(len(work), dtype=int)
+    need = (work - visits[first] - visits[last]) % 3
+
+    # Each landing needs a hop in and a hop out. Subtract the
+    # last hop out at each possible finish. A hop within a branch
+    # touches an even and an odd row, so cancels out of the signed
+    # sum. That leaves the hops across the edge into the branch.
+    branches = _branches()[last]
+    degree = 2 * need[:, None, :, None]
+    crossings = (branches @ degree - branches[..., _ODD]) % 6
+    # Three trips in and out leave both colors unchanged.
+    # Take them if we'd otherwise miss tiles that need painting.
+    active = abs(branches) @ degree > 0
+    hops = np.where(active & (crossings == 0), 6, crossings).sum(2)
+    cost = np.zeros_like(_DISTANCE)
+    cost[first, last] = hops.min((1, 2))
+    return 2 + cost[paths[:, 0], paths[:, 1]]
 
 
 def _area(n: int, out: int) -> np.ndarray:
@@ -335,6 +383,7 @@ class Qbert(Atari):
         """Return the next tile, this one to wait, or None for a disc ride."""
         paths, earlier = _routes(at, self.depth)
         work = self._work(t, at)
+        save_last_disc = False
         due = work[paths] - earlier
         if self._undo:
             undo = (due <= 0) & (due % (1 + self._repaint) == 0)
@@ -366,7 +415,22 @@ class Qbert(Atari):
                 # finished cube on the way.
                 hops = hops + 2 * np.maximum(left - 1, 0) * (hops == 1)
             finish = np.where(todo == 0, k, self.depth + hops[:, None]).min(1)
-            merit = 0.12 * merit - 1.4 * finish
+            estimate = finish
+            if self.raw and self._repaint == 2:
+                # An ordinary hop keeps this balance, mod 3. It must
+                # equal our row parity when we finish. Flying off an
+                # even row paints the apex and adds one. We'd be stuck
+                # at 2 if we took the last such disc.
+                balance = work[_ODD].sum() - work[~_ODD].sum() + _ODD[at]
+                save_last_disc = (
+                    balance % 3 == 1 and (self._disks & ~_ODD).sum() == 1
+                )
+                if save_last_disc:
+                    along_trees = _finish_odd(at, work, paths)
+                    estimate = np.where(
+                        finish <= self.depth, finish, along_trees
+                    )
+            merit = 0.12 * merit - 1.4 * estimate
         if self._bonus_seen >= max(0, t - 16):
             merit += self.hunt * (
                 ((paths == self._bonus) * 0.6 ** (k - 1)).max(1)
@@ -399,9 +463,12 @@ class Qbert(Atari):
                 safe = ~np.maximum.accumulate(unsafe, 1)
                 clears = (safe & (todo == 0)).any(1)
                 if self._disks[at] and t - self._enemy_seen <= 24:
-                    # Leave the disc if we can finish, or paint two
-                    # faces in the next three hops and still be safe.
-                    progress = safe[:, 2] & (paint[:, :3].sum(1) >= 2)
+                    # Walk away if we can safely paint two faces in
+                    # three hops. To save a disc, even walking over
+                    # finished tiles is fine.
+                    progress = safe[:, 2] & (
+                        save_last_disc | (paint[:, :3].sum(1) >= 2)
+                    )
                     if not (clears | progress).any():
                         # A high disc can take us straight back to
                         # the snake. Wait for him to leave the apex.
@@ -414,7 +481,8 @@ class Qbert(Atari):
                         )
                         return at if wait else None
                 merit += 18 * clears
-                escape = self._disks[paths] & ~unsafe
+                disks = self._disks & _ODD if save_last_disc else self._disks
+                escape = disks[paths] & ~unsafe
                 merit += self.lure * (escape * weights).max(1)
                 unsafe &= escape.cumsum(1) == 0
             if self._undo:
