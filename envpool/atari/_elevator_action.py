@@ -126,6 +126,9 @@ class ElevatorAction(Atari):
         """Go to a door, the stairs or the next lift."""
         f = obs[-1]
         n = floor_number(f)
+        # Leave the building through the left end of the basement.
+        if n == 0 and self._floor <= 2:
+            return direction(-1, 0)
         if n == self._seen and 1 <= n <= 30:
             self._floor = n
         self._seen = n
@@ -154,7 +157,16 @@ class ElevatorAction(Atari):
             elif 16 <= n <= 18:
                 target = 6.0  # take the stairs on the left
             else:
-                target = 9.0 if 12 <= n <= 14 else 80.0
+                if n == 9:
+                    # Wait just outside the shaft. A car arriving there
+                    # crosses the strip of background beside the hall.
+                    shaft = f[base - 7 : base + 2]
+                    car = (shaft[:, :5] != shaft[:, 11, None]).sum() >= 30
+                    target = 9.0 if car else 25.0
+                elif 1 < n < 9 or 12 <= n <= 14:
+                    target = 9.0
+                else:
+                    target = 80.0
                 lift = True
 
         dx = int(x < target - 2) - int(x > target + 2)
