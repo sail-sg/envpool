@@ -1284,7 +1284,7 @@ class AtariHeuristicTest(parameterized.TestCase):
         *_players(
             # With no opening wait we used to crash at the third reactor.
             # Each 4000-point award requires making it back out.
-            (Gravitar, _third_system, 12_000, 1400),
+            (Gravitar, _third_system, 12_000, 1040),
             noop_max=0,
         ),
     )

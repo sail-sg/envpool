@@ -26,7 +26,9 @@ from envpool.atari._controller import (
     NOOP,
     RIGHT,
     UF,
+    UL,
     UP,
+    UR,
     JoystickSequence,
 )
 from envpool.atari._vision import bitmap, coverage
@@ -82,22 +84,22 @@ def _match(
     return score, x, y
 
 
-class _Compass:
-    """Estimate rotation phase by voting across successive ship images."""
+class _Ship:
+    """Follow the hull on screen while steering."""
 
-    def __init__(self) -> None:
-        """At the tunnel entrance the ship points down."""
+    def __init__(self, start: np.ndarray, heading: int) -> None:
+        """Start at rest in the ring or at the tunnel entrance."""
+        self.x = start.astype(float)
+        self.v = np.zeros(2)
         self.phase = np.arange(64)
-        self.heading = np.zeros(64, dtype=int)
+        self.heading = np.full(64, heading)
         self.error = np.zeros(64)
-        self.aim = 0
+        self.aim = heading
 
-    def observe(
-        self, frame: np.ndarray, position: np.ndarray
-    ) -> tuple[np.ndarray, int]:
+    def _locate(self, frame: np.ndarray) -> tuple[np.ndarray, int]:
         """Locate the ship using the most likely heading."""
         headings = (np.arange(-2, 3) + self.aim) % 16
-        score, x, y = _match(frame, position, headings)
+        score, x, y = _match(frame, self.x, headings)
         # Occlusion can make every fit poor. Leave untested headings
         # at the maximum penalty even when the best fit is that bad.
         penalty = np.full(16, 74.0)
@@ -112,15 +114,38 @@ class _Compass:
         j = int(score[i].argmin())
         return np.array([x[j], y[j]], float), int(headings[i])
 
-    def turn(self, heading: int, key: int) -> None:
+    def _turn(self, heading: int, key: int) -> None:
         """Advance the heading estimates using the stick command."""
         # A held turn advances 47 stops per 64 observations. Track all
         # possible initial phases until the sightings distinguish them.
-        turn = int(key == LEFT) - int(key == RIGHT)
+        turn = int(key in (LEFT, UL)) - int(key in (RIGHT, UR))
         self.phase += 47
         self.heading = (self.heading + turn * (self.phase >= 64)) % 16
         self.phase %= 64
         self.aim = heading + turn
+
+    def in_view(self) -> bool:
+        """Is there room to see the whole hull?"""
+        return bool(8 <= self.x[0] <= 152 and 7 <= self.x[1] <= 202)
+
+    def _steer(self, heading: int) -> tuple[int, np.ndarray | None]:
+        raise NotImplementedError
+
+    def fly(self, frame: np.ndarray) -> int:
+        """See how far we drifted before planning our next burn."""
+        if not self.in_view():
+            return NOOP
+        observed, heading = self._locate(frame)
+        error = observed - self.x
+        self.x += 0.68 * error
+        self.v += 0.11 * error
+        key, force = self._steer(heading)
+        self.x += self.v
+        if force is not None:
+            self.x += 0.5 * force
+            self.v += force
+        self._turn(heading, key)
+        return key
 
 
 _HALF = np.array([0, 0.5, 0.5, 1, 1, 1, 0.5, 0.5])
@@ -141,8 +166,8 @@ def _course(*, outbound: bool) -> np.ndarray:
         [63, 175],
         [76, 177],
         [115, 177],
-        [127, 171],
-        [144, 152],
+        [125, 169],
+        [142, 150],
         [146, 141],
         [146, 105],
         [143, 99],
@@ -150,11 +175,9 @@ def _course(*, outbound: bool) -> np.ndarray:
         [111, 69],
         [103, 67],
         [78, 67],
-        [66, 73],
-        [62, 85],
-        [62, 102],
-        [75, 118],
-        [79, 127],
+        [68, 72],
+        [64, 82],
+        [65, 95],
     ])
 
     if outbound:
@@ -173,121 +196,145 @@ _OUTBOUND = _course(outbound=True)
 _INBOUND = _course(outbound=False)
 
 
+def _maneuvers(
+    heading: int, turns: np.ndarray, powered: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """Predict the thrust as we rotate toward each heading."""
+    reach = (np.arange(powered.shape[1]) + 0.5) * 47 / 64
+    pose = (heading + np.clip(turns[:, None], -reach, reach)) % 16
+    angle = pose.astype(int)
+    part = (pose - angle)[..., None]
+    thrust = powered[..., None] * (
+        _ACCEL[angle] * (1 - part) + _ACCEL[(angle + 1) % 16] * part
+    )
+    keys = np.array([[NOOP, LEFT, RIGHT], [UP, UL, UR]])
+    return keys[powered[:, 0].astype(int), np.sign(turns).astype(int)], thrust
+
+
+# The ring, sun and reactor base on the three star charts.
+_CHARTS = np.array([
+    [[74, 130], [81.5, 86], [21, 106]],
+    [[81, 130], [51.5, 86], [126, 66]],
+    [[82, 104], [111.5, 66], [22, 86]],
+])
+_TIME = np.arange(1, 53)[:, None]
+
+
+@lru_cache(None)
+def _approaches(heading: int) -> tuple[np.ndarray, ...]:
+    """Try accelerating all the way to the base."""
+    keys, a = _maneuvers(heading, np.arange(-8, 8), np.ones((16, len(_TIME))))
+    return (a.cumsum(1) - 0.5 * a).cumsum(1), keys, a[:, 0]
+
+
+class _Launch(_Ship):
+    """Steer for the earliest predicted crossing of the base."""
+
+    def __init__(self, system: int) -> None:
+        """Gravity reverses in alternate galaxies."""
+        ring, self.sun, self.base = _CHARTS[system % 3]
+        super().__init__(ring, 8)
+        self.pull = 0.045 if system % 6 < 3 else -0.045
+
+    def _steer(self, heading: int) -> tuple[int, np.ndarray]:
+        gravity = self.pull * np.sign(self.sun - self.x)
+        coast = self.x + _TIME * (self.v + 0.5 * _TIME * gravity)
+        paths, keys, thrust = _approaches(heading)
+        miss = np.linalg.norm(paths + coast - self.base, axis=2)
+        cost = _TIME[:, 0] + 0.82 * (miss - 1).clip(min=0) ** 1.5
+        path, arrival = divmod(cost.argmin(), len(_TIME))
+        if arrival < 2:
+            # Coast if we expect to cross within two decisions.
+            return NOOP, gravity
+        return int(keys[path]), thrust[path] + gravity
+
+
 @lru_cache(None)
 def _burns(heading: int) -> tuple[np.ndarray, ...]:
-    """Try coasting or turning, then thrusting in the time left."""
-    turn = (np.arange(16) - heading + 8) % 16 - 8
-    delay = abs(turn) * 1.36
-    duration = np.minimum(np.arange(9), np.maximum(0, 8 - delay[:, None]))
-    keep = np.diff(duration, axis=1, prepend=0) > 0
-    keep[heading, 0] = True  # Turning without thrust costs more than coasting.
-    aim, n = np.nonzero(keep)
-    burn = duration[aim, n]
-    velocity = _ACCEL[aim] * burn[:, None]
-    drift = velocity * (8 - delay[aim] - burn / 2)[:, None]
-    effort = 0.016 * burn + 0.02 * delay[aim]
-    first = np.array([RIGHT, UP, LEFT])[1 + np.sign(turn[aim])]
-    first[burn == 0] = NOOP
-    return velocity, drift, effort, first
+    """Compare short turns and burns inside the tunnel."""
+    times = np.arange(8) + 0.5
+    yaw, after, until = np.mgrid[-8:9, :2, :9].reshape(3, -1)
+    start = abs(yaw) * after
+    # Include coasting (yaw = until = 0).
+    keep = (abs(yaw) <= until) & ((after == 0) | (start > 0) & (start < until))
+    yaw, start, until = (a[keep] for a in (yaw, start, until))
+    powered = (times >= start[:, None]) & (times < until[:, None])
+    keys, a = _maneuvers(heading, yaw * 47 / 64, powered)
+    effort = 0.02 * abs(yaw) + 0.016 * (until - start)
+    return a.sum(1), (a * (8 - times)[:, None]).sum(1), effort, keys, a[:, 0]
 
 
-class _Pilot:
-    """Steer by looking ahead on the centerline and correcting drift."""
+class _Spiral(_Ship):
+    """Shoot across the last bend and follow the spiral back out."""
 
-    def __init__(self, speed: float, gain: float, brake: float) -> None:
-        """Start at rest just inside the entrance."""
-        self.x = np.array([29.0, 67.0])
-        self.v = np.zeros(2)
-        self.speed = speed
-        self.gain = gain
-        self.brake = brake
+    def __init__(self) -> None:
+        """Start on the inward leg."""
+        super().__init__(np.array([29, 67]), 0)
         self.out = False
-        self.firing = False
-        self.shots = 0
 
-    def fly(self, observed: np.ndarray, heading: int) -> int:
-        """Correct for drift and steer toward the next bend."""
-        error = observed - self.x
-        self.x += 0.68 * error
-        self.v += self.gain * error
+    def _steer(self, heading: int) -> tuple[int, np.ndarray | None]:
         route = _OUTBOUND if self.out else _INBOUND
         index = int(((route - self.x) ** 2).sum(1).argmin())
         left = len(route) - index
-        speed = self.speed
+        speed = 3.2
         if not self.out:
-            if left < 46:
-                speed = 1.05
-            if left < 27:
-                speed = 0.65
-            if (
-                left < 14
-                and self.x[1] > 115
-                and self.x[1] + 6 * max(0, self.v[1]) > 123
-            ):
-                self.firing = True
-        if self.firing:
-            # Drift across the firing line, pointing right at the core.
-            self.x += self.v
-            turn = (4 - heading + 8) % 16 - 8
-            if (self.x[1] >= 126 and not turn) or self.shots >= 7:
-                self.out = True
-                self.firing = False
-            if turn:
-                return LEFT if turn > 0 else RIGHT
-            if self.x[1] >= 123:
-                self.shots += 1
-                return FIRE if self.shots % 2 else NOOP
-            return NOOP
-        if self.out and index < 45:
-            speed = min(2.2, speed)
-        if self.out and left < 33 and self.v[1] < -0.5:
-            # Turning through the exit would rotate the next ship too.
-            self.x += self.v
-            return NOOP
+            if left < 32:
+                speed = 1.5
+            # A shot at heading 3 travels down and right, keeping
+            # y - x constant. At 27 it clears the lip of the tunnel
+            # and hits the reactor. Line it up as we approach.
+            gap = 27 - (self.x[1] - self.x[0])
+            closing = self.v[1] - self.v[0]
+            if left < 20 and gap <= 5 * closing:
+                turn = (3 - heading + 8) % 16 - 8
+                if turn:
+                    return LEFT if turn > 0 else RIGHT, None
+                if gap <= 0:
+                    self.out = True
+                    return FIRE, None
+                return NOOP, None
+        else:
+            if index < 45:
+                speed = 2.2
+            if left < 33 and self.v[1] < -0.5:
+                # Already flying out through the top.
+                return NOOP, None
 
-        # Compare short burns after turning to each possible heading.
+        # Compare short burns and turns.
         # Score the resulting position after 8 and 16 decisions and
         # how well the coasting velocity follows the next straight.
-        change, drift, effort, keys = _burns(heading)
+        change, drift, effort, keys, thrust = _burns(heading)
         near, far = route[
             np.minimum(
                 len(route) - 1, (index + speed * np.array([8, 16])).astype(int)
             )
         ]
         midpoint = self.x + self.v * 8 + drift
-        velocity = self.v + change
-        end = midpoint + velocity * 8
-        cost = 0.6 * ((midpoint - near) ** 2).sum(1) + ((end - far) ** 2).sum(1)
-        cost += self.brake * 64 * ((velocity - (far - near) / 8) ** 2).sum(1)
-        key = int(keys[(cost + effort).argmin()])
-        if key == UP:
-            self.x += 0.6 * _ACCEL[heading]
-            self.x += self.v
-            self.v += _ACCEL[heading]
-            return UP
-        self.x += self.v
-        return key
+        coast = (self.v + change) * 8
+        end = midpoint + coast
+        delta = far - near
+        normal = np.array([-delta[1], delta[0]])
+        normal /= max(1.0, float(normal @ normal) ** 0.5)
+
+        def miss(error: np.ndarray) -> np.ndarray:
+            # Across the course there's a wall. Along it we can make
+            # up time by coasting a little longer.
+            return (error**2).sum(1) + 2 * (error @ normal) ** 2
+
+        cost = 0.6 * miss(midpoint - near) + miss(end - far)
+        cost += 0.75 * ((coast - delta) ** 2).sum(1)
+        plan = int((cost + effort).argmin())
+        return int(keys[plan]), thrust[plan]
 
 
-# Up to two burns (heading, duration) per solar system. Reverse gravity
-# in the second and fourth galaxies requires a different approach.
-_BURNS = (
-    ((12, 16),),
-    ((5, 22),),
-    ((12, 7), (13, 19)),
-    ((8, 2), (10, 25)),
-    ((8, 9), (7, 22)),
-    ((9, 1), (10, 22)),
-)
-_PORTS = ((52, 39), (52, 42), (41, 43))
+# Sample the same rings on the 84-pixel screen.
+_PORTS = ((_CHARTS[:, 0] + 0.5) * 84 / (160, 210)).astype(int)
 
 
 class Gravitar(JoystickSequence):
     """Activate the reactor and escape through the spiral in each system."""
 
     task = "Gravitar-v5"
-    cruise = (2.663359, 0.098438, 0.7634)
-    sprint = (2.7728, 0.0795, 0.7316)
 
     def _tunnel(self) -> bool:
         # Countdown digits, also present in the two dark galaxies.
@@ -296,90 +343,30 @@ class Gravitar(JoystickSequence):
     def _lights(self) -> list[int]:
         frame = self.obs[-1]
         return [
-            int(frame[y - 1 : y + 2, x - 1 : x + 2].sum()) for y, x in _PORTS
+            int(frame[y - 1 : y + 2, x - 1 : x + 2].sum()) for x, y in _PORTS
         ]
 
-    def _launch(
-        self, system: int, phase: int | None, retry: bool
-    ) -> Iterator[int]:
-        start = self.step
-        heading = 8
-        burns = _BURNS[system % 6]
-        if system % 12 == 6:
-            burns = ((12, 18), (13, 10))
-        elif system and system % 12 == 0:
-            # On later laps, coast a beat longer to let gravity pull
-            # us up before we cross the first base.
-            burns = ((12, 15),)
-        for aim, duration in burns:
-            while (
-                heading != aim and not self._tunnel() and self.step - start < 40
-            ):
-                turn = 1 if (aim - heading) % 16 < 8 else -1
-                key = LEFT if turn > 0 else RIGHT
-                if phase is None:
-                    # At the first port, and on short turns after a collision,
-                    # read the heading against the launch ring itself.
-                    yield key
-                    poses = np.array([heading, (heading + turn) % 16])
-                    origin = ((74, 130), (81, 130), (82, 104))[system % 3]
-                    score, _, _ = _match(self.obs[-1], np.array(origin), poses)
-                    heading = int(poses[score.min(1).argmin()])
-                else:
-                    # Don't turn near a timing boundary. A crash can restart
-                    # the rotation clock, so on a retry choose a beat that
-                    # works both with and without that restart.
-                    elapsed = 47 * (self.step - start)
-                    clock = (phase + elapsed) % 64
-                    if min(clock, 64 - clock, abs(clock - 17)) <= 1 or (
-                        retry
-                        and (clock < 19 or not 19 <= (47 + elapsed) % 64 <= 61)
-                    ):
-                        yield NOOP
-                    else:
-                        yield key
-                        if clock >= 17:
-                            heading = (heading + turn) % 16
-            for _ in range(duration):
-                if self._tunnel():
-                    return
-                yield UP
-        while not self._tunnel():
-            if self.step - start < 66:
-                yield NOOP
-            elif self._lights()[system % 3] > 635:
+    def _launch(self, system: int) -> Iterator[int]:
+        ship = _Launch(system)
+        for _ in range(60):
+            if self._tunnel():
                 return
-            else:
-                # Leave a planet through the top if we overshot the base.
-                yield UF if self.obs[-1, 16:20, 42:46].any() else FIRE
+            if not ship.in_view():
+                break
+            yield ship.fly(self.obs[-1])
+        while not self._tunnel() and self._lights()[system % 3] <= 635:
+            # If we strayed into another planet, leave through the top.
+            yield UF if self.obs[-1, 16:20, 42:46].any() else FIRE
 
     def play(self) -> Iterator[int]:
-        """Use the turn timing learned in the tunnel for the next launch."""
+        """The next ring lights up when we've escaped."""
         yield FIRE
-        phase = None
-        retry = False
         system = 0
         while True:
-            yield from self._launch(system, phase, retry)
-            if not self._tunnel():
-                phase = None
-                continue
-            pilot = _Pilot(*(self.sprint if system % 6 == 5 else self.cruise))
-            compass = _Compass()
-            while self._tunnel():
-                # Leave room for the full matching window. Keep the clock
-                # moving through a collision, even if the ship disappears.
-                heading, key = compass.aim, NOOP
-                if 8 <= pilot.x[0] <= 152 and 7 <= pilot.x[1] <= 202:
-                    point, heading = compass.observe(self.obs[-1], pilot.x)
-                    key = pilot.fly(point, heading)
-                compass.turn(heading, key)
-                yield key
-            phase = int(compass.phase[compass.error.argmin()])
-            # Each successive portal is in a different place. If we
-            # reappear at the same one, we still need to clear this base.
-            retry = int(np.argmax(self._lights())) != (system + 1) % 3
-            if not retry:
-                system += 1
-            elif system % 6 == 5:
-                phase = None
+            yield from self._launch(system)
+            if self._tunnel():
+                ship = _Spiral()
+                while self._tunnel():
+                    yield ship.fly(self.obs[-1])
+                if np.argmax(self._lights()) == (system + 1) % 3:
+                    system += 1

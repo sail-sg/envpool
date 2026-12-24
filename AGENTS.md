@@ -423,8 +423,9 @@ actual progress verified on screen (e.g. sections cleared in Entombed).
    and large evaluations remotely, outside CI.
 4. **Test and show each solution.** Run the same policy in the regular family
    tests. Assert both a score threshold and the actual task outcome on a small
-   reproducible batch. Base thresholds on measured performance and variation
-   across supported platforms. Share a real rollout video for each task and
+   reproducible batch. Base thresholds on measured variation across supported platforms.
+   To shorten a score test, look for an earlier success that the previous
+   player misses on the same starts. Keep the checks that need a full episode. Share a real rollout video for each task and
    action mode with the reviewer. If the task has no renderer, visualize the
    recorded trajectory. Keep videos out of the repository and wheels.
 
