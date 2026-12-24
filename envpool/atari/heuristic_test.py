@@ -1224,9 +1224,10 @@ class AtariHeuristicTest(parameterized.TestCase):
             (Asteroids, _fifth_ship, 5000, 640),
             (Galaxian, _second_wave, 1280, 840),
             (Phoenix, _pilot_down, 6520, 1120),
-            # Seed 814 gives six opening no-ops. The rejuvenator first
-            # appears in our sights, so we need to stop firing.
-            (BeamRider, _three_spares, 440, 640, (31660, 814)),
+            # On the repeated reset we must hold fire to save the ship.
+            # On the fresh three-NOOP start we used to score enough
+            # without picking it up.
+            (BeamRider, _three_spares, 480, 480, (407683, 15393)),
             (TimePilot, _year_1940, 3800, 450),
             (Darkchambers, _unlocked_while_armed, 1150, 2550),
             (Tutankham, _second_tomb, 240, 750),

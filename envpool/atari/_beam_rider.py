@@ -221,7 +221,7 @@ class BeamRider(Atari):
         gap = np.maximum(np.minimum(a, b), np.minimum(-a, -b))
         cover = (begin <= at + 1) & (end >= at)
         close = np.where(cover, 0.9 - gap, 0).max(-1, initial=0)
-        price: np.ndarray = 6 * close**2 / (1 + 0.2 * _TIME) + 0.001 * abs(
+        price: np.ndarray = 4 * close**2 / (1 + 0.2 * _TIME) + 0.001 * abs(
             _LANES[_NEXT]
         )
         for lane, depth, _, _, _, vz, _ in scene[:, pod > 0].T:
@@ -229,7 +229,7 @@ class BeamRider(Atari):
             # the deck. Depth from one pooled sighting is uncertain.
             arrival = (depth - 0.5) / max(0.08, -vz)
             near = np.maximum(0, 1 - abs(_TIME + 0.5 - arrival) / 4)
-            price -= 0.75 * near * (_LANES[_NEXT] == lane)
+            price -= 1.5 * near * (_LANES[_NEXT] == lane)
         # Between beams, letting go has the same effect as
         # continuing in one of the two directions.
         price[:, 1, _COAST] += 1e4
@@ -259,9 +259,19 @@ class BeamRider(Atari):
             shot = 0.03 * np.maximum(0, miss - 3) + blocked + 0.001 * _WHEN
             lined = (miss[0] < 5) & (blocked[0] < 0.48)
 
-        hold = np.isin(_LANES, x[pod > 0])
-        shot[:, hold | _COAST] = 20
-        return shot, lined & ~hold
+        # Don't shoot an extra ship. We can still take down an enemy
+        # in that lane if the shot will hit it before reaching the ship.
+        if pod.any():
+            hold = np.isin(_LANES, x[pod > 0])[None, :]
+            if cruiser is None:
+                beam = np.where(gap < 0.35, flight[:, None], np.inf)
+                next_ship = beam[:, :, pod > 0].min(-1)
+                ahead = (beam + 0.75 < next_ship[:, :, None]) & valid[:, None]
+                hold = hold & ~ahead.any(-1)
+            np.copyto(shot, 20, where=hold)
+            lined &= ~hold[0]
+        shot[:, _COAST] = 20
+        return shot, lined
 
     def move(self, obs: np.ndarray, step: int) -> int:
         """Shoot from one beam or start crossing to another."""
