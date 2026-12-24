@@ -969,7 +969,7 @@ class AtariHeuristicTest(parameterized.TestCase):
     @parameterized.named_parameters(
         _players(
             # Require repeated payouts with each landmark on screen.
-            (Qbert, (14, 198, 2, 2), 25, 3, 6000, 8000),  # Cube side color.
+            (Qbert, (14, 198, 2, 2), 25, 3, 5120, 9250),  # Cube side color.
             # Check the fruit icon after three opening no-ops. We used to
             # score 3900 here without eating three dots in the second maze.
             (MsPacman, (124, 173, 13, 11), 10, 2, 5000, 2000, 15393),
