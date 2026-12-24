@@ -12,11 +12,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Frogger. Plan each crossing from the traffic and open homes on screen."""
+"""Frogger. Plan a sequence of crossings to fill all five homes."""
 
 from collections import deque
 from collections.abc import Iterator
 from functools import lru_cache
+from itertools import islice, tee
 from typing import NamedTuple
 
 import numpy as np
@@ -33,7 +34,8 @@ _LANES = (1, 2, 3, 4, 5, 7, 8, 9, 10, 11)
 _ROWS = (65, 60, 54, 49, 44, 34, 28, 23, 18, 13)
 _BUTTONS = (NOOP, UP, LEFT, RIGHT, DOWN)
 _JUMPS = (0, _W, -8, 8, -_W)
-_GOALS = tuple(31 << (12 * _W + 11 + 32 * i) for i in range(5))
+_GOALS = tuple(127 << (12 * _W + 11 + 32 * i) for i in range(5))
+_HOMES = sum(_GOALS)
 
 # Velocities measured in pixels per eight frames. From bottom to top,
 # first the five traffic lanes, then five currents and the snake on shore.
@@ -246,53 +248,63 @@ def _front(place: _Place) -> _Front:
     return (0,) * i + (bit,) + (0,) * (4 - i)
 
 
-class _Arrival(NamedTuple):
-    history: list[tuple[_Front, _Hop]]
-    home: int
+def _route(
+    start: _Place, history: list[tuple[_Front, _Hop]], home: int
+) -> deque[_Place]:
+    # Of the shortest paths, try to take one that picks up
+    # the white frog on her log.
+    win = _front((home, 1))
+    taking = False
+    origins = []
+    for front, hop in reversed(history):
+        origins.append(hop.origins(win))
+        links = _choices(origins[-1])
+        win = tuple(w & u for w, u in zip(links, front, strict=True))
+        if not taking and hop.guest:
+            meeting = tuple(w & hop.guest for w in win)
+            if any(meeting):
+                win, taking = meeting, True
 
-    def route(self, start: _Place) -> deque[_Place]:
-        # Of the shortest paths, try to take one that picks up
-        # the white frog on her log.
-        win = _front((self.home, 1))
-        taking = False
-        origins = []
-        for front, hop in reversed(self.history):
-            origins.append(hop.origins(win))
-            links = _choices(origins[-1])
-            win = tuple(w & u for w, u in zip(links, front, strict=True))
-            if not taking and hop.guest:
-                meeting = tuple(w & hop.guest for w in win)
-                if any(meeting):
-                    win, taking = meeting, True
-
-        route: deque[_Place] = deque()
-        bit, last = start
-        for _, hop in self.history:
-            via = origins.pop()
-            last = next(
-                i
-                for i in (1, 0, 2, 3, 4)
-                if (i == 0 or i != last) and bit & via[i]
-            )
-            bit = hop.land(bit, last)
-            route.append((bit, last))
-        return route
+    route: deque[_Place] = deque()
+    bit, last = start
+    for _, hop in history:
+        via = origins.pop()
+        last = next(
+            i for i in (1, 0, 2, 3, 4) if (i == 0 or i != last) and bit & via[i]
+        )
+        bit = hop.land(bit, last)
+        route.append((bit, last))
+    return route
 
 
-def _reach(start: _Place, steps: Iterator[_Hop], goal: int) -> _Arrival:
-    history: list[tuple[_Front, _Hop]] = []
+def _crossings(
+    start: _Place,
+    river: Iterator[_Hop],
+    vacant: int,
+    history: list[tuple[_Front, _Hop]] | None = None,
+) -> Iterator[tuple[int, int, int]]:
+    """Yield each reachable slot, how soon we get there and where to land."""
     front = _front(start)
-    for hop in steps:
-        history.append((front, hop))
+    for t, hop in enumerate(river, 1):
+        if history is not None:
+            history.append((front, hop))
         front = hop.forward(front)
+        arrived = front[1] & _HOMES
+        if arrived & vacant:
+            for goal in _GOALS:
+                slot = vacant & goal
+                landing = arrived & slot
+                if landing:
+                    middle = slot & (slot << 1) & (slot >> 1)
+                    yield slot, t, landing & middle or landing
+                    vacant ^= slot
+            if not vacant:
+                return
+        # A frog that reaches any slot can't hop out to another one.
+        if arrived:
+            front = (front[0], front[1] ^ arrived, *front[2:])
         if not any(front):
-            break
-        home = front[1] & goal
-        if home:
-            # Favor landing in the middle of a slot.
-            middle = home & (goal << 1) & (goal >> 1)
-            return _Arrival(history, middle or home)
-    return _Arrival([], 0)
+            return
 
 
 class Frogger(Atari):
@@ -322,7 +334,7 @@ class Frogger(Atari):
         fields, _ = _lanes(_LAYOUTS[level])
         offsets, snake = self._offsets, self._snake
         open_now = free & ~self._blocked
-        for frame in range(start, start + 4 * 380, 4):
+        for frame in range(start, start + 4 * 760, 4):
             # Alternating groups of turtles dive for a quarter
             # of a cycle. Stay clear of both transitions.
             phase = (frame // 4 - 47) % 256
@@ -477,32 +489,44 @@ class Frogger(Atari):
     def _turnaround(self) -> int:
         return 4 if self._stage >= 9 else 5
 
-    def _next_trip(self, frame: int, free: int) -> _Arrival:
-        if not free:
-            return _Arrival([], 0)
-        homes = [goal for goal in _GOALS if goal & free]
-        if len(homes) == 2 and self._here == _CURB:
-            # Taking the easy slot now can leave us stranded on
-            # the last trip. Forecast both trips in each order.
-            choices = []
-            for home, last in (homes, homes[::-1]):
-                out = _reach(_CURB, self._steps(frame, home), home)
-                if not out.home:
-                    break
-                curb = frame + 4 * (len(out.history) + self._turnaround)
-                onward = _reach(_CURB, self._steps(curb, last), last)
-                if not onward.home:
-                    break
-                # Give a little more weight to a shorter final trip.
-                cost = len(out.history) + 1.25 * len(onward.history)
-                choices.append((cost, out))
-            if len(choices) == 2 and choices[0][0] != choices[1][0]:
-                return min(choices, key=lambda x: x[0])[1]
-        return _reach(self._here, self._steps(frame, free), free)
+    def _next_trip(self, frame: int, free: int) -> deque[_Place]:
+        # Filling a home puts us back on the curb. Of two orders
+        # that fill the same homes, keep the one that gets us
+        # back sooner. We can wait there for the next log.
+        river, first = tee(self._steps(frame, free))
+        history: list[tuple[_Front, _Hop]] = []
+        plans = {
+            slot: (t + self._turnaround, t, landing)
+            for slot, t, landing in _crossings(self._here, first, free, history)
+        }
+        if not plans:
+            return deque()
+        while free not in plans:
+            trips: dict[int, tuple[int, int, int]] = {}
+            for filled, (ready, length, target) in plans.items():
+                _, later = tee(river)
+                current = islice(later, ready, None)
+                for slot, t, _ in _crossings(_CURB, current, free ^ filled):
+                    homes = filled | slot
+                    due = ready + t + self._turnaround
+                    if homes not in trips or due < trips[homes][0]:
+                        trips[homes] = due, length, target
+            if not trips:
+                break
+            plans = trips
+        _, length, target = min(plans.values(), key=lambda p: p[0])
+        return _route(self._here, history[:length], target)
 
     def _reroute(self, frame: int, step: int, flags: int) -> None:
-        arrival = self._next_trip(frame, sum(_GOALS) & ~flags)
-        if arrival.home:
-            self._route = arrival.route(self._here)
-            self._retry = step + len(self._route) + self._turnaround
-            self._deadline = self._retry + 75
+        free = _HOMES & ~flags
+        if not free:
+            return
+        # Use the last two pixels at the right edge of a slot
+        # only if we can't find a crossing with more clearance.
+        for landings in (free & (free >> 2), free):
+            route = self._next_trip(frame, landings)
+            if route:
+                self._route = route
+                self._retry = step + len(route) + self._turnaround
+                self._deadline = self._retry + 75
+                return

@@ -1657,7 +1657,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             (Kaboom, 2, (300, np.inf), 3, _buckets_left, 495),
             # Reusing the first game's traffic estimate misses crossings here.
             (Freeway, 18271, 34, 34, _crossings),
-            (Frogger, 1, (630, np.inf), (True, 4), _second_road, 710),
+            (Frogger, 1, (650, np.inf), (True, 4), _second_road, 710),
             # On the third reset the computer can play first.
             (Backgammon, 12438, 1, True, _borne_off, None, 2),
             (Othello, 2, 64, "all_white"),
