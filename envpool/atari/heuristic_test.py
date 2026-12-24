@@ -1712,8 +1712,9 @@ class AtariHeuristicTest(parameterized.TestCase):
             # points and keep all the spares.
             (LostLuggage, 2, 300, ("300", 3), _unloaded, 975),
             (MiniatureGolf, 2, 26, True, _ten_strokes),
-            # Rescue three miners without falling onto the bat in Mine 3.
-            (Hero, 2, (12900, np.inf), ("4", 3), _mine_and_spares, 630),
+            # Rescue three miners. The 13,200 includes shooting
+            # both the spider and the moth in the dark.
+            (Hero, 2, 13200, ("4", 3), _mine_and_spares, 630),
         ),
         *_players(
             # On Linux these seeds wait 30 and 14 frames. The old players
