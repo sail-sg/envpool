@@ -127,18 +127,20 @@ def _pace(maze: int) -> tuple[float, float, float, int]:
     tier = (maze + 1) // 2 if early else 2
     speed = 0.89 + 0.15 * tier
     easy = 0.317 + 0.027 * tier
-    hard = speed / 2 if maze < 7 else (0.57 if maze < 9 else 0.65)
-    switch = (122 - 9 * maze) if maze < 9 else 0
+    hard = speed / 2 if maze < 7 else (0.58 if maze < 9 else 0.65)
+    if maze == 7:
+        speed = 1.113
+    switch = 122 - 9 * maze if early else (24 if maze < 9 else 0)
     return speed, easy, hard, switch
 
 
 class Sprint:
     """Read the formation from the settling picture and time our run."""
 
-    margin = 4.0
+    margin = 7.0
     lineup = 14  # At first the runners stand still.
     deadline = 139
-    again = 7
+    again = 9
 
     def __init__(self, level: int) -> None:
         """Start below the lowest alien lane."""
