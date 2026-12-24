@@ -521,16 +521,20 @@ class Tutankham(Atari):
             if action == UF:
                 return value + 4.0
             value += 0.5 * (action in (LF, RF))
-            i, j = options[action]
             hit = False
             for q in crowd:
-                dy = q.y + q.v - (4 * i + 3)
-                dx = q.x + q.u - (4 * j + 3)
-                gap = min(
-                    max(abs(dy), abs(dx)),
-                    1.5 + max(abs(dy + q.v), abs(dx + q.u)),
-                )
                 caught = reach(q, action)
+                cell = options[action]
+                gap = np.inf
+                # If we're passing close by, look two more steps ahead.
+                for t in (1, 2, 3):
+                    i, j = cell
+                    dy = q.y + t * q.v - (4 * i + 3)
+                    dx = q.x + t * q.u - (4 * j + 3)
+                    gap = min(gap, max(abs(dy), abs(dx)))
+                    if caught or gap >= 24 or t == 3:
+                        break
+                    cell = maze.step(cell, action, free)
                 value += (
                     20 * max(0.0, 1 - gap / 20) ** 2 * (0.3 if caught else 1.0)
                 )
