@@ -196,7 +196,7 @@ class _Shark:
         self.seen, self.x, self.lane = step, x, j
 
     def steer(
-        self, gun: float, turn: int, step: int, reload: float
+        self, gun: float, turn: int, step: int, reload: float, best: float
     ) -> tuple[int, bool, float]:
         # The shark speeds up on its way down to the diver,
         # reversing at each edge. Fire before it crosses our column.
@@ -204,6 +204,7 @@ class _Shark:
         x, sign, speed = self.x, self.sign, 4
         fire = False
         due = np.inf
+        hunt = None
         for j in range(self.lane, 7):
             speed = max(speed, 4 * round(self.speed[j] / 4))
             v = sign * speed
@@ -211,7 +212,8 @@ class _Shark:
             duration = (edge - x) / v
             start = pass_at - (6.95 - j)
             end = start + duration
-            if end >= -0.25:
+            # The shark is worth more as it gets closer.
+            if j >= 5 and end >= -0.25:
                 intercept = x - v * start
                 if (
                     start <= 0.2
@@ -219,13 +221,32 @@ class _Shark:
                     and abs(gun - intercept) <= 3.8 + 0.25 * speed
                 ):
                     fire = True
+                if self.seen >= step - 1:
+                    # Meet the shark head on. Its position when the spear
+                    # reaches this row is intercept + v * (time to fire).
+                    # Diver and shark close the gap at 4 + speed per step.
+                    ahead = sign * (gun - intercept)
+                    cross = np.ceil(
+                        max(
+                            0,
+                            reload - 0.25,
+                            start - 0.2,
+                            (ahead - 4) / (speed + 4),
+                        )
+                    )
+                    spot = intercept + v * cross
+                    if (
+                        cross <= end + 0.2
+                        and abs(gun - spot) <= 4 * cross + 4
+                        and 14 <= spot <= 143
+                    ):
+                        worth = 1.2 / (cross + (7 - j) * 0.5 + 4)
+                        if worth > best:
+                            best = worth
+                            dx = spot - gun
+                            hunt = int(dx > 3) - int(dx < -3), cross
                 wait = max(start, (gun - intercept) / v)
-                if (
-                    j >= 5
-                    and due == np.inf
-                    and -0.25 <= wait < 8
-                    and wait <= end + 0.2
-                ):
+                if due == np.inf and -0.25 <= wait < 8 and wait <= end + 0.2:
                     due = wait
                     if wait < 4:
                         turn = 0
@@ -233,6 +254,8 @@ class _Shark:
                         turn = sign
             pass_at += duration
             x, sign = edge, -sign
+        if hunt is not None and due >= 4:
+            turn, due = hunt
         return turn, fire, due
 
 
@@ -281,11 +304,14 @@ class NameThisGame(Atari):
         need = 4 * tube + 10 * max(0.0, 0.8 - air) ** 2 * (
             3 if tube or air < 0.35 else 0.25
         )
-        if need / (abs(breathe - gun) / 4 + 4) > rate:
+        air_worth = need / (abs(breathe - gun) / 4 + 4)
+        if air_worth > rate:
             x = breathe
         turn = int(x - gun > 1.9) - int(x - gun < -1.9)
         self._shark.watch(f, step)
-        turn, fire, due = self._shark.steer(gun, turn, step, self._ready - step)
+        turn, fire, due = self._shark.steer(
+            gun, turn, step, self._ready - step, max(rate, air_worth)
+        )
         flight = (11 - int(arms.length[cut])) * 0.5 if cut >= 0 else np.inf
         available = due > flight + 1.5
         fire |= available and step + 0.5 >= self._ready
