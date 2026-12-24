@@ -118,6 +118,7 @@ class Qbert(Atari):
         self._tile = -1
         self._landing: tuple[int, int, np.ndarray, int] | None = None
         self._undo = 0
+        self._repaint = 1
         self._two_hits: float | None = None
         self._queued = 0
         self._cmd = NOOP
@@ -313,6 +314,11 @@ class Qbert(Atari):
                 elif next_color and (colors == after).sum() >= 2:
                     if finished:
                         self._undo = min(3, self._undo + 1)
+                        # How much did that hop undo? In grayscale
+                        # we've seen the goal and the intermediate
+                        # color look alike. Count just one visit there.
+                        twice = self.raw and after == self._two_hits
+                        self._repaint = 2 if twice else 1
                     elif before != after and (colors == before).sum() >= 2:
                         self._two_hits = float(before)
 
@@ -321,7 +327,8 @@ class Qbert(Atari):
         work = (colors != _PAINTED).astype(np.int8)
         if self._two_hits is not None:
             work += colors == self._two_hits
-        work[at] = work[at] - 1 if work[at] else bool(self._undo)
+        undone = self._repaint if self._undo else 0
+        work[at] = work[at] - 1 if work[at] else undone
         return work
 
     def _plan(self, t: int, at: int) -> int | None:
@@ -330,7 +337,8 @@ class Qbert(Atari):
         work = self._work(t, at)
         due = work[paths] - earlier
         if self._undo:
-            paint = np.where((due > 0) | (due % 2 != 0), 1, -1)
+            undo = (due <= 0) & (due % (1 + self._repaint) == 0)
+            paint = np.where(undo, -self._repaint, 1)
         else:
             paint = due > 0
         k = np.arange(1, self.depth + 1)
@@ -345,12 +353,19 @@ class Qbert(Atari):
         if self._undo:
             # Estimate the hops left to finish. On these boards, even a
             # route to the last unfinished cube can undo previous work.
-            finish = np.where(todo == 0, k, self.depth + todo[:, -1:]).min(1)
-            if not self.raw and self._two_hits is not None:
-                # If only one landing is left, getting there can undo
-                # every finished cube along the way.
-                repairs = np.where(todo[:, -1] == 1, (left - 1).clip(min=0), 0)
-                finish += 2 * repairs * (finish > self.depth)
+            hops = todo[:, -1]
+            if self._repaint == 2:
+                # All routes end on the same row parity. Three more
+                # visits to that parity need at least six hops.
+                # Three to the other parity need at least five.
+                other = _DISTANCE[at] % 2 != self.depth % 2
+                across = work[other].sum() - paint[:, -2::-2].sum(1)
+                hops = np.maximum(2 * (hops - across), 2 * across - 1)
+            elif not self.raw and self._two_hits is not None:
+                # Reaching the last cube costs extra visits to each
+                # finished cube on the way.
+                hops = hops + 2 * np.maximum(left - 1, 0) * (hops == 1)
+            finish = np.where(todo == 0, k, self.depth + hops[:, None]).min(1)
             merit = 0.12 * merit - 1.4 * finish
         if self._bonus_seen >= max(0, t - 16):
             merit += self.hunt * (
