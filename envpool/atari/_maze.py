@@ -46,6 +46,7 @@ _INDEX = np.arange(len(_CX))
 _MIRROR = _INDEX.reshape(-1, _WIDTH)[:, ::-1].ravel()
 _LAYOUT = _INDEX.reshape(len(_Y), -1)
 _DIRS = (UP, RIGHT, DOWN, LEFT)
+_MAX_GAP = 12  # TV frames between sightings
 _NEXT = np.stack(
     [
         np.roll(_LAYOUT, -d, axis).ravel()
@@ -64,6 +65,7 @@ _DISCOUNT = 0.95 ** np.arange(14)
 _TV = (200, 198, 84, 180, 66, 214)
 _FRUIT = 256
 _BANANA = _FRUIT + 1
+_PLAYER = _BANANA + 1
 _BANANA_RED = 195
 _GRAY = (110, 132, 151, 131, 109, 214)
 
@@ -94,6 +96,18 @@ def _faces(background: int) -> tuple[SpriteLocator, np.ndarray]:
     grays = np.array([90, 90, 129, 148, 90, 132, 150])
     photos.append(np.where(masks, grays[:, None, None], background))
     shades.extend([_FRUIT] * (len(masks) - 1) + [_BANANA])
+
+    # With her mouth open she can be too thin to leave even one
+    # yellow pixel after resizing. Add her poses (closed to
+    # open) to the same atlas as the ghosts.
+    left, down = bitmap(
+        "3a7df6fefefefefe7c38 3a7d761e06061e7e7c38 3a1d160e06060e1e1c38 "
+        "3a7dfefafefefefe7c38 3a7deeeaeeeec6c64400 3a7deeeaeec6c6820000",
+        (2, 3, 10, 8),
+    )
+    poses = np.concatenate([left, left[:, :, ::-1], down, down[:, ::-1, ::-1]])
+    photos.append(np.where(poses[:, 1:-1], 167, background))
+    shades.extend([_PLAYER] * len(poses))
     locator = SpriteLocator(np.concatenate(photos), tops=np.arange(2, 158))
     return locator, np.asarray(shades)
 
@@ -253,9 +267,7 @@ class MsPacman(Atari):
         tint = np.bincount(ids, shades[perm]) / n
         return np.column_stack([x, y, tint])
 
-    def _track(self, f: np.ndarray) -> None:
-        objs = self._sprites(f)
-        xs, ys, tint = objs.T
+    def _track_yellow(self, f: np.ndarray) -> None:
         target = 210 if self.raw else 167
         yellow = f == target if self.raw else (f > 151) & (f <= 167)
         if not self.raw and self._wall > 151:
@@ -273,6 +285,45 @@ class MsPacman(Atari):
             self._x = float((self._x + dx[nearby].mean()) % 160)
             self._y += float(dy[nearby].mean())
 
+    def _approaching(self, f: np.ndarray, seen: np.ndarray) -> np.ndarray:
+        """Look for an oncoming ghost before dropping its track.
+
+        A bright pellet in the other frame can hide part of its stripe.
+        Look for its color within reach of its last sighting.
+        """
+        for x, y, color, then, h, *_ in self._movers:
+            age = self._now - then
+            if age < _MAX_GAP or h < 0 or color not in _GRAY[:4]:
+                continue
+            vx, vy = ((0, -1), (1, 0), (0, 1), (-1, 0))[int(h)]
+            dx, dy = ((self._x - x + 80) % 160 - 80) * 1.5, self._y - y
+            ahead = dx * vx + dy * vy
+            if not (0 < ahead < 60 and abs(dx * vy - dy * vx) <= 7):
+                continue
+            if color in seen[:, 2]:
+                continue
+            j, i = np.nonzero((f == color) & (f != self._backdrop))
+            u = ((self._xs[i] - x + 80) % 160 - 80) * 1.5
+            v = self._ys[j] - y
+            # The 8 by 10 sprite can move up to one TV line per frame.
+            trail = np.maximum(abs(u) - 6, 0) + np.maximum(abs(v) - 5, 0) <= age
+            if trail.any():
+                cx = (x + u[trail].mean() / 1.5) % 160
+                cy = y + v[trail].mean()
+                seen = np.vstack([seen, [cx, cy, color]])
+        return seen
+
+    def _track(self, f: np.ndarray) -> None:
+        objs = self._sprites(f)
+        player = objs[:, 2] == _PLAYER
+        portraits = objs[player, :2]
+        if len(portraits) == 1:
+            self._x, self._y = portraits[0]
+        else:
+            self._track_yellow(f)
+        objs = objs[~player]
+        xs, ys, tint = objs.T
+
         # Hold the last reliable heading through a few ambiguous pixels.
         dx = (self._x - self._last_x + 80) % 160 - 80
         dy = self._y - self._last_y
@@ -285,6 +336,8 @@ class MsPacman(Atari):
 
         in_house = (abs(xs - 80) < 13) & (ys > 64) & (ys < 96)
         seen = objs[~in_house | (tint >= _FRUIT)]
+        if not self.raw:
+            seen = self._approaching(f, seen)
         x, y, ink = seen.T
         memory = self._movers
         heading = np.full(len(seen), -1)
@@ -306,7 +359,7 @@ class MsPacman(Atari):
                     heading[i] = self._direction(dx, dy)
                     history[i] = seen[i, :2]
             memory = np.delete(memory, np.unique(prev[ok]), axis=0)
-        alive = self._now - memory[:, 3] < 12
+        alive = self._now - memory[:, 3] < _MAX_GAP
         new = np.column_stack([
             seen,
             np.full(len(x), self._now),
@@ -418,7 +471,7 @@ class MsPacman(Atari):
                 )[0]
             # Value the chance like a few pellets so we still make
             # progress when a chase would take us across the maze.
-            pellets = (4 if self.raw else 8) if banana else 1
+            pellets = (5 if self.raw else 8) if banana else 1
             merit += pellets * (meet * alive * _DISCOUNT).max(1)
         merit += ((dots + 2.0 * pill) * alive) @ _DISCOUNT
         if self._dots.any():
@@ -436,7 +489,9 @@ class MsPacman(Atari):
             merit += 0.65 * (before - after) * alive[:, -1]
             closest = np.where(remaining, maze.dist[tiles[:, -1]], _INF).min(1)
             merit += np.where(
-                closest == _INF, alive[:, -1] * 100, -self.finish * closest
+                closest == _INF,
+                alive[:, -1] * (100 if self.raw else 115),
+                -self.finish * closest,
             )
         if not self.raw:
             # After requesting a turn we may still be facing the

@@ -983,9 +983,8 @@ class AtariHeuristicTest(parameterized.TestCase):
             # pyramid sooner on this 30-NOOP start. The old RGB player
             # had over 8400 here without painting three cubes on it.
             (Qbert, (14, 198, 2, 2), 25, 3, 3520, 8400, 18271),
-            # In gray, check the fruit icon after three opening no-ops. We used to
-            # score 3900 here without eating three dots in the second maze.
-            (MsPacman, (124, 173, 13, 11), 10, 2, 5600, 7800, 15393),
+            # Earn the score before eating the first dot on maze two.
+            (MsPacman, (124, 173, 13, 11), 10, 2, 6800, 8700, 15393),
             # Score panel during round one, the dive bonus and round two.
             (Koolaid, (32, 13, 8, 3), 100, 3, 3840, 4800),
         )
@@ -1002,26 +1001,34 @@ class AtariHeuristicTest(parameterized.TestCase):
     ) -> None:
         """Finish the objective and still be playing at the time limit."""
         boards: Counter[bytes] = Counter()
+        before_second = 0.0
 
         check_first_dot = isinstance(policy, MsPacman) and policy.raw
         if check_first_dot:
             # After five NOOPs the ghost covers a corridor. We used to lose
             # a life before eating even one dot.
             policy.env_options = dict(policy.env_options, noop_max=30)
-            seed, frames, score = 29115, 6700, 11000
+            seed, score = 29115, 11500
 
         def watch(info: InfoDict) -> None:
+            nonlocal before_second
+            reward = info["reward"][0]
             if check_first_dot and not boards:
                 self.assertGreaterEqual(info["lives"][0], 3)
-            if info["reward"][0] == payout:
+            if reward == payout:
                 view = _patch(info["screen"], *landmark)
                 if view.any():
                     boards[view.tobytes()] += 1
+            if len(boards) < 2:
+                before_second += reward
 
         (episode,) = play_for(policy, frames, watch, seed=seed)
         self.assertGreaterEqual(
             sum(n >= 3 for n in boards.values()), screens, episode
         )
+        if isinstance(policy, MsPacman):
+            # Later points on map two can hide a missed 1,600-point ghost.
+            self.assertGreaterEqual(before_second, score, episode)
         self.assertGreaterEqual(episode.score, score)
         self.assertEqual(episode.outcome, "time_limit", episode)
 
@@ -1265,7 +1272,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             (Crossbow, _escorted_pair, 4900, 780),
             # With a seven-frame wait, we used to die on floor nine at
             # step 2408, long after we'd picked up the first file.
-            (ElevatorAction, _file_on_19, 3900, 2420, (31660, 6518)),
+            (ElevatorAction, _file_on_19, 5000, 2420, (31660, 6518)),
             # Destroy the second bridge within 30 seconds of play.
             # With the old plane detector, the second bridge was still
             # standing after 450 steps on the second opening.
