@@ -429,6 +429,10 @@ class Seaquest(Atari):
                 # Give a course credit for actually reaching a swimmer.
                 pickup = cover[:, :, diver]
                 near = np.clip(1 + pickup / 14, 0, 1)
+                if self.raw:
+                    # With frame-by-frame steering we can aim for a
+                    # boarding. Give a near miss only partial credit.
+                    near[pickup < 0] *= 0.25
                 cost -= 84 * (near.max(2) * self._discount).max(1)
                 if self._load < 5 and pickup.shape[2] > 1:
                     # With a new view each TV frame we can still steer
