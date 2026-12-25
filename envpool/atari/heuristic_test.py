@@ -523,6 +523,12 @@ def _fourth_flag(obs: np.ndarray) -> bool:
     return bool(before.sum() == 5 and after.sum() == 4 and before[after].all())
 
 
+def _second_race(obs: np.ndarray) -> bool:
+    # Top of the digit after RD (lit on a 2) and eight fresh flags.
+    # We can take the last flag on the very frame the game ends.
+    return bool(obs[-1, 78, 29] and remaining_flags(obs[-1]).all())
+
+
 def _next_phase(obs: np.ndarray) -> bool:
     # See the PHASE counter change from 1 to 2. At the top of
     # the digit the center stroke dims and the right one lights up.
@@ -1197,6 +1203,7 @@ class AtariHeuristicTest(parameterized.TestCase):
         # On this opening the bird has to change lanes while waiting for food.
         ("fourth_finish", RoadRunner(), 34951, 12_700, _finish_line, 4, 55_000),
         ("third_ride", CrazyClimber(), 38615, 28_000, _airlifted, 3, 160_000),
+        ("second_race", UpNDown(), 12438, 33_000, _second_race, 1, 60_000),
     )
     def test_later_levels(
         self,
@@ -1207,7 +1214,7 @@ class AtariHeuristicTest(parameterized.TestCase):
         count: int,
         score: int,
     ) -> None:
-        """Play one opening through the overpass or two-window tower."""
+        """Play one opening through to a later level."""
         events: list[bool] = []
         (run,) = play_for(
             player,
