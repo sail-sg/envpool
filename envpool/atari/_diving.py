@@ -401,6 +401,10 @@ class Seaquest(Atari):
             hit = trace(0, origin, side)
             first = hit.min(1)
             struck = np.isfinite(hit) & (hit == first[:, None])
+            if self.raw:
+                # Prefer hitting the only enemy in sight at that depth.
+                alone = (hull & (y[:, None] == y)).sum(1) == 1
+                cost -= struck[:, alone].any(1) * np.maximum(0, 18 - first)
 
             # Reload when the shot hits or clears the screen. By then we
             # can have turned to face something on the other side.
