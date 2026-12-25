@@ -56,10 +56,24 @@ class Heuristic(ABC):
     def _outcome(self, obs: np.ndarray, reward: float, terminated: bool) -> str:
         """Classify the final transition of one episode."""
 
+    def options_with_limit(self, steps: int | None) -> dict[str, object]:
+        """Copy the pool options. None keeps the task's time limit."""
+        options = dict(self.env_options)
+        if steps is not None:
+            if steps <= 0:
+                raise ValueError("max_episode_steps must be positive")
+            options["max_episode_steps"] = steps
+        return options
+
     def evaluate(
-        self, seeds: Iterable[int], policy: Policy | None = None
+        self,
+        seeds: Iterable[int],
+        policy: Policy | None = None,
+        *,
+        max_episode_steps: int | None = None,
     ) -> list[Episode]:
-        """Score one episode per seed in order, optionally using another policy."""
+        """Score one episode per seed. The time limit counts calls to step."""
+        options = self.options_with_limit(max_episode_steps)
         episodes: list[Episode] = []
         for batch in batched(seeds, 32):
             n = len(batch)
@@ -69,7 +83,7 @@ class Heuristic(ABC):
                     num_envs=n,
                     num_threads=min(n, 4),
                     seed=list(batch),
-                    **self.env_options,
+                    **options,
                 )
             ) as env:
                 episodes.extend(

@@ -83,6 +83,14 @@ TASKS: dict[str, Heuristic] = {
 }
 
 
+def positive_int(value: str) -> int:
+    """Parse an episode or step count."""
+    count = int(value)
+    if count <= 0:
+        raise argparse.ArgumentTypeError("must be positive")
+    return count
+
+
 def main() -> None:
     """Report returns, lengths and outcomes across consecutive seeds."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -100,33 +108,42 @@ def main() -> None:
     parser.add_argument(
         "--list", action="store_true", help="List the matching task IDs"
     )
-    parser.add_argument("--episodes", type=int, default=4)
+    parser.add_argument(
+        "--atari-steps",
+        type=positive_int,
+        metavar="N",
+        help="Play up to N steps in each Atari game (one frame per step with --raw)",
+    )
+    parser.add_argument("--episodes", type=positive_int, default=4)
     parser.add_argument("--seed", type=int, default=0)
     args = parser.parse_args()
-    if args.episodes <= 0:
-        parser.error("--episodes must be positive")
     seeds = range(args.seed, args.seed + args.episodes)
     tasks = {} if args.raw or args.continuous else TASKS.copy()
-    tasks.update({
+    atari = {
         game.task: game(continuous=args.continuous, raw=args.raw)
         for game in GAMES
         if not args.raw or game.supports_raw
-    })
+    }
+    tasks.update(atari)
     if args.task and args.task not in tasks:
         parser.error(
             f"No policy for {args.task} with these options. See --list."
         )
+    if args.atari_steps and args.task and args.task not in atari:
+        parser.error("--atari-steps applies only to Atari")
     selected = [args.task] if args.task else tasks
     if args.list:
         print(*selected, sep="\n")
         return
     for task in selected:
-        runs = tasks[task].evaluate(seeds)
+        limit = args.atari_steps if task in atari else None
+        runs = tasks[task].evaluate(seeds, max_episode_steps=limit)
+        label = task if limit is None else f"{task} (limit {limit} steps)"
         scores = [e.score for e in runs]
         outcomes = Counter(e.outcome for e in runs)
         counts = " ".join(f"{k}={v}" for k, v in outcomes.items())
         print(
-            f"{task} mean={np.mean(scores):.2f} sd={np.std(scores):.2f}"
+            f"{label} mean={np.mean(scores):.2f} sd={np.std(scores):.2f}"
             f" steps={np.mean([e.steps for e in runs]):.1f} {counts}",
             flush=True,
         )

@@ -95,9 +95,7 @@ def check_heuristic(
     """
     a, b, *rest = range(seeds) if isinstance(seeds, int) else seeds
     batch = [a, a, b, *rest]
-    options = dict(policy.env_options)
-    if max_episode_steps is not None:
-        options["max_episode_steps"] = max_episode_steps
+    options = policy.options_with_limit(max_episode_steps)
     if check_render is not None:
         options["render_mode"] = "rgb_array"
     with (
@@ -119,9 +117,8 @@ def check_heuristic(
             make_dm(
                 policy.task,
                 seed=b,
-                **dict(
-                    policy.env_options,
-                    max_episode_steps=min(pool.config["max_episode_steps"], 8),
+                **policy.options_with_limit(
+                    min(pool.config["max_episode_steps"], 8)
                 ),
             )
         ) as dm,

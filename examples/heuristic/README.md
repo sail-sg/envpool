@@ -11,6 +11,19 @@ python examples/heuristic BipedalWalkerHardcore-v3 --seed 12 --episodes 8
 python examples/heuristic HumanoidStandup-v5 --seed 0 --episodes 8
 ```
 
+To see Pong's first point in Raw, try
+
+```sh
+python examples/heuristic Pong-v5 --raw --atari-steps 855 --episodes 1
+```
+
+You should see a return of 1 and `time_limit=1`. Stop one step earlier
+and it's 0. Drop `--atari-steps 855` to play the match.
+
+In the installed-wheel smoke test each Atari player gets up to 900
+decisions. Other families still play complete episodes. The
+[score tests](../../envpool/atari/heuristic_test.py) set their own budgets.
+
 The [example](__main__.py) and the regular family tests import the same
 classes. To use one directly, pass a batch of observations and the zero-based
 episode step.

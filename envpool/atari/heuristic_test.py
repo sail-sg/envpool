@@ -162,11 +162,8 @@ def play_for(
     games: int = 1,
 ) -> list[Episode]:
     """Inspect the observations and request native photos when needed."""
-    options = dict(
-        policy.env_options,
-        max_episode_steps=frames // policy.skip,
-        render_mode="rgb_array",
-    )
+    options = policy.options_with_limit(frames // policy.skip)
+    options["render_mode"] = "rgb_array"
     runs = []
     with closing(make_gymnasium(policy.task, seed=seed, **options)) as env:
 
@@ -879,6 +876,14 @@ class AtariHeuristicTest(parameterized.TestCase):
         seeds = (38088, 21563, 605, 36517)
         games = check_heuristic(policy, seeds, check_render=judge)
         self.assertEqual([game.score for game in games[:3]], [24] * 3)
+
+    @parameterized.parameters((854, 0), (855, 1))
+    def test_first_point(self, steps: int, score: int) -> None:
+        """Count the point won on the last step of a timed Pong demo."""
+        self.assertEqual(
+            Pong(raw=True).evaluate([0], max_episode_steps=steps),
+            [Episode(0, score, steps, "time_limit")],
+        )
 
     @parameterized.named_parameters(_players((Superman,)))
     def test_file_at_the_planet(self, player: Superman) -> None:

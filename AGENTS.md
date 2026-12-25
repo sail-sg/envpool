@@ -428,9 +428,12 @@ actual progress verified on screen (e.g. sections cleared in Entombed).
    tests. Assert both a score threshold and the actual task outcome on a small
    reproducible batch. Base thresholds on measured variation across supported platforms.
    To shorten a score test, look for an earlier success that the previous
-   player misses on the same starts. Keep the checks that need a full episode. Share a real rollout video for each task and
-   action mode with the reviewer. If the task has no renderer, visualize the
-   recorded trajectory. Keep videos out of the repository and wheels.
+   player misses on the same starts. Keep the checks that need a full episode.
+   Time the example too. `make release-test2` runs it on every wheel. For a
+   long game, the wheel smoke test can use a shorter time limit if the example
+   prints it alongside the score. Share a real rollout video for each task
+   and action mode with the reviewer. If the task has no renderer, visualize
+   the recorded trajectory. Keep videos out of the repository and wheels.
 
 ## Validation Commands
 
