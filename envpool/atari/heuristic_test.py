@@ -1258,7 +1258,9 @@ class AtariHeuristicTest(parameterized.TestCase):
             (Zaxxon, _zaxxon_fuel, 800, 480),
             (RoadRunner, _finish_line, 30_000, 860),
             (Crossbow, _escorted_pair, 4900, 780),
-            (ElevatorAction, _file_on_19, 900, 960, (31660, 36517)),
+            # With a seven-frame wait, we used to die on floor nine at
+            # step 2408, long after we'd picked up the first file.
+            (ElevatorAction, _file_on_19, 3900, 2420, (31660, 6518)),
             # Destroy the second bridge within 30 seconds of play.
             (Riverraid, _second_bridge_fell, 2500, 450, (15393, 9207)),
             (NameThisGame, _breathed, 1300, 600),

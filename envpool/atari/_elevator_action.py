@@ -14,6 +14,8 @@
 
 """Elevator Action. Change lifts and collect the papers on the way down."""
 
+from collections.abc import Iterator
+
 import numpy as np
 
 from envpool.atari._controller import Atari, direction, with_fire
@@ -92,21 +94,16 @@ def _aim(ink: np.ndarray, x: float, y: float, aim: int) -> int:
     return aim
 
 
-def _shot_below(obs: np.ndarray, x: float, y: float) -> bool:
-    """Watch for a shot crossing the shaft below us during our descent."""
+def _shots(
+    obs: np.ndarray, x: float, y: float
+) -> Iterator[tuple[float, float]]:
+    """Look for a thin horizontal streak. Measure from our hat."""
     tiles = obs[:, 16:51].astype(np.int16)
     above, band, below = tiles[:, :-2], tiles[:, 1:-1], tiles[:, 2:]
     pale = (above == below) & (band >= above + 6) & (band < 143)
     shots = pale[:, :, 1:] & pale[:, :, :-1]
     for _, row, col in np.argwhere(shots):
-        dx = (col + 1) * 160 / 84 - x
-        gap = abs(dx)
-        # If it's coming our way, how far can we drop
-        # before it reaches us?
-        height = _Y[row + 17] - y - 0.38 * gap
-        if 12 <= gap <= 32 and 10 <= height <= 17:
-            return True
-    return False
+        yield abs((col + 1) * 160 / 84 - x), _Y[row + 17] - y
 
 
 class ElevatorAction(Atari):
@@ -182,10 +179,21 @@ class ElevatorAction(Atari):
         if lift and n < 30:
             # Fire into the hall as the side lift approaches street level.
             aim = 1 if x < 18 and n <= 2 else -self._face
-            if abs(x - target) <= 7 and _shot_below(obs, x, y):
+            # If a shot is headed our way, how far can we drop
+            # before it reaches the lift?
+            if abs(x - target) <= 7 and any(
+                12 <= gap <= 32 and 10 <= height - 0.38 * gap <= 17
+                for gap, height in _shots(obs, x, y)
+            ):
                 dx, dy = 0, -1
             elif step % 2 == 0 and _aim(ink, x, y, aim) != self._face:
                 dx, dy = -self._face, 1
+        elif n == 9 and any(
+            gap <= 12 and 6 <= height <= 15
+            for gap, height in _shots(obs[-1:], x, y)
+        ):
+            # Jump back toward the side lift to clear a low shot.
+            dx, dy = -1, -1
         self._face = dx or self._face
         self._x, self._y = min(156, max(4, x + 2.5 * dx)), y
         key = direction(dx, dy)
