@@ -325,7 +325,7 @@ class MsPacman(Atari):
     finish = 0.02
     inertia = 2.0
 
-    def _plan(self, hunt: int) -> int:
+    def _plan(self, last_life: bool) -> int:
         maze = self._maze
         assert maze is not None
         prize = self._movers[:, 2] >= _FRUIT
@@ -393,6 +393,9 @@ class MsPacman(Atari):
                 reach = (1 - left / (self.frightened * 0.5)).clip(0, 1)
                 nearby = (1 + reach).prod(2) - 1
                 merit += 2 * (nearby * pill * alive * _DISCOUNT).max(1)
+            hunt = 100 if self.raw else 115
+            if last_life:
+                hunt = 2
             merit += hunt * (np.prod(1 + caught, axis=0) - 1)
             merit -= self.risk * (~scared * chance).max(2).sum(0)
 
@@ -441,6 +444,10 @@ class MsPacman(Atari):
             direction = maze.heading[paths[:, 0]]
             merit += (direction == _DIRS.index(self._cmd)) * alive[:, 1]
         merit += self.inertia * (paths[:, 0] == edge)
+        if last_life:
+            # If we survive this route, we get to keep eating.
+            # Value that chance at another 20 dots.
+            merit += 20 * alive[:, -1]
         chosen = int(merit.argmax())
         if approach is not None and pill[chosen, :2].any():
             first = pill[chosen].argmax()
@@ -501,9 +508,7 @@ class MsPacman(Atari):
         # One decision per four TV frames from her first reliable
         # movement keeps turns independent of the wait at spawn.
         if self._now and self._now % 4 == 0:
-            hunt = 115
-            if self.raw:
-                # Be less willing to chase when there are no spare lives.
-                hunt = 100 if obs[0, 180, 16] >= 100 else 30
-            self._cmd = self._plan(hunt)
+            # In RGB we can see the spare-life icon below the maze.
+            last_life = self.raw and int(obs[0, 180, 16]) < 100
+            self._cmd = self._plan(last_life)
         return self._cmd
