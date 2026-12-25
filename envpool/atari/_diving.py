@@ -44,6 +44,13 @@ _DY = np.repeat([0, 1, -1, 1, -1], 3)[:, None]
 _RADIUS = np.array([1.0, 3.0, 5.0, 1.5])
 
 
+def _arrival(
+    dx: np.ndarray, v: np.ndarray, vertical: np.ndarray, reach: float
+) -> np.ndarray:
+    closing = np.maximum(0.1, 1 - np.sign(dx) * v)
+    return np.maximum((abs(dx) - reach) / closing, vertical)
+
+
 class Seaquest(Atari):
     """Steer a shot on the way to a rescue, then find a safe place to surface."""
 
@@ -307,12 +314,26 @@ class Seaquest(Atari):
             # Steer for a swimmer or firing position. Prefer the rescue.
             mark = x + 28 * hull * np.sign(self._x - x - 12 * v)
             u = mark - self._x
-            closing = np.maximum(0.1, 1 - np.sign(u) * v)
             depth = y + np.where(fish, _FIN[(self._phase + 6) % 64] + 3, -4)
-            eta = np.maximum((abs(u) - 8) / closing, abs(depth - self._y))
+            eta = _arrival(u, v, abs(depth - self._y), 8)
             meet = mark + v * np.minimum(eta, 42)
             missed = (meet < 19) | (meet > 152)
             priority = eta + 90 * (hull | missed)
+            if not self.raw and self._load < 5:
+                # With frame skip we can miss the second swimmer before
+                # we get to steer again. Prefer an order that puts another
+                # pickup within a lane change (24 TV frames).
+                people = np.flatnonzero((k == _DIVER) & ~missed)
+                if people.size > 1:
+                    i, j = people[:, None], people
+                    dx = x[j] + v[j] * eta[i] - meet[i]
+                    dy = abs(depth[i] - depth[j]) - 2 * (5 + _RADIUS[_DIVER])
+                    delay = _arrival(dx, v[j], np.maximum(0, dy), 20)
+                    at = x[j] + v[j] * (eta[i] + delay)
+                    reachable = (abs(at - meet[i]) <= delay + 20) & (i != j)
+                    both = reachable & (19 <= at) & (at <= 152)
+                    saved = np.where(both, np.maximum(0, 24 - delay), 0)
+                    priority[people] -= 2 * saved.max(1)
             best = np.where(k == _BOMB, np.inf, priority).argmin()
             tx, ty = meet[best], depth[best]
         else:
@@ -332,7 +353,7 @@ class Seaquest(Atari):
             else:
                 gap = np.minimum(left, right)
             reach = 12 + self._pace * (10 + self.skip)
-            cost += 2 * np.maximum(reach - gap, 0).max(1)
+            cost += np.maximum(reach - gap, 0).max(1)
         sweep = (patrol + 15 - px - self._drift * t) % 256
         limit = np.where(sweep < 96, 63, 0) if self._surface else 56
         cost += 24 * np.maximum(limit - py, 0).max(1)
