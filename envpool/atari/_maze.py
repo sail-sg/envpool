@@ -490,7 +490,7 @@ class MsPacman(Atari):
             closest = np.where(remaining, maze.dist[tiles[:, -1]], _INF).min(1)
             merit += np.where(
                 closest == _INF,
-                alive[:, -1] * (100 if self.raw else 115),
+                alive[:, -1] * (100 if self.raw else 110),
                 -self.finish * closest,
             )
         if not self.raw:
