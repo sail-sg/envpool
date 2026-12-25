@@ -132,7 +132,7 @@ class _Player(Atari):
         """How many chips would we put down before seeing any cards."""
         raise NotImplementedError
 
-    def _bet(self, seat: Ante, steady: bool) -> int | tuple[int, float]:
+    def _bet(self, seat: Ante, rest: int) -> int | tuple[int, float]:
         chips, bid = seat
         if chips != self._wallet:
             self._wallet, self._travel = chips, 0
@@ -147,13 +147,15 @@ class _Player(Atari):
         if self._travel < 40:
             self._travel += self.skip
             return turn
-        if not steady:
+        if rest < 2:
             return NOOP
         if not self._set and bid != stop:
             return turn
         self._set = True
         if bid == goal:
-            return FIRE
+            # A pooled black 7 can hide the change to an 8. Give an
+            # intermediate price one more step to settle before buying.
+            return FIRE if bid == stop or rest >= 3 else NOOP
         turn = LEFT if bid < goal else RIGHT
         if abs(goal - bid) > 3 * self.low:
             return turn
@@ -198,7 +200,7 @@ class _Player(Atari):
     def move(self, obs: np.ndarray, step: int) -> int | tuple[int, float]:
         """Let the dial settle so pooled images show the wager we actually chose."""
         seen = self._read(obs[-1])
-        steady = seen == self._seen and step > self._turned + 1
+        rest = step - self._turned if seen == self._seen else 0
         self._seen = seen
         if self._release or seen is None:
             self._release = False
@@ -207,12 +209,12 @@ class _Player(Atari):
         if isinstance(seat, Ante):
             self._hand = None
             if self.continuous:
-                action = self._bet(seat, steady)
+                action = self._bet(seat, rest)
             else:
-                action = FIRE if steady else NOOP
+                action = FIRE if rest >= 2 else NOOP
         else:
             self._wallet = -1
-            action = self._play(seat, word, step, steady)
+            action = self._play(seat, word, step, rest >= 2)
         if action == FIRE:
             self._release = True
         elif action != NOOP:
@@ -227,13 +229,32 @@ class Blackjack(_Player):
     casino = False
     low, high = 1, 25
 
+    def _reset(self) -> None:
+        super()._reset()
+        self._peak = 200
+
+    def _bet(self, seat: Ante, rest: int) -> int | tuple[int, float]:
+        action = super()._bet(seat, rest)
+        if action == FIRE:
+            # Keep the balance we confirmed. The digits can overlap
+            # while a payout is in progress.
+            self._peak = max(self._peak, seat.chips)
+        return action
+
     def wager(self, chips: int) -> int:
-        """Aim to keep the 50 chips we can win on a full double."""
-        missing = 250 - chips
-        # We have to bet at least one chip. Before going higher,
-        # see if we could lose a double and still have 100 left.
-        stake = min(8 * missing, (chips - 100) // 2, self.high)
-        return max(self.low, stake)
+        """Protect our winnings as we go for 600."""
+        if chips >= 600:
+            # Play with the profits beyond that, up to what we can collect.
+            spare = (chips - 600) // 2
+            return max(1, min(self.high, spare, _BANK - chips))
+        peak = max(chips, self._peak)
+        if peak < 400:
+            reserve = 50 + (peak - 200) / 2
+        else:
+            hundreds = peak - peak % 100
+            reserve = hundreds * 7 / 8
+        stake = int((chips - reserve) * 5 / 8)
+        return min(chips, max(2, min(self.high, stake, 4 * (600 - chips))))
 
     def _value(self, chips: int) -> float:
         return min(chips, _BANK)
