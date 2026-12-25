@@ -130,7 +130,7 @@ class _Player(Atari):
 
     def wager(self, chips: int) -> int:
         """How many chips would we put down before seeing any cards."""
-        return min(chips, self.low)
+        raise NotImplementedError
 
     def _bet(self, seat: Ante, steady: bool) -> int | tuple[int, float]:
         chips, bid = seat
@@ -221,11 +221,19 @@ class _Player(Atari):
 
 
 class Blackjack(_Player):
-    """Bet one chip. Take the automatic sixth-card win when we can."""
+    """Try to keep our winnings. Take the automatic sixth-card win when we can."""
 
     task = "Blackjack-v5"
     casino = False
     low, high = 1, 25
+
+    def wager(self, chips: int) -> int:
+        """Aim to keep the 50 chips we can win on a full double."""
+        missing = 250 - chips
+        # We have to bet at least one chip. Before going higher,
+        # see if we could lose a double and still have 100 left.
+        stake = min(8 * missing, (chips - 100) // 2, self.high)
+        return max(self.low, stake)
 
     def _value(self, chips: int) -> float:
         return min(chips, _BANK)

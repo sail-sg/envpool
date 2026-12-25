@@ -1827,46 +1827,47 @@ class AtariHeuristicTest(parameterized.TestCase):
         self.assertEqual((win.score, win.outcome), (800, "broke_bank"), win)
 
     @parameterized.named_parameters(
+        # Each seed, last winning hand, stake paid and episode return.
         # The default discrete buttons can't turn the paddle. In Casino
         # we win back 160 on the third compulsory double.
-        ("double", Blackjack(), (36517, 9207), 185, ("62T", "62T"), (4, 4)),
+        (
+            "double",
+            Blackjack(),
+            185,
+            ((36517, "62T", 8, 4), (9207, "62T", 8, 4)),
+        ),
         (
             "forced_double",
             Casino(),
-            (18271, 19793),
             320,
-            ("3A3", "3A3"),
-            (-160, -160),
+            ((18271, "3A3", 160, -160), (19793, "3A3", 160, -160)),
         ),
         (
-            "draw_21",
+            # On the second seed we're up 50 chips. Watch how much
+            # we have on the table as we draw a fifth card.
+            "keep_winnings",
             Blackjack(continuous=True),
-            (16838, 30418),
-            300,
-            ("4T7", "4T7"),
-            (1, 1),
+            540,
+            ((16838, "784", 25, 37), (73, "743A6", 1, 51)),
         ),
         (
             "choose",
             Casino(continuous=True),
-            (38332, 4279),
             105,
-            ("47A", "4357"),
-            (40, 20),
+            ((38332, "47A", 40, 40), (4279, "4357", 20, 20)),
         ),
     )
     def test_collect_bet(
         self,
         player: Atari,
-        seeds: tuple[int, int],
         steps: int,
-        hands: tuple[str, str],
-        returns: tuple[int, int],
+        wins: tuple[tuple[int, str, int, int], ...],
     ) -> None:
-        """Watch a winning hand through to payment of its full posted stake."""
-        read = table(isinstance(player, Casino))
-        due: dict[int, int] = {}
-        paid = set()
+        """Read our hand and our money when we can bet again."""
+        casino = isinstance(player, Casino)
+        read = table(casino)
+        hands: dict[int, Play] = {}
+        settlements: dict[int, tuple[Play, int]] = {}
 
         def watch(step: GymnasiumStepReturn) -> None:
             obs, *_, info = step
@@ -1874,17 +1875,22 @@ class AtariHeuristicTest(parameterized.TestCase):
                 if (offer := read(frame[-1])) is not None:
                     seat, _ = offer
                     if isinstance(seat, Play):
-                        if seat.cards == hands[int(slot == 2)]:
-                            due[slot] = seat.chips + seat.stake
-                    elif seat.chips == due.get(slot):
-                        paid.add(slot)
+                        hands[slot] = seat
+                    elif slot in hands:
+                        settlements[slot] = hands[slot], seat.chips
 
+        seeds = [seed for seed, *_ in wins]
         runs = check_heuristic(
             player, seeds, max_episode_steps=steps, record_step=watch
         )
-        self.assertEqual(paid, {0, 1, 2}, due)
-        self.assertEqual(tuple(r.score for r in runs), returns)
-        self.assertTrue(all(r.outcome == "time_limit" for r in runs), runs)
+        # Slot 0 repeats the first seed in check_heuristic.
+        for slot, (win, run) in enumerate(zip(wins, runs, strict=True), 1):
+            _, cards, stake, score = win
+            hand, chips = settlements[slot]
+            self.assertEqual((hand.cards, hand.stake), (cards, stake))
+            self.assertEqual(chips, hand.chips + stake)
+            self.assertEqual(chips, (1000 if casino else 200) + run.score)
+            self.assertEqual((run.score, run.outcome), (score, "time_limit"))
 
 
 if __name__ == "__main__":

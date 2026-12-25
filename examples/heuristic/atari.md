@@ -1735,7 +1735,10 @@ print(player.evaluate([9753128]))
 
 Try `BreakTheBank` itself to see when it's worth doubling to improve
 your chance of reaching 1,000. The default `Blackjack` player values
-each chip equally and bets the minimum to limit expected losses. Both count
+each chip equally. It starts at 25 and drops to a single chip when it's
+up 50. With 120 chips left, how much would you stake if you wanted to
+leave 100 on the table even after losing a double? It bets ten. That
+reserve can still run out. Even with one chip left we have to bet. Both count
 the cards on the felt and consider the game's unusual payouts. Ties lose.
 With five cards and a soft 21, **hit**. There's no card that can bust you,
 and drawing your sixth pays immediately.
