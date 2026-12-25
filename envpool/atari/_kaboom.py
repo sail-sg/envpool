@@ -97,10 +97,16 @@ class Kaboom(Atari):
         """Price the catches still to make at the end of a paddle move."""
         fine = self.continuous
         fast = all(v >= 3 for (_, _, v), _ in volley)
-        if fine:
-            # At four rows per frame this leaves just nine frames
-            # to cross from one catch to the next.
+        last = fast and self.count == 1
+        if last:
+            # The bucket lags behind the dial. Check the trip at
+            # several speeds when there's only one chance to catch.
+            speed, carry, radius = (4.2, 1.0, 6.0) if fine else (3.6, 0.4, 5.25)
+            spread = 0.54 if fine else 0.27
+            speeds = [speed - spread, speed, speed + spread]
+        elif fine:
             (_, y, v), _ = volley[0]
+            # At this speed the two bombs land within nine frames.
             if not (
                 fast
                 and v >= 4
@@ -108,42 +114,52 @@ class Kaboom(Atari):
                 and volley[1][0][1] - y == 36
             ):
                 return 0.0
-            speeds, carry = [5.75], 1.75
+            speeds, carry, radius = [5.75], 1.75, 5.25
         else:
-            fast &= self.count == 1
-            # With the last bucket, check whether we can still make
-            # the trip if the buttons steer a little slower or faster.
-            speeds, carry = ([3.06, 3.6, 4.14], 0.4) if fast else ([3], 0)
-        radius = 5.25 if fast else 5
+            speeds, carry, radius = [3.0], 0.0, 5.0
         pace = np.asarray(speeds)[:, None]
-        # The bucket is still moving towards the position set by the dial.
         end = (path[:, -1] + carry * (aim[:, -1] - path[:, -1])) / pace
+        reserve = 2 if fine else 0
 
-        # Check each catch against every later one. Measure x in travel time.
-        # If a later catch to the right starts at L and closes at T,
-        # we can make this catch at its right rim R and leave by
-        # (T - L) + R. Keep the tightest deadline for each direction.
-        right = left = leave_by = np.full_like(end, np.inf)
+        # Divide x by paddle speed. To reach R by time T from a
+        # position p to its left, leave by T - R + p. Working back
+        # from the final catch gives a bound for each direction.
+        right = left = deadline = np.full_like(end, np.inf)
+
+        def latest_departure(lo: np.ndarray, hi: np.ndarray) -> np.ndarray:
+            """When can we leave the interval and still make the next catch?"""
+            return np.minimum(deadline, np.minimum(right + hi, left - lo))
+
         worst = total = np.zeros_like(end)
         for (x, y, v), taken in volley:
             lo, hi = max(25, x - radius) / pace, min(133.3, x + radius) / pace
             opens = max(1, (149 - y + v - 1) // v - path.shape[1])
             reach = np.maximum(opens, np.maximum(lo - end, end - hi))
-            first = np.where(taken, -np.inf, reach + (2 if fine else 0))
+            first = np.where(taken, -np.inf, reach + reserve)
             due = (bottom - y) // v - path.shape[1]
-            leave = np.minimum(leave_by, np.minimum(right + hi, left - lo))
-            worst = np.maximum(worst, first - np.minimum(due, leave))
-            if fine:
-                total = total + (first - due).clip(0) + (first - leave).clip(0)
-            closes = np.where(taken, np.inf, due)
-            leave_by = np.minimum(leave_by, closes - 1)
+            leave = latest_departure(lo, hi)
+            visit = np.minimum(due, leave)
+            worst = np.maximum(worst, first - visit)
+
+            # Several buckets may catch bombs out of order. Check each
+            # pair. With one bucket, leave time to make *all* the later
+            # catches, including changes of direction.
+            closes = np.where(taken, np.inf, visit if last else due)
+            deadline = np.minimum(deadline, closes - 1)
             right = np.minimum(right, closes - lo)
             left = np.minimum(left, closes + hi)
+            if last:
+                # Is there still time to make this trip from where
+                # our planned paddle move ends?
+                late = (reserve - latest_departure(end, end)).clip(0)
+                total = total + np.where(taken, 0.0, late)
+            elif fine:
+                total = total + (first - due).clip(0) + (first - leave).clip(0)
 
-        if fine:
-            return 75 * worst[0] + 25 * total[0]
-        if fast:
-            return 32 * (worst.clip(max=8) + 4.5 * (worst > 0)).mean(0)
+        if last:
+            worst = worst.clip(max=8)
+        if last or fine:
+            return (32 if last else 75) * (worst + total / 3).mean(0)
         possible = worst[0] == 0
         if possible.any():
             return np.where(possible, 0.0, np.inf)
