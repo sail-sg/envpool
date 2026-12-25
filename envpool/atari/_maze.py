@@ -65,6 +65,7 @@ _DISCOUNT = 0.95 ** np.arange(14)
 # Red, pink, cyan, orange, blue, flashing. Read the first channel
 # in Raw. In the smaller image pink is one shade brighter than orange.
 _TV = (200, 198, 84, 180, 66, 214)
+_FRUIT = 256
 _GRAY = (110, 132, 151, 131, 109, 214)
 
 
@@ -85,6 +86,15 @@ def _faces(background: int) -> tuple[SpriteLocator, np.ndarray]:
         inside = np.unique(pooled[:, 1:-1], axis=0)
         photos.append(inside)
         shades.extend([ink] * len(inside))
+    # The bottom-right icon gave us a clean photograph of each fruit.
+    masks = bitmap(
+        "981412264f6ff6f0 3c765e7a6e3c3418 7e7effffbfbf5e7e "
+        "bd9999a5a54242a5 1054fefefebebe5c 08183c3c3c5e5e6e 010103070f1e3e7c",
+        (7, 8, 8),
+    )
+    grays = np.array([90, 90, 129, 148, 90, 132, 150])
+    photos.append(np.where(masks, grays[:, None, None], background))
+    shades.extend([_FRUIT] * len(masks))
     locator = SpriteLocator(np.concatenate(photos), tops=np.arange(2, 158))
     return locator, np.asarray(shades)
 
@@ -130,7 +140,7 @@ class MsPacman(Atari):
         self._heading = 3
         self._last_x, self._last_y = self._x, self._y
         self._cmd = LEFT
-        self._enemies = np.empty((0, 7))
+        self._movers = np.empty((0, 7))
         self._now = 0
         self._fruit = b""
         self.frightened = 540
@@ -212,7 +222,7 @@ class MsPacman(Atari):
             locate, tint = _faces(self._bg)
             y, x, k = locate(f)
             if x.size:
-                # Vote at the band beneath the eyes, just as above.
+                # Vote at the same height as the bands above.
                 i = np.concatenate([i, ((x + 4) * self._sx).astype(int)])
                 j = np.concatenate([j, ((y + 6) * self._sy).astype(int)])
                 shades = np.concatenate([shades, tint[k]])
@@ -228,7 +238,7 @@ class MsPacman(Atari):
 
     def _track(self, f: np.ndarray) -> None:
         objs = self._sprites(f)
-        xs, ys, _ = objs.T
+        xs, ys, tint = objs.T
         target = 210 if self.raw else 167
         yellow = f == target if self.raw else (f > 151) & (f <= 167)
         if not self.raw and self._wall > 151:
@@ -253,9 +263,10 @@ class MsPacman(Atari):
             self._heading = self._direction(dx, dy)
             self._last_x, self._last_y = self._x, self._y
 
-        seen = objs[~((abs(xs - 80) < 13) & (ys > 64) & (ys < 96)), :3]
+        in_house = (abs(xs - 80) < 13) & (ys > 64) & (ys < 96)
+        seen = objs[~in_house | (tint == _FRUIT)]
         x, y, ink = seen.T
-        memory = self._enemies
+        memory = self._movers
         heading = np.full(len(seen), -1)
         history = seen[:, :2].copy()
         if memory.size and x.size:
@@ -263,6 +274,7 @@ class MsPacman(Atari):
             dist = abs((x - u[:, None] + 80) % 160 - 80) * 1.5 + abs(
                 y - v[:, None]
             )
+            dist[(c[:, None] == _FRUIT) != (ink == _FRUIT)] = np.inf
             prev = (dist + 0.1 * abs(c[:, None] - ink)).argmin(0)
             ok = dist[prev, np.arange(len(x))] < 15
             heading[ok] = last[prev[ok]]
@@ -281,7 +293,7 @@ class MsPacman(Atari):
             heading,
             history,
         ])
-        self._enemies = np.vstack([memory[alive], new])
+        self._movers = np.vstack([memory[alive], new])
 
     @staticmethod
     def _direction(dx: float, dy: float) -> int:
@@ -296,7 +308,8 @@ class MsPacman(Atari):
     def _plan(self) -> int:
         maze = self._maze
         assert maze is not None
-        x, y, c, seen, h, *_ = self._enemies.T
+        prize = self._movers[:, 2] == _FRUIT
+        x, y, c, seen, h, *_ = self._movers[~prize].T
         edges, used = maze.locate(
             np.append(x, self._x),
             np.append(y, self._y),
@@ -363,6 +376,17 @@ class MsPacman(Atari):
             merit += self._hunt * (np.prod(1 + caught, axis=0) - 1)
             merit -= self.risk * (~scared * chance).max(2).sum(0)
 
+        if prize.any():
+            # The newest sighting is last. The fruit bounces along
+            # the same corridors. Price a meeting along each route.
+            x, y, _, seen, h, *_ = self._movers[prize][-1:].T
+            street, start = maze.locate(x, y, h)
+            age = encounter_time + self._now - seen
+            back = np.array([0.04])
+            meet = maze.encounters(tiles, 0.38 * age[None], street, start, back)
+            # Chasing fruit cost us whole boards. Give it the weight
+            # of one pellet when choosing between two safe routes.
+            merit += (meet[0] * alive * _DISCOUNT).max(1)
         merit += ((dots + 2.0 * pill) * alive) @ _DISCOUNT
         if self._dots.any():
             remaining = np.tile(self._dots, (len(paths), 1))
