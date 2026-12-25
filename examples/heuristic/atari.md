@@ -1714,6 +1714,15 @@ possible payouts for the same draw. You can just hit and stand.
 You'd reach 1,000 on the same wins and lose less on every loss. In the actual game you hit, draw an ace and
 get to hit *again*. The seven makes 20. You win the last ten chips.
 
+What if you do double? We tried it. Same ace. You lose twenty on
+this hand. You can still win the game. We got to 1,000 with a six-card
+hand 79 game seconds later.
+
+On that second win the gray player read **1888**. The TV showed 999
+then 1,000. Keep the brighter of each pair of pixels and the zeros
+still have strokes from the nines. Which digit can tell you who won?
+Watch the thousands place. It's blank until you break the bank.
+
 </details>
 
 Why bet just ten? That's all it'll pay. Earlier in this same game,

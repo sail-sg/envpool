@@ -1853,8 +1853,21 @@ class AtariHeuristicTest(parameterized.TestCase):
         player.env_options = dict(
             player.env_options, noop_max=1, repeat_action_probability=0.25
         )
-        (win,) = player.evaluate([9753487])
+        last: InfoDict = {}
+        (win,) = play_for(player, 108000, last.update, seed=9753487)
         self.assertEqual((win.score, win.outcome), (800, "broke_bank"), win)
+
+        # On another win the chip counter read 1888 at game end.
+        # Pool the last two views here to reproduce that overlap.
+        before, paid = last["screen"][-2:]
+        self.assertEqual(
+            player._outcome(
+                np.maximum(before, paid)[None],
+                float(last["reward"][0]),
+                bool(last["terminated"][0]),
+            ),
+            win.outcome,
+        )
 
     @parameterized.named_parameters(
         # Each seed, cards before the gain, stakes before and after, return.
