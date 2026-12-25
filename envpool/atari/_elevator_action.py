@@ -281,6 +281,7 @@ class ElevatorAction(Atari):
         self._through, self._face = 0, 1
         self._enter = 0.0
         self._walking_from = -1.0
+        self._blocked = 0
         self._ride = 0
         self._gunfire = _Gunfire()
 
@@ -368,7 +369,11 @@ class ElevatorAction(Atari):
                 if _aim(_guards(ink, x, y), x, y, aim) != self._face:
                     dx, dy = -self._face, 1
 
-        if abs(x - self._walking_from) < 1 and off_centre <= 3:
+        blocked = abs(x - self._walking_from) < 1
+        self._blocked = self._blocked + 1 if blocked else 0
+        # Seven steps would take us across the car. If we still
+        # haven't moved, try levelling it even at the edge.
+        if blocked and off_centre <= (8 if self._blocked >= 7 else 3):
             if n == 30:
                 # We're in the car. The hat can still appear a
                 # few pixels off-centre against the lift wall.
