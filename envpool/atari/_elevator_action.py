@@ -72,14 +72,17 @@ def _agent(
     return x, y, err
 
 
-def _aim(ink: np.ndarray, x: float, y: float, aim: int) -> int:
+def _guards(ink: np.ndarray, x: float, y: float) -> np.ndarray:
     # Guards remain visible as their door opens and the lights change.
     # Expect motion/shade in both halves. Reject short streaks of bullets.
     free = ink.copy()
     i, j = round(x * 0.525), round(y * 0.4)
     free[j - 1 : j + 10, max(0, i - 4) : i + 5] = 0
     marks = window_reduce(free.clip(0, 10), 4, 4, np.add)
-    pairs = np.minimum(marks[:-3], marks[3:])
+    return np.minimum(marks[:-3], marks[3:])
+
+
+def _aim(pairs: np.ndarray, x: float, y: float, aim: int) -> int:
     best = (np.inf, 0.0)
     for _ in range(7):
         r, c = divmod(int(pairs.argmax()), pairs.shape[1])
@@ -94,6 +97,20 @@ def _aim(ink: np.ndarray, x: float, y: float, aim: int) -> int:
                 aim = 1 if dx > 0 else -1
         pairs[max(0, r - 8) : r + 9, max(0, c - 5) : c + 6] = 0
     return aim
+
+
+def _face_below(pairs: np.ndarray, x: float, y: float, facing: int) -> int:
+    # We can see into an office before we're level with it.
+    # Don't wait for a shot from that floor to reach the car.
+    r, c = np.nonzero(pairs >= 17)
+    dx = (c + 2) * (160 / 84) - x
+    dy = (r + 3) * 2.5 - (y + 10)
+    in_reach = (abs(dx) >= 10) & (dy >= -9) & (dy <= 20)
+    if not in_reach.any():
+        return facing
+    cost = abs(dx) + 0.6 * np.abs(dy) - 0.12 * pairs[r, c]
+    nearest = np.argmin(np.where(in_reach, cost, np.inf))
+    return 1 if dx[nearest] > 0 else -1
 
 
 # Look along the offices on either side of the central shaft. The
@@ -169,6 +186,10 @@ class _Gunfire:
         self._lights: list[tuple[int, int]] = []
         self._shots: list[_Shot] = []
 
+    def displacement(self, landing: int) -> int:
+        """How far did the floor move since our last step?"""
+        return (landing - self._scroll + 21) % _PERIOD - 21
+
     def _read(self, f: np.ndarray, step: int, landing: int) -> None:
         # The wall changes colour as we reach new buildings.
         votes = np.bincount(f[3:61:3, 2::3].ravel(), minlength=256)
@@ -182,7 +203,7 @@ class _Gunfire:
 
         # Follow the streaks in building coordinates. A shot can go
         # out of sight for several steps on a brightly lit floor.
-        self._scroll += (landing - self._scroll + 21) % _PERIOD - 21
+        self._scroll += self.displacement(landing)
         before, self._lights = self._lights, []
         seen: list[_Shot] = []
         updated: set[_Shot] = set()
@@ -320,6 +341,8 @@ class ElevatorAction(Atari):
             dx = min(dx, 0)
         dy = int(not dx)
         waiting = lift and n == 9 and target == 25
+        landing = _landing(f)
+        off_centre = min(abs(x - shaft) for shaft in (8, 80, 152))
         if waiting:
             # Wait for the side lift facing the guards. Pressing
             # crouch and right together won't turn us around.
@@ -329,14 +352,22 @@ class ElevatorAction(Atari):
                 dx, dy = 1, 0
             else:
                 dx, dy = 0, 1
-        elif lift and n < 30 and step % 2 == 0:
-            # Fire into the hall as we approach street level.
-            aim = 1 if x < 18 and n <= 2 else -self._face
-            if _aim(ink, x, y, aim) != self._face:
-                dx, dy = -self._face, 1
+        elif lift and n < 30:
+            moving = abs(self._gunfire.displacement(landing)) >= 2
+            aboard = target == 80 or abs(landing) > 3 or moving
+            if abs(x - target) < 5 and aboard:
+                # Turn while riding. Turning on the lip of the
+                # side shaft can let the car go down without us.
+                if target == 9:
+                    face = 1  # look into the hall
+                else:
+                    face = _face_below(_guards(ink, x, y), x, y, self._face)
+                dx, dy = (face, 0) if face != self._face else (0, 1)
+            elif step % 2 == 0:
+                aim = 1 if x < 18 and n <= 2 else -self._face
+                if _aim(_guards(ink, x, y), x, y, aim) != self._face:
+                    dx, dy = -self._face, 1
 
-        landing = _landing(f)
-        off_centre = min(abs(x - shaft) for shaft in (8, 80, 152))
         if abs(x - self._walking_from) < 1 and off_centre <= 3:
             if n == 30:
                 # We're in the car. The hat can still appear a
