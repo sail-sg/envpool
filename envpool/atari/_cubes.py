@@ -351,8 +351,11 @@ class Qbert(Atari):
         # Keep sight of a snake even while we're chasing a bonus.
         green = (color == 50) if self.raw else ((color >= 97) & (color <= 99))
         bonuses = np.flatnonzero(plausible & green)
+        self._painter = False
         if bonuses.size:
-            self._bonus = int(tile[bonuses[err[bonuses].argmin()]])
+            pick = bonuses[err[bonuses].argmin()]
+            self._bonus = int(tile[pick])
+            self._painter = bool(h[pick] >= 9)
             self._bonus_seen = t
         possible = np.flatnonzero(plausible & ~green)
         if not possible.size:
@@ -480,6 +483,11 @@ class Qbert(Atari):
             merit += self.hunt * (
                 ((paths == self._bonus) * 0.6 ** (k - 1)).max(1)
             )
+            if self.raw and self._painter and not self._spare:
+                # He undoes our work as he comes down the pyramid.
+                # Try to meet him on this hop.
+                below = _ADJACENT[self._bonus, 1::2]
+                merit += 32 * np.isin(paths[:, 0], (self._bonus, *below))
         if self._enemy_seen >= max(0, t - 128):
             d = _DISTANCE[self._foe]
             # If it's still here for longer than expected, it could leave
