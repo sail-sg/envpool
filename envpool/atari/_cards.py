@@ -249,7 +249,7 @@ class Blackjack(_Player):
             return max(1, min(self.high, spare, _BANK - chips))
         peak = max(chips, self._peak)
         if peak < 400:
-            reserve = 50 + (peak - 200) / 2
+            reserve = peak / 2
         else:
             hundreds = peak - peak % 100
             reserve = hundreds * 7 / 8
