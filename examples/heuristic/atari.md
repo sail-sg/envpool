@@ -71,9 +71,9 @@ bazel test //envpool/atari:heuristic_test --test_filter='*next_round*'
 ## Does changing the input help?
 
 [Use this revision](https://github.com/sail-sg/envpool/tree/3bbb3a712244100471733ca7f8b45e0eac44f280)
-to reproduce the input comparison below. Strategies have improved since we
-made it. For example, Seaquest now brings back 52 full crews on Raw,
-up from 26. [See the current scores](https://github.com/sail-sg/envpool/pull/462).
+to play the versions that made the table below. If you want to try
+a newer strategy, the [current score table](https://github.com/sail-sg/envpool/pull/462)
+gives you the revision to run.
 
 To separate the effect of the opening, we also replayed the default
 startup actions before handing control to the RGB player. Each pair
@@ -1754,18 +1754,29 @@ You have 550 chips, you've bet 180 and split your tens. Now you have
 14 and 19 against a five. You could be back above your original 1,000
 chips by the end of this round. Which hand would you double?
 
-On this controller the left stop reads DBLE whenever you can afford it.
-**There's no STAY on that dial.** Hit on 14 and you'll also have to draw on
+With two cards, as long as you can afford to double, the left stop on
+the dial reads DBLE. **You can't stand.** Hit on 14 and you'll also have to draw on
 19. Double on 14 and you can't afford to double again. **Now you can
 stand on 19.** In our game the 14 drew a seven, both hands won and we
 collected 540. When deciding whether to split or double, the player
 prices both hands together. Buying insurance can change the menu too.
 
 To play a new game, run `python examples/heuristic Casino-v5 --continuous`.
-Without that option, most choices are out of reach in both games.
-The default four discrete buttons can't turn the paddle. Even with a
-continuous stick we lose money over a typical full episode of Casino.
-There are hands we'd lose however we turned the dial.
+The default discrete buttons in Casino and Blackjack are NOOP, FIRE,
+UP and DOWN. None of them turn the paddle.
+
+Try placing the same bet with two controllers. Start a fresh `Casino-v5`
+with `seed=0`, `noop_max=0` and `use_fire_reset=False`. Wait two steps,
+press FIRE once and wait 47 steps. You have a four and an eight against
+a two. The button reads **DBLE**.
+
+- With the default buttons, hold UP for eight steps, DOWN for seven,
+  then wait two. You're still on DBLE. Press FIRE and you double.
+- With all 18 buttons (`full_action_space=True`), hold RIGHT for three
+  steps and wait fourteen. The button now reads **HIT**. Press FIRE
+  to draw a two. With three cards you can stand.
+
+We stood on 14 and lost our 80-chip bet. Doubling cost us 160.
 
 ## Can you still get 114,000?
 
