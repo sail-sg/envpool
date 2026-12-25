@@ -1142,14 +1142,17 @@ That also scored 300.
 
 If you get **257** instead, look at the first frame on your
 scorecard. With the default reset, FIRE has already served the
-ball. After 9–24 startup frames, the best we can steer it to is
-nine pins. Picking up the spare gives us 20 in the first frame,
-then we can follow the 267 line the rest of the way.
+ball. On waits 9–24, even trying both directions of hook on every
+available frame left at least one pin. A spare and the same run of
+strikes from there give us 257. That's the best score **assuming one
+hook per ball**.
 
-That assumes one hook per ball. I tried both sticks, going
-straight and hooking either way on every individual TV frame.
-Even trying a second hook on a near miss left at least one pin.
-Check the frame number too. Are you looking at a fresh rack?
+Can you bend the ball twice? On wait 9, I tried 674 combinations per
+stick. In each, once the ball could be steered, the first up or down
+press predicted the whole shot through pinfall. Try pressing down
+against the gutter. The ball still looks like it's going straight.
+Now press up. It won't turn. Try that same up press on its own and it
+will.
 
 Set `use_fire_reset=False` and you can get 267 on **all 31**
 openings with 0–30 startup frames.
@@ -1680,11 +1683,57 @@ overtakes you? Watch where your shovel lands, too. If you strike an
 open square you'll build a wall there. Accounting for the step we
 take as we dig saved a game where we used to die on section 138.
 
+## Would you double with 990 chips?
+
+Here's a whole [Blackjack](https://atariage.com/manual_html_page.php?SoftwareID=869)
+win with the regular player. Let one TV frame go by at startup.
+On this opening it earns 800 and the game ends showing 1,000.
+
+```python
+from envpool.atari.heuristic import Blackjack
+
+player = Blackjack(continuous=True)
+player.env_options = dict(player.env_options, noop_max=1)
+print(player.evaluate([1]))
+```
+
+Try playing the last two hands yourself. You may hit, stay or
+double your bet and take exactly one more card.
+
+| Chips left | Bet | Your cards | Dealer shows |
+| ---: | ---: | --- | ---: |
+| 940 | 25 | 3, 8 | 8 |
+| 990 | 10 | 2, 10 | 10 |
+
+<details>
+<summary>See how the player gets to 1,000</summary>
+
+Double on the first. You win 50. Can you see why the second double
+can't help, even if you don't know the dealer's odds? Consider the
+possible payouts for the same draw. You can just hit and stand.
+You'd reach 1,000 on the same wins and lose less on every loss. In the actual game you hit, draw an ace and
+get to hit *again*. The seven makes 20. You win the last ten chips.
+
+</details>
+
+Why bet just ten? That's all it'll pay. Earlier in this same game,
+with 603 in hand, it bets a single chip. Even if it lost a double,
+it'd still have 601 of its chips. It also sets aside
+winnings on the way to 600. Try the two seats in the
+[regular test](../../envpool/atari/heuristic_test.py). With 237 it'll
+bet the limit of 25. With 375 it bets 15. It's already confirmed a
+balance of 400 there and saved seven eighths of it (350). Of the
+remaining 25 it will risk five eighths, rounded down. Losing
+a double would still dip five chips into those savings.
+
+Include losses when comparing strategies. This player can still go
+broke. Plenty of different seeds give it the same deals.
+
 ## Which hand needs another look?
 
-You're 44 chips away from [breaking the bank in
-Blackjack](https://atariage.com/manual_html_page.php?SoftwareID=869).
-Your last two hands both start with 13 (a ten-valued card and a three).
+Try reading the dealer's cards from the gray image the player sees.
+In this game it's been betting the limit. With 956 chips, it's 44
+away from winning. Its last two hands both start with 13 (a ten-valued card and a three).
 With that hand, the player stands if the dealer shows 2–6 and hits
 otherwise.
 
@@ -1712,9 +1761,7 @@ you get a jack and bust. Hit on the second. The seven brings you to 20
 and beats the dealer's 18. **The TV shows 1,000 and the game ends.**
 Doubling also wins this last hand, but it risks 38 to collect the same 19.
 
-</details>
-
-To replay the whole win, try the `Blackjack` player with higher stakes.
+To replay these two hands, keep betting the limit or enough to win.
 This printed a return of 800 and `broke_bank` on Linux x64. Make sure to
 include losses when comparing scores. Usually these bets leave us broke.
 
@@ -1733,13 +1780,9 @@ player.env_options = dict(
 print(player.evaluate([9753128]))
 ```
 
-Try `BreakTheBank` itself to see when it's worth doubling to improve
-your chance of reaching 1,000. The default `Blackjack` player values
-each chip equally. It starts at 25 and drops to a single chip when it's
-up 50. With 120 chips left, how much would you stake if you wanted to
-leave 100 on the table even after losing a double? It bets ten. That
-reserve can still run out. Even with one chip left we have to bet. Both count
-the cards on the felt and consider the game's unusual payouts. Ties lose.
+</details>
+
+Both players count the cards on the felt. Ties lose.
 With five cards and a soft 21, **hit**. There's no card that can bust you,
 and drawing your sixth pays immediately.
 

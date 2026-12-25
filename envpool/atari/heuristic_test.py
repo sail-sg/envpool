@@ -813,6 +813,13 @@ def _players(
                 yield name, player, *checks
 
 
+class _SevenChips(Blackjack):
+    """Try to turn the paddle to the same intermediate price twice."""
+
+    def wager(self, chips: int) -> int:
+        return min(chips, 7)
+
+
 class AtariHeuristicTest(parameterized.TestCase):
     """Check game outcomes and returns under each control scheme."""
 
@@ -1850,57 +1857,64 @@ class AtariHeuristicTest(parameterized.TestCase):
         self.assertEqual((win.score, win.outcome), (800, "broke_bank"), win)
 
     @parameterized.named_parameters(
-        # Each seed, last winning hand, stake paid and episode return.
+        # Each seed, cards before the gain, stakes before and after, return.
         # The default discrete buttons can't turn the paddle. In Casino
         # we win back 160 on the third compulsory double.
         (
             "double",
             Blackjack(),
-            185,
-            ((36517, "62T", 8, 4), (9207, "62T", 8, 4)),
+            238,
+            ((36517, "62T", 8, 4, 4), (9207, "62T", 8, 4, 4)),
         ),
         (
             "forced_double",
             Casino(),
-            320,
-            ((18271, "3A3", 160, -160), (19793, "3A3", 160, -160)),
+            368,
+            ((18271, "3A3", 160, 80, -160), (19793, "3A3", 160, 80, -160)),
         ),
         (
-            # On the second seed we're up 50 chips. Watch how much
-            # we have on the table as we draw a fifth card.
+            # With 375 left, bet 15 to protect some of what we earned.
+            # On the next seat we've only got 237 and still bet 25.
             "keep_winnings",
             Blackjack(continuous=True),
-            540,
-            ((16838, "784", 25, 37), (131, "743A6", 1, 51)),
+            1558,
+            ((131, "TT", 25, 15, 175), (19793, "T29", 25, 25, 37)),
+        ),
+        (
+            # On the first seed we used to buy eight.
+            "settle_the_dial",
+            _SevenChips(continuous=True),
+            225,
+            ((6794, "TT", 7, 7, 7), (131, "TT", 7, 7, 7)),
         ),
         (
             "choose",
             Casino(continuous=True),
-            105,
-            ((38332, "47A", 40, 40), (4279, "4357", 20, 20)),
+            147,
+            ((38332, "47A", 40, 20, 40), (4279, "4357", 20, 20, 20)),
         ),
     )
-    def test_collect_bet(
+    def test_play_with_winnings(
         self,
         player: Atari,
         steps: int,
-        wins: tuple[tuple[int, str, int, int], ...],
+        wins: tuple[tuple[int, str, int, int, int], ...],
     ) -> None:
-        """Read our hand and our money when we can bet again."""
+        """Earn chips and play again with the money shown on the table."""
         casino = isinstance(player, Casino)
+        initial = 1000 if casino else 200
         read = table(casino)
         hands: dict[int, Play] = {}
-        settlements: dict[int, tuple[Play, int]] = {}
+        before: dict[int, Play] = {}
 
         def watch(step: GymnasiumStepReturn) -> None:
             obs, *_, info = step
             for frame, slot in zip(obs, info["env_id"], strict=True):
-                if (offer := read(frame[-1])) is not None:
-                    seat, _ = offer
-                    if isinstance(seat, Play):
-                        hands[slot] = seat
-                    elif slot in hands:
-                        settlements[slot] = hands[slot], seat.chips
+                offer = read(frame[-1])
+                if offer and isinstance(hand := offer[0], Play):
+                    if (last := hands.get(slot)) and last.chips != hand.chips:
+                        before[slot] = last
+                    hands[slot] = hand
 
         seeds = [seed for seed, *_ in wins]
         runs = check_heuristic(
@@ -1908,11 +1922,12 @@ class AtariHeuristicTest(parameterized.TestCase):
         )
         # Slot 0 repeats the first seed in check_heuristic.
         for slot, (win, run) in enumerate(zip(wins, runs, strict=True), 1):
-            _, cards, stake, score = win
-            hand, chips = settlements[slot]
-            self.assertEqual((hand.cards, hand.stake), (cards, stake))
-            self.assertEqual(chips, hand.chips + stake)
-            self.assertEqual(chips, (1000 if casino else 200) + run.score)
+            _, cards, stake, new_bet, score = win
+            paid, playing = before[slot], hands[slot]
+            self.assertEqual((paid.cards, paid.stake), (cards, stake))
+            self.assertEqual(playing.stake, new_bet)
+            self.assertEqual(playing.chips, paid.chips + stake)
+            self.assertEqual(playing.chips, initial + run.score)
             self.assertEqual((run.score, run.outcome), (score, "time_limit"))
 
 

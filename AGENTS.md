@@ -407,7 +407,9 @@ actual progress verified on screen (e.g. sections cleared in Entombed).
 2. **Iterate to convergence.** Refine both the rules and their parameters.
    Compare candidates on the same development seeds. When a change fixes a
    failed start, also try it on a start the previous policy handled well.
-   Confirm gains across starts. Stop early only if the policy demonstrably
+   Count each comparable full episode once, including ones you
+   already played while screening candidates. Keep scores from
+   mid-game practice separate. Confirm gains across starts. Stop early only if the policy demonstrably
    attains the optimum.
    Otherwise require at least 100 consecutive iterations without a confirmed
    gain for each task and mode. Count each rule revision or search generation
@@ -420,7 +422,8 @@ actual progress verified on screen (e.g. sections cleared in Entombed).
    starts when possible. In the PR, report the seeds, mean and spread of
    returns, task outcomes, target source and remaining gap. Give the evidence
    of optimality or the number of iterations since the last gain. Run searches
-   and large evaluations remotely, outside CI.
+   and large evaluations remotely, outside CI. Say when fresh seeds
+   repeat starts or deals you've already seen during tuning.
 4. **Test and show each solution.** Run the same policy in the regular family
    tests. Assert both a score threshold and the actual task outcome on a small
    reproducible batch. Base thresholds on measured variation across supported platforms.
