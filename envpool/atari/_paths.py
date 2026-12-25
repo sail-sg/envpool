@@ -160,7 +160,7 @@ class Aisles:
         Start each enemy partway along its last observed edge. By the
         time we reach a site it will have traveled another `travel` TV
         lines. If it might be going the other way (probability `reverse`),
-        consider both headings.
+        consider both headings. Negative travel retraces the edge.
         """
 
         def chance(aisle: np.ndarray, offset: np.ndarray) -> np.ndarray:
@@ -174,9 +174,13 @@ class Aisles:
             mass = self.contact[tick, aisle[:, None, None], sites]
             return mass.astype(np.float32) * (1 / 255.0)
 
+        weight = reverse[:, None, None]
+        backing_up = travel < 0
+        if backing_up.any():
+            weight = np.where(backing_up, 1 - weight, weight)
+            travel = abs(travel)
         forward = chance(edges, used)
         back = chance(self.reverse[edges], self.length[edges] - used)
-        weight = reverse[:, None, None]
         both: np.ndarray = forward * (1 - weight) + back * weight
         return both
 

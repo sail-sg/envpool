@@ -105,6 +105,8 @@ class MsPacman(Atari):
         self._cmd = LEFT
         self._enemies = np.empty((0, 7))
         self._now = 0
+        self._fruit = b""
+        self.frightened = 540
 
     def _probe(
         self, x: np.ndarray, y: np.ndarray, field: np.ndarray
@@ -167,18 +169,22 @@ class MsPacman(Atari):
         # stripe under a ghost's eyes.
         self._backdrop[f == self._bg] = self._bg
         center = f[:, 1:-1]
-        valid = self._hues[center] & (center != self._backdrop[:, 1:-1])
+        valid = center != self._backdrop[:, 1:-1]
         stripe = valid & (center == f[:, 2:]) & (center == f[:, :-2])
         if self.raw:
             stripe = stripe[:, 2:-2] & stripe[:, :-4] & stripe[:, 4:]
-        j, i = np.nonzero(stripe)
+        j, i = np.divmod(np.flatnonzero(stripe), stripe.shape[1])
         i += 3 if self.raw else 1
+        hue = self._hues[f[j, i]]
+        j, i = j[hue], i[hue]
         # Group nearby bands of the same shade. Keep distinct shades
         # separate where two ghosts pass one another.
         shades = f[j, i].astype(int)
         c = j + len(f) * shades
         perm = np.argsort(c, kind="stable")
-        ids = groups(c[perm], i[perm], dx=2, dy=1)
+        # At full resolution the bands above and below a blue
+        # ghost's mouth are three TV lines apart.
+        ids = groups(c[perm], i[perm], dx=2, dy=3 if self.raw else 1)
         n = np.bincount(ids)
         x = np.bincount(ids, self._xs[i[perm]]) / n
         y = np.bincount(ids, self._ys[j[perm]]) / n - 2
@@ -244,11 +250,10 @@ class MsPacman(Atari):
             return 1 if dx > 0 else 3
         return 2 if dy > 0 else 0
 
-    risk = 32.0
+    risk = 128.0
     hunt = 100.0
     finish = 0.02
     inertia = 2.0
-    frightened = 140.0
 
     def _plan(self) -> int:
         maze = self._maze
@@ -270,17 +275,28 @@ class MsPacman(Atari):
         alive = np.ones_like(t)
         merit = np.zeros(len(tiles))
         if len(x):
-            lit = pill.cumsum(1) > 0
+            last = np.maximum.accumulate(
+                np.where(pill, encounter_time, -np.inf), axis=1
+            )
+            expires = last + self.frightened
+            lit = encounter_time < expires
             blue = abs(c - (66 if self.raw else 109)) < 0.5
             hue = np.array([84, 180, 198] if self.raw else [151, 132, 131])
             speed = np.where(
                 blue,
-                0.51,
+                0.48,
                 np.where(c == hue[0], 0.78, np.where(c == hue[1], 0.68, 0.9)),
             )
-            moves = (encounter_time + self._now - seen[:, None, None]) * speed[
-                :, None, None
-            ]
+            speed = speed[:, None, None]
+            moves = (encounter_time + self._now - seen[:, None, None]) * speed
+            if lit.any():
+                # On reaching a pill they reverse, then keep going
+                # as they speed up again.
+                leg = np.diff(encounter_time, axis=1)
+                blue_time = (expires - encounter_time)[:, :-1].clip(0, leg)
+                sign = 1 - 2 * (pill[:, :-1].cumsum(1) % 2)
+                distance = (leg - blue_time) * speed + blue_time * 0.3
+                moves[..., 1:] = moves[..., :1] + (sign * distance).cumsum(2)
             reverse = np.where(h < 0, 0.5, 0.04)
             encounter = maze.encounters(
                 tiles, moves, edges[:-1], used[:-1], reverse
@@ -342,6 +358,17 @@ class MsPacman(Atari):
                     & (abs(_CY - self._y) < 4)
                 )
                 if close.any():
+                    # Check for a new fruit when we reach a pill. The
+                    # ghosts regain their color about one second
+                    # sooner in each of the first eight mazes.
+                    status = obs[0 if self.raw else -1]
+                    icon = status[
+                        round(172 * self._sy) : round(187 * self._sy),
+                        round(124 * self._sx) : round(140 * self._sx),
+                    ].tobytes()
+                    if icon != self._fruit:
+                        self._fruit = icon
+                        self.frightened = max(60, self.frightened - 60)
                     self._powered = self._now
                     self._dots[close] = False
 

@@ -984,7 +984,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             (Qbert, (14, 198, 2, 2), 25, 3, 3520, 8400, 18271),
             # In gray, check the fruit icon after three opening no-ops. We used to
             # score 3900 here without eating three dots in the second maze.
-            (MsPacman, (124, 173, 13, 11), 10, 2, 5000, 2000, 15393),
+            (MsPacman, (124, 173, 13, 11), 10, 2, 6000, 3500, 15393),
             # Score panel during round one, the dive bonus and round two.
             (Koolaid, (32, 13, 8, 3), 100, 3, 3840, 4800),
         )
@@ -1013,6 +1013,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             # A player can pass the score test here without clearing the maze.
             policy.env_options = dict(policy.env_options, noop_max=30)
             seed = 17741
+            frames, score = 6300, 8000
         (episode,) = play_for(policy, frames, watch, seed=seed)
         self.assertGreaterEqual(
             sum(n >= 3 for n in boards.values()), screens, episode
