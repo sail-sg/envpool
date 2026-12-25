@@ -134,7 +134,8 @@ def _phase(obs: np.ndarray) -> int:
 
 def _traffic(obs: np.ndarray, t: int, level: int, turtles: int) -> list[int]:
     """Locate the five lanes of cars and the first row of turtles."""
-    current = _scan(obs)
+    # Older exposures can still show the cars from the previous crossing.
+    current = _scan(obs[-1:])[0]
     _, tiles = _lanes(_LAYOUTS[level])
     phase = []
     for j, v in enumerate(_SPEED[level][:6]):
@@ -148,12 +149,10 @@ def _traffic(obs: np.ndarray, t: int, level: int, turtles: int) -> list[int]:
             # Cars can change phase when the frog gets home.
             offset = np.arange(160) - _motion(t, v)
             error = np.zeros(160)
-        for k in range(4):
-            moment = t + 4 * k - 12
-            shift = offset + _motion(moment, v)
-            before = offset + _motion(moment - 1, v)
-            pair = np.maximum(tiles[j, shift % 160], tiles[j, before % 160])
-            error += ((pair - current[k, j]) ** 2).sum(axis=1)
+        shift = offset + _motion(t, v)
+        before = offset + _motion(t - 1, v)
+        pair = np.maximum(tiles[j, shift % 160], tiles[j, before % 160])
+        error += ((pair - current[j]) ** 2).sum(axis=1)
         phase.append(int(offset[error.argmin()]))
     return phase
 
