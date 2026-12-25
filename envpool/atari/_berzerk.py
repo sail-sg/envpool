@@ -325,7 +325,9 @@ class Berzerk(Atari):
             ):
                 danger += 8 * _axis_risk(x, y, robot, self._ranges(a, b))
         walk = self._distance[row, col]
-        paths = walk[:, -1] + 0.1 * walk.mean(1) + danger @ _WEIGHT
+        # Sum each route the same way so identical risks tie.
+        risk = (danger * _WEIGHT).sum(axis=1, dtype=np.float64)
+        paths = walk[:, -1] + 0.1 * walk.mean(1) + risk
         if bots:
             # On the routes where we stop after walking, price the shot
             # we could take. The cost of staying exposed is already in paths.
