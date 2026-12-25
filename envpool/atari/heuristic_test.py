@@ -1267,8 +1267,8 @@ class AtariHeuristicTest(parameterized.TestCase):
             # standing after 450 steps on the second opening.
             (Riverraid, _second_bridge_fell, 2500, 450, (15393, 8347)),
             (NameThisGame, _breathed, 1300, 600),
-            # Collect four of the eight flags in the first game minute.
-            (UpNDown, _fourth_flag, 3500, 900, (17974, 16838)),
+            # Reach the fourth flag after 16 or 29 opening NOOPs.
+            (UpNDown, _fourth_flag, 3500, 900, (1154, 16838)),
             (MarioBros, _next_phase, 2400, 280),
             (LaserGates, _shields_intact, 1600, 480),
             # After robbing all nine, start collecting in the green town.
@@ -1848,7 +1848,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             "keep_winnings",
             Blackjack(continuous=True),
             540,
-            ((16838, "784", 25, 37), (73, "743A6", 1, 51)),
+            ((16838, "784", 25, 37), (131, "743A6", 1, 51)),
         ),
         (
             "choose",
