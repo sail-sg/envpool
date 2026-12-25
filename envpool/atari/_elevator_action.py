@@ -91,7 +91,9 @@ def _aim(pairs: np.ndarray, x: float, y: float, aim: int) -> int:
         dx = (c + 2) * 160 / 84 - x
         dy = (r + 3) * 2.5 - (y + 7)
         if abs(dy - 3) < 12 and abs(dx) >= 10:
-            cost = (abs(dx) + 0.8 * abs(dy), dx)
+            # The observed coordinates and half-pixel steps put these
+            # distances on a 1/210-pixel grid. Keep ties symmetric.
+            cost = (round(abs(dx) + 0.8 * abs(dy), 3), dx)
             if cost < best:
                 best = cost
                 aim = 1 if dx > 0 else -1
