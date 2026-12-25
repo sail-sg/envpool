@@ -280,9 +280,9 @@ class Casino(_Player):
     low, high = 20, 180
 
     def wager(self, chips: int) -> int:
-        """On a small bankroll, wager just enough to get STAY on the dial."""
+        """Raise the bet when we can stand on two cards."""
         if chips < 2 * self.high:
-            return min(chips, self.low * (chips // (2 * self.low) + 1))
+            return min(chips, self.high)
         if 2.5 * self.high < chips < 3 * self.high:
             # If we split, both hands can stand. If we lose a bet,
             # we can afford to put STAY on the dial next time.
