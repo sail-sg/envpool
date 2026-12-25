@@ -291,6 +291,22 @@ def fixed_display(
     return lambda frame: read(frame[rows, cols].tobytes())
 
 
+def pooled_poses(photos: np.ndarray, background: int) -> np.ndarray:
+    """Pair each sprite photo with the blank background or a nearby pose."""
+    _, h, w = photos.shape
+    blank = np.full_like(photos[:1], background)
+    last = np.pad(
+        np.vstack([photos, blank]),
+        ((0, 0), (1, 1), (1, 1)),
+        constant_values=background,
+    )
+    before = np.vstack([
+        last[:, i : i + h, j : j + w] for i in range(3) for j in range(3)
+    ])
+    result: np.ndarray = np.maximum(photos[:, None], before).reshape(-1, h, w)
+    return result
+
+
 class SpriteLocator:
     """Find a small photographed sprite anywhere in an 84 × 84 image.
 

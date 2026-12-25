@@ -29,6 +29,7 @@ from envpool.atari._paths import distances
 from envpool.atari._vision import (
     SpriteLocator,
     associate,
+    pooled_poses,
     window_reduce,
 )
 
@@ -146,20 +147,7 @@ def _images(sheet: str, palette: tuple[int, ...]) -> np.ndarray:
 
 
 def _turns(sheet: str, palette: tuple[int, ...]) -> np.ndarray:
-    """The DQN input can show two poses at once when someone turns."""
-    current = _images(sheet, palette)
-    _, h, w = current.shape
-    blank = np.full_like(current[:1], 74)
-    last = np.pad(
-        np.vstack([current, blank]),
-        ((0, 0), (1, 1), (1, 1)),
-        constant_values=74,
-    )
-    before = np.vstack([
-        last[:, i : i + h, j : j + w] for i in range(3) for j in range(3)
-    ])
-    result: np.ndarray = np.maximum(current[:, None], before).reshape(-1, h, w)
-    return result
+    return pooled_poses(_images(sheet, palette), 74)
 
 
 @cache

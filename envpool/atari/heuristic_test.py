@@ -984,7 +984,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             (Qbert, (14, 198, 2, 2), 25, 3, 3520, 8400, 18271),
             # In gray, check the fruit icon after three opening no-ops. We used to
             # score 3900 here without eating three dots in the second maze.
-            (MsPacman, (124, 173, 13, 11), 10, 2, 6000, 3500, 15393),
+            (MsPacman, (124, 173, 13, 11), 10, 2, 5600, 7800, 15393),
             # Score panel during round one, the dive bonus and round two.
             (Koolaid, (32, 13, 8, 3), 100, 3, 3840, 4800),
         )

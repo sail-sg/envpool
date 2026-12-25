@@ -34,7 +34,7 @@ from envpool.atari._controller import (
     Atari,
 )
 from envpool.atari._paths import Aisles
-from envpool.atari._vision import groups
+from envpool.atari._vision import SpriteLocator, bitmap, groups, pooled_poses
 
 # At the seam between the two halves of the screen, there is an extra
 # four-pixel gap between dots.
@@ -60,6 +60,33 @@ _MID_X, _MID_Y = ((_CX[:, None] + _DX * 0.5) % 160), (_CY[:, None] + _DY * 0.5)
 _POWER = np.isin(_CY, [20, 152]) & np.isin(_CX, [10, 150])
 _INF = 10000
 _DISCOUNT = 0.95 ** np.arange(14)
+
+
+# Red, pink, cyan, orange, blue, flashing. Read the first channel
+# in Raw. In the smaller image pink is one shade brighter than orange.
+_TV = (200, 198, 84, 180, 66, 214)
+_GRAY = (110, 132, 151, 131, 109, 214)
+
+
+@lru_cache(maxsize=1)
+def _faces(background: int) -> tuple[SpriteLocator, np.ndarray]:
+    # A shrunken blue ghost needn't contain a single blue-gray pixel.
+    # Print the two expressions we photographed on TV, including what
+    # they'd look like pooled with a nearby pose in the previous frame.
+    normal, scared = bitmap(
+        "3c7e93db93ffffffff55 3c7edbc9ffffdba5ffaa", (2, 10, 8)
+    )
+    photos = []
+    shades = []
+    for ink in sorted(_GRAY):
+        face = scared if ink in _GRAY[4:] else normal
+        pair = np.stack([face, face[:, ::-1]])
+        pooled = pooled_poses(np.where(pair, ink, background), background)
+        inside = np.unique(pooled[:, 1:-1], axis=0)
+        photos.append(inside)
+        shades.extend([ink] * len(inside))
+    locator = SpriteLocator(np.concatenate(photos), tops=np.arange(2, 158))
+    return locator, np.asarray(shades)
 
 
 @lru_cache(maxsize=4)
@@ -107,6 +134,10 @@ class MsPacman(Atari):
         self._now = 0
         self._fruit = b""
         self.frightened = 540
+        self._colors = _TV if self.raw else _GRAY
+        self._hunt, self._pace_after_pill = (
+            (100, 0.30) if self.raw else (115, 0.42)
+        )
 
     def _probe(
         self, x: np.ndarray, y: np.ndarray, field: np.ndarray
@@ -122,11 +153,7 @@ class MsPacman(Atari):
         wall = counts.argmax()
         if abs(wall - bg) < 15:
             return False
-        colors = (
-            [200, 198, 84, 180, 66, 214]
-            if self.raw
-            else [110, 131, 151, 132, 109, 214]
-        )
+        colors = self._colors
         # The red ghost starts in the passage above the pen. Don't
         # mistake him for a wall when mapping that passage.
         backdrop = f.copy()
@@ -162,6 +189,7 @@ class MsPacman(Atari):
         self._xs = (np.arange(f.shape[1]) + 0.5) / self._sx
         self._ys = (np.arange(f.shape[0]) + 0.5) / self._sy
         self._powered = -10000
+        self._approached: set[int] = set()
         return True
 
     def _sprites(self, f: np.ndarray) -> np.ndarray:
@@ -180,11 +208,18 @@ class MsPacman(Atari):
         # Group nearby bands of the same shade. Keep distinct shades
         # separate where two ghosts pass one another.
         shades = f[j, i].astype(int)
+        if not self.raw:
+            locate, tint = _faces(self._bg)
+            y, x, k = locate(f)
+            if x.size:
+                # Vote at the band beneath the eyes, just as above.
+                i = np.concatenate([i, ((x + 4) * self._sx).astype(int)])
+                j = np.concatenate([j, ((y + 6) * self._sy).astype(int)])
+                shades = np.concatenate([shades, tint[k]])
         c = j + len(f) * shades
         perm = np.argsort(c, kind="stable")
-        # At full resolution the bands above and below a blue
-        # ghost's mouth are three TV lines apart.
-        ids = groups(c[perm], i[perm], dx=2, dy=3 if self.raw else 1)
+        # Keep votes above and below the same mouth together.
+        ids = groups(c[perm], i[perm], dx=2, dy=3)
         n = np.bincount(ids)
         x = np.bincount(ids, self._xs[i[perm]]) / n
         y = np.bincount(ids, self._ys[j[perm]]) / n - 2
@@ -195,7 +230,11 @@ class MsPacman(Atari):
         objs = self._sprites(f)
         xs, ys, _ = objs.T
         target = 210 if self.raw else 167
-        j, i = np.nonzero(f == target if self.raw else (f > 151) & (f <= 167))
+        yellow = f == target if self.raw else (f > 151) & (f <= 167)
+        if not self.raw and self._wall > 151:
+            # The edge of a bright wall can look yellow after resizing.
+            yellow &= f != self._backdrop
+        j, i = np.nonzero(yellow)
         if i.size:
             dx = (self._xs[i] - self._x + 80) % 160 - 80
             dy = self._ys[j] - self._y
@@ -251,7 +290,6 @@ class MsPacman(Atari):
         return 2 if dy > 0 else 0
 
     risk = 128.0
-    hunt = 100.0
     finish = 0.02
     inertia = 2.0
 
@@ -274,18 +312,19 @@ class MsPacman(Atari):
         encounter_time = t + dots.cumsum(1) - dots
         alive = np.ones_like(t)
         merit = np.zeros(len(tiles))
+        approach = None
         if len(x):
             last = np.maximum.accumulate(
                 np.where(pill, encounter_time, -np.inf), axis=1
             )
             expires = last + self.frightened
             lit = encounter_time < expires
-            blue = abs(c - (66 if self.raw else 109)) < 0.5
-            hue = np.array([84, 180, 198] if self.raw else [151, 132, 131])
+            cyan, orange, powered = self._colors[2:5]
+            blue = abs(c - powered) < 0.5
             speed = np.where(
                 blue,
                 0.48,
-                np.where(c == hue[0], 0.78, np.where(c == hue[1], 0.68, 0.9)),
+                np.where(c == cyan, 0.78, np.where(c == orange, 0.68, 0.9)),
             )
             speed = speed[:, None, None]
             moves = (encounter_time + self._now - seen[:, None, None]) * speed
@@ -295,7 +334,8 @@ class MsPacman(Atari):
                 leg = np.diff(encounter_time, axis=1)
                 blue_time = (expires - encounter_time)[:, :-1].clip(0, leg)
                 sign = 1 - 2 * (pill[:, :-1].cumsum(1) % 2)
-                distance = (leg - blue_time) * speed + blue_time * 0.3
+                distance = (leg - blue_time) * speed
+                distance += blue_time * self._pace_after_pill
                 moves[..., 1:] = moves[..., :1] + (sign * distance).cumsum(2)
             reverse = np.where(h < 0, 0.5, 0.04)
             encounter = maze.encounters(
@@ -312,7 +352,15 @@ class MsPacman(Atari):
             # catch n, that's 2**n - 1. Approximate its expectation
             # by treating their meeting us as independent events.
             caught = (scared * chance * alive).max(2)
-            merit += self.hunt * (np.prod(1 + caught, axis=0) - 1)
+            if not self.raw and pill.any():
+                # A ghost may still be close enough to hunt when the
+                # planned route ends. Favor pills with several nearby.
+                approach = maze.dist[maze.dest[edges[:-1]], tiles[..., None]]
+                left = approach - moves.transpose(1, 2, 0)
+                reach = (1 - left / (self.frightened * 0.5)).clip(0, 1)
+                nearby = (1 + reach).prod(2) - 1
+                merit += 2 * (nearby * pill * alive * _DISCOUNT).max(1)
+            merit += self._hunt * (np.prod(1 + caught, axis=0) - 1)
             merit -= self.risk * (~scared * chance).max(2).sum(0)
 
         merit += ((dots + 2.0 * pill) * alive) @ _DISCOUNT
@@ -335,6 +383,21 @@ class MsPacman(Atari):
             )
         merit += self.inertia * (paths[:, 0] == edge)
         chosen = int(merit.argmax())
+        if approach is not None and pill[chosen, :2].any():
+            first = pill[chosen].argmax()
+            tile = int(tiles[chosen, first])
+            if tile not in self._approached:
+                self._approached.add(tile)
+                to_pill = maze.length[edges[:-1]] - used[:-1]
+                to_pill += approach[chosen, first]
+                if to_pill.min() > 40:
+                    # One safe detour on first approach gives the distant
+                    # ghosts time to close without repeatedly deferring it.
+                    safe = alive[:, 3] >= max(0.97, alive[chosen, 3])
+                    turn = paths[:, 0] != paths[chosen, 0]
+                    detours = np.flatnonzero(safe & turn & ~pill[:, :2].any(1))
+                    if detours.size:
+                        chosen = int(detours[merit[detours].argmax()])
         d = paths[chosen, 0 if t[chosen, 0] > 6 else 1]
         return _DIRS[maze.heading[d]]
 
