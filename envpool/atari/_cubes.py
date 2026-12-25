@@ -54,9 +54,9 @@ _DIRECTION = np.argmax(
     _ADJACENT[:, None] == np.arange(len(_TILES))[:, None], axis=2
 )
 _ODD = np.array([r % 2 != 0 for r, c in _TILES])
-_EDGE = np.array([j for j, (r, c) in enumerate(_TILES) if r and c in (0, r)])
+_EDGE = np.array([j for j, (r, c) in enumerate(_TILES) if c in (0, r)])
 _PADS = _XY[_EDGE] + np.column_stack((
-    np.where(_XY[_EDGE, 0] < 80, -14, 14),
+    np.where(_XY[_EDGE, 0] < _XY[0, 0], -14, 14),
     np.full(len(_EDGE), -11),
 ))
 _DISTANCE = abs(
@@ -474,7 +474,9 @@ class Qbert(Atari):
         above, stripe, below = tv[:, self._pad_y, self._pad_x].max(0)
         narrow = (stripe > 12) & (np.maximum(above, below) < 4)
         active = narrow.sum(2).max(1) >= 5
-        self._disks[_EDGE] = active
+        active[0] &= self.raw
+        self._apex_disc = active[0]
+        self._disks[_EDGE[1:]] = active[1:]
         moving[self._pad_y[1, active], self._pad_x[active]] = False
         j, i = np.nonzero(moving)
         ids = groups(j, i, dx=2, dy=3 if self.raw else 2)
@@ -645,6 +647,7 @@ class Qbert(Atari):
                 landing = self._endgame.choose(t, at, work, self._foe)
                 if landing is not None:
                     return landing
+        can_ride = self._disks[at]
         save_last_disc = False
         due = work[paths] - earlier
         if self._undo:
@@ -687,6 +690,11 @@ class Qbert(Atari):
                 balance %= 3
                 pads = np.flatnonzero(self._disks & ~_ODD)
                 save_last_disc = balance == 1 and pads.size == 1
+                # The disc at the summit brings us back to the same
+                # cube. That's useful if it shakes off the snake and
+                # doesn't leave the rows with the wrong parity.
+                if at == 0 and self._apex_disc:
+                    can_ride = balance != 1 and _DISTANCE[at, self._foe] == 1
                 # On the last life, plan how to finish with the remaining
                 # discs. We can't count on respawning at the top.
                 if save_last_disc or (last_life and 1 <= pads.size <= 2):
@@ -762,7 +770,7 @@ class Qbert(Atari):
                     # We have no disc or safe three-hop path. If we're
                     # out of his reach, see which way he goes first.
                     return at
-                if self._disks[at] and t - self._enemy_seen <= 24:
+                if can_ride and t - self._enemy_seen <= 24:
                     # Walk away if we can safely paint two faces in
                     # three hops. To save a disc, even walking over
                     # finished tiles is fine.
@@ -825,7 +833,9 @@ class Qbert(Atari):
         if distance[at] >= 7:
             return self._cmd
         if t - self._riding < 360:
-            if at == 0:
+            # When we take the one at the apex, we're already here.
+            # Wait until we've released the launch button.
+            if at == 0 and self._cmd == NOOP:
                 self._riding = -512
             else:
                 return self._cmd
@@ -837,7 +847,7 @@ class Qbert(Atari):
         landing = self._plan(t, at)
         if landing is None:
             self._riding = self._last = t
-            self._cmd = LEFT if _XY[at, 0] < 80 else UP
+            self._cmd = LEFT if _XY[at, 0] < _XY[0, 0] else UP
             return self._cmd
         self._pausing = landing == at
         if self._pausing:
