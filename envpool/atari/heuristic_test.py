@@ -1935,7 +1935,8 @@ class AtariHeuristicTest(parameterized.TestCase):
         )
         # Slot 0 repeats the first seed in check_heuristic.
         for slot, (win, run) in enumerate(zip(wins, runs, strict=True), 1):
-            _, cards, stake, new_bet, score = win
+            seed, cards, stake, new_bet, score = win
+            self.assertIn(slot, before, f"Seed {seed} didn't bet again")
             paid, playing = before[slot], hands[slot]
             self.assertEqual((paid.cards, paid.stake), (cards, stake))
             self.assertEqual(playing.stake, new_bet)
