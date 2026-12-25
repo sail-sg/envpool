@@ -176,18 +176,22 @@ class ElevatorAction(Atari):
             # walk back out if we're already past its center.
             dx = min(dx, 0)
         dy = int(not dx)
-        if lift and n < 30:
-            # Fire into the hall as the side lift approaches street level.
-            aim = 1 if x < 18 and n <= 2 else -self._face
-            # If a shot is headed our way, how far can we drop
-            # before it reaches the lift?
+        leaving = 5 <= n <= 7 and step < self._through
+        if leaving or (lift and n < 30):
+            aim = self._face if leaving else -self._face
+            if x < 18 and n <= 2:
+                # Fire into the hall as the lift approaches street level.
+                aim = 1
+            # Near our destination we can clear a low shot by
+            # jumping, or raising the car if we're on the lift.
             if abs(x - target) <= 7 and any(
                 12 <= gap <= 32 and 10 <= height - 0.38 * gap <= 17
                 for gap, height in _shots(obs, x, y)
             ):
                 dx, dy = 0, -1
             elif step % 2 == 0 and _aim(ink, x, y, aim) != self._face:
-                dx, dy = -self._face, 1
+                # Jump and shoot back as we come out of an office.
+                dx, dy = -self._face, -1 if leaving else 1
         elif n == 9 and any(
             gap <= 12 and 6 <= height <= 15
             for gap, height in _shots(obs[-1:], x, y)
