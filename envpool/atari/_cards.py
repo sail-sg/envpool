@@ -275,7 +275,9 @@ class Blackjack(_Player):
         return "HIT" if odds.hit >= odds.stay else "STAY"
 
     def _outcome(self, obs: np.ndarray, reward: float, terminated: bool) -> str:
-        if terminated and display(False)(obs[-1]).startswith(str(_BANK)):
+        # Only a win lights the thousands digit. Pooling 999 and
+        # 1,000 can make the other three digits read 888.
+        if terminated and display(False)(obs[-1]).startswith("1"):
             return "broke_bank"
         return super()._outcome(obs, reward, terminated)
 
