@@ -89,6 +89,10 @@ def _expand(mask: np.ndarray, x: int, y: int) -> np.ndarray:
     return window_reduce(padded, 2 * y + 1, 2 * x + 1, np.logical_or)
 
 
+def _brick(x: float, y: float) -> tuple[int, int]:
+    return min(44, max(0, int(y / 4))), min(39, max(0, int(x / 4)))
+
+
 def _walls(frame: np.ndarray) -> np.ndarray:
     # We can lose a brick or two at observation resolution. Fill
     # those gaps along each row or column and keep runs of ten.
@@ -213,9 +217,10 @@ class Berzerk(Atari):
         doors[0, 0, 38:43] = not walls[1, 20]
         doors[1, 40:48, -1] = not walls[22, 38]
         # Keep both side exits open without connecting them across rows.
-        floor = np.pad(~self._blocked, 1)
+        self._floor = np.pad(~self._blocked, 1)
         north, east = (
-            distances(floor, np.pad(door, 1)).astype(np.int16) for door in doors
+            distances(self._floor, np.pad(door, 1)).astype(np.int16)
+            for door in doors
         )
         # Allow a detour of up to 36 steps to take the north exit.
         self._distance = np.minimum(north, east + 36)[1:-1, 1:-1]
@@ -239,9 +244,8 @@ class Berzerk(Atari):
         self._playing = True
 
     def _ranges(self, x: float, y: float) -> np.ndarray:
-        return self._rays[
-            :, min(44, max(0, int(y / 4))), min(39, max(0, int(x / 4)))
-        ]
+        row, col = _brick(x, y)
+        return self._rays[:, row, col]
 
     def _locate(self, f: np.ndarray) -> _Point:
         u, v = _STEPS.get(self._last, (0, 0))
@@ -260,13 +264,13 @@ class Berzerk(Atari):
 
     def _detect(self, f: np.ndarray) -> None:
         self._x, self._y = self._locate(f)
-        # Remove our body and gun before separating close-range targets.
+        # His gun and feet both stick out past the narrow head.
         mask = (f[:72] > 27) & ~self._border
         r, c = int(self._y * 0.4), int(self._x * 0.525)
         mask[max(0, r - 5) : max(0, r + 5), max(0, c - 2) : max(0, c + 3)] = (
             False
         )
-        mask[max(0, r - 2) : max(0, r + 1), max(0, c - 3) : max(0, c + 4)] = (
+        mask[max(0, r - 2) : max(0, r + 5), max(0, c - 3) : max(0, c + 4)] = (
             False
         )
         bots: list[_Point] = []
@@ -325,6 +329,18 @@ class Berzerk(Atari):
             ):
                 danger += 8 * _axis_risk(x, y, robot, self._ranges(a, b))
         walk = self._distance[row, col]
+        if len(bots) == 1:
+            # The kill pays 50, then there's a bonus at the door.
+            # That's worth about 40 extra squares on the way out.
+            r, c = _brick(*bots[0][:2])
+            r, c = 2 * r + 1, 2 * c + 1
+            goal = np.zeros_like(self._floor)
+            goal[r + 1, c + 1] = True
+            via = distances(self._floor, goal)[row + 1, col + 1].astype(
+                np.int16
+            )
+            via[via < 255] += self._distance[r, c] - 40
+            walk = np.minimum(walk, via)
         # Sum each route the same way so identical risks tie.
         risk = (danger * _WEIGHT).sum(axis=1, dtype=np.float64)
         paths = walk[:, -1] + 0.1 * walk.mean(1) + risk

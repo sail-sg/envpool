@@ -669,17 +669,6 @@ def _fifth_ship(obs: np.ndarray) -> bool:
     return bool(f[2, 70] >= 80 and f[3, 74] < 50 and f[4, 70] < 50)
 
 
-def _through_the_door(obs: np.ndarray) -> bool:
-    # Come in from the south and the door slides shut behind you.
-    # Losing a life also changes the maze, but puts you on the left.
-    f = obs[-1]
-    return bool(
-        (f[2, 10:23] > 80).all()
-        and (f[71, 34:52] == 104).all()
-        and f[61, 41] > 120
-    )
-
-
 def _three_spares(obs: np.ndarray) -> bool:
     # Each rescued yellow pod adds a ship to the two we start with.
     hangar = obs[-1, 74]
@@ -1236,6 +1225,40 @@ class AtariHeuristicTest(parameterized.TestCase):
         self.assertEqual(run.outcome, "time_limit", run)
         self.assertGreaterEqual(run.score, 4 * 630 + 200)
 
+    @parameterized.named_parameters(*_players((Berzerk,), noop_max=30))
+    def test_clear_a_room(self, player: Berzerk) -> None:
+        """Collect a room bonus and escape on the first life."""
+        # On 9207 we used to mistake our own foot for a bullet and die.
+        seeds = (0, 19793, 12438, 9207)
+        lives = np.zeros(len(seeds) + 1, int)
+        paid = np.zeros(len(lives), bool)
+        escaped = np.zeros_like(paid)
+
+        def watch(step: GymnasiumStepReturn) -> None:
+            obs, reward, *_, info = step
+            ids, left = info["env_id"], info["lives"]
+            # Robots pay 50 each. The extra tens come from a room
+            # bonus, which can pay even if we die at the door.
+            died = ~escaped[ids] & (left < lives[ids])
+            self.assertFalse(died.any(), f"Died before escaping in {ids[died]}")
+            lives[ids] = left
+            # Watch two opposite corners reappear as the next maze loads.
+            lit = (obs[:, :, (2, 71), (7, 76)] > 80).all(axis=-1)
+            escaped[ids] |= paid[ids] & ~lit[:, 0] & lit[:, -2:].all(axis=1)
+            paid[ids] |= reward % 50 != 0
+
+        runs = check_heuristic(
+            player,
+            seeds,
+            max_episode_steps=900,  # One minute at 15 decisions per second.
+            record_step=watch,
+            extra_resets=1,
+        )
+        self.assertTrue(escaped.all(), runs)
+        for run in runs:
+            self.assertGreaterEqual(run.score, 1300, run)
+            self.assertEqual(run.outcome, "time_limit", run)
+
     @parameterized.named_parameters(
         *_players(
             (VideoChess, _checkmate, 1),
@@ -1298,9 +1321,6 @@ class AtariHeuristicTest(parameterized.TestCase):
             (BattleZone, _reserve_tank, 50_000, 2336, (1, 92482)),
         ),
         *_players(
-            # The old player can score 550 on the second discrete
-            # start without making it through the door.
-            (Berzerk, _through_the_door, 600, 400, (0, 19793, 12438), True),
             # With 25 NOOPs the old discrete player passed the score
             # check while still on wave two. With 14 the continuous
             # player needs both the narrower wand mask and the new
