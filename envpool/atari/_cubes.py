@@ -426,7 +426,7 @@ class Qbert(Atari):
         if self.raw:
             digits, paper, ink = (
                 tv[:, 6:13, 32:48],
-                tv[:, 12, 29],
+                tv[:, 12, -1],
                 tv[:, 11, 70],
             )
         else:
@@ -526,7 +526,7 @@ class Qbert(Atari):
         self._seen = t
         return True
 
-    def _identify(self, t: int) -> None:
+    def _identify(self, t: int) -> bool:
 
         x, y, h, color = self._enemies
         recent = t - self._enemy_seen < 32
@@ -548,11 +548,11 @@ class Qbert(Atari):
         if bonuses.size:
             pick = bonuses[err[bonuses].argmin()]
             self._bonus = int(tile[pick])
-            self._painter = bool(h[pick] >= 9)
+            self._painter = bool(h[pick] >= (14 if self.raw else 9))
             self._bonus_seen = t
         possible = np.flatnonzero(plausible & ~green)
         if not possible.size:
-            return
+            return False
         loss = err + 10 * recent * _DISTANCE[tile, self._foe]
         pick = possible[loss[possible].argmin()]
         i = int(tile[pick])
@@ -567,6 +567,7 @@ class Qbert(Atari):
         self._snake = bool(
             h[pick] >= 14 and (not self.raw or color[pick] == 146)
         )
+        return not recent
 
     depth = 6
     hunt = 4.0
@@ -816,7 +817,7 @@ class Qbert(Atari):
             self._cmd = NOOP
         if not self._read(obs) or not self._track(t):
             return self._cmd
-        self._identify(t)
+        appeared = self._identify(t)
         dt = t - self._last
         cx, cy = _XY.T
         distance = np.maximum(1.5 * abs(cx - self._x), abs(cy - self._y))
@@ -828,7 +829,10 @@ class Qbert(Atari):
                 self._riding = -512
             else:
                 return self._cmd
-        if at == self._tile and dt < 42 and not self._pausing:
+        # If a ball appears on our next cube, we may still
+        # have time to change direction before we take off.
+        blocked = self.raw and appeared and self._foe == self._queued
+        if at == self._tile and dt < 42 and not (self._pausing or blocked):
             return self._cmd
         landing = self._plan(t, at)
         if landing is None:
