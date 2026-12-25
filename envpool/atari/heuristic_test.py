@@ -24,6 +24,7 @@ from absl.testing import absltest, parameterized
 
 import envpool.atari.registration  # noqa: F401
 from envpool.atari._card_table import Play, table
+from envpool.atari._cubes import _OnFoot
 from envpool.atari._elevator_action import floor_number
 from envpool.atari._entombed import DIGITS
 from envpool.atari._klax import quota
@@ -1819,6 +1820,18 @@ class AtariHeuristicTest(parameterized.TestCase):
             self.assertEqual(stages[:3], missions)
             self.assertGreaterEqual(score, 21_000)
         self.assertEqual(seas[2][:4], [*missions, 64])
+
+    def test_qbert_wait_for_the_snake(self) -> None:
+        """One more pyramid on our last life, with both discs gone."""
+        # Raw, pyramid 24. I tried all four immediate jumps, then
+        # handed control back to Qbert. He died on this board each
+        # time. Even jumping to 17 only worked after seeing the
+        # snake move from 8 to 4.
+        landings_due = ("0", "00", "001", "1020", "22210", "200100")
+        work = np.fromiter("".join(landings_due), dtype=int)
+        painter = _OnFoot(thaw=2, hop=30, beat=45)
+        self.assertEqual(painter.choose(0, 11, work, snake=8), 11)
+        self.assertEqual(painter.choose(19, 11, work, snake=4), 17)
 
     def test_break_the_bank(self) -> None:
         """Place the bet that used to get stuck six chips from winning."""

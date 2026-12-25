@@ -19,6 +19,7 @@ of each top to find the moving sprites. Plan in units of one hop. A
 cube is only safe if we can get off it before an enemy lands there.
 """
 
+from collections.abc import Iterator
 from functools import lru_cache
 
 import numpy as np
@@ -181,6 +182,181 @@ def _tops(raw: bool) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     return index, alpha, probes
 
 
+@lru_cache
+def _toward(tile: int) -> np.ndarray:
+    """For each starting cube, which hops get closer to this tile?"""
+    distance = _DISTANCE[tile]
+    return (_DISTANCE == 1) & (distance[:, None] > distance)
+
+
+@lru_cache
+def _bounces() -> np.ndarray:
+    # A green visitor can bounce down to either of the two cubes below.
+    downhill = _toward(0).T / 2
+    rows = _TILES[-1][0] + 1
+    return np.stack([
+        np.linalg.matrix_power(downhill, k) for k in range(rows + 1)
+    ])
+
+
+# Pack the remaining visits to each cube (0, 1 or 2).
+# With seven places per row and two bits per cube, the two
+# downward hops correspond to shifts of 14 and 16 bits.
+_UNIT = tuple(4 ** (7 * r + c) for r, c in _TILES)
+_DARK = sum(_UNIT[i] for i in np.flatnonzero(_ODD))
+_LIGHT = sum(_UNIT) ^ _DARK
+_WAYS = tuple(tuple(map(int, row[row >= 0])) for row in _ADJACENT)
+_PARITY = tuple(map(int, _ODD))
+
+
+def _remaining(work: np.ndarray) -> int:
+    return sum(b * int(n) for b, n in zip(_UNIT, work, strict=True))
+
+
+def _around(mask: int) -> int:
+    return mask << 14 | mask << 16 | mask >> 14 | mask >> 16
+
+
+@lru_cache(16384)
+def _connected(mask: int, even: int, odd: int) -> bool:
+    usable = mask | (_LIGHT if even else 0) | (_DARK if odd else 0)
+    region = mask & -mask
+    while more := _around(region) & (usable ^ region):
+        region |= more
+    return region & mask == mask
+
+
+@lru_cache
+def _follows(tile: int) -> np.ndarray:
+    nearer = _toward(tile)
+    return (nearer / nearer.sum(1, keepdims=True).clip(min=1)).astype(
+        np.float32
+    )
+
+
+# Current cube, visits still owed, spare trips to cubes of each row parity.
+_Position = tuple[int, int, int, int]
+
+
+@lru_cache
+def _on_foot(
+    hop: int, beat: int, at: int, due: int, extra: int, until: int, snake: int
+) -> int | None:
+    """Find a short walk that paints the board and lets us dodge the snake.
+
+    We get to see his next move before choosing ours. For each reply,
+    use the chance of finishing from there if we make the best choice.
+    """
+    if not due:
+        return at
+    too_far = set[_Position]()
+    routes: dict[tuple[_Position, int], np.ndarray] = {}
+
+    def choices(p: _Position, until: int) -> Iterator[tuple[int, np.ndarray]]:
+        here, due, even, odd = p
+        todo = (due | due >> 1) & (_DARK | _LIGHT)
+        if not _connected(todo | _UNIT[here], even, odd):
+            return
+        jumps = []
+        reply = until <= hop
+        after = until - hop + reply * beat
+        for dst in _WAYS[here]:
+            bit = _UNIT[dst]
+            if todo & bit:
+                child = dst, due - bit, even, odd
+            elif (even, odd)[_PARITY[dst]]:
+                child = (
+                    dst,
+                    due + 2 * bit,
+                    even - _PARITY[here],
+                    odd - _PARITY[dst],
+                )
+            else:
+                continue
+            odds = chance_of(child, after)
+            if odds is None:
+                continue
+            safe = odds.copy()
+            safe[dst] = 0
+            if reply:
+                aim = here if until < 5 else dst
+                safe[aim] = 0
+                safe = _follows(aim) @ safe
+            safe[here] = safe[dst] = 0
+            jumps.append(safe)
+            yield dst, safe
+        if jumps:
+            # We can let him move first and see which way he goes.
+            then = (
+                np.maximum.reduce(jumps)
+                if until == beat
+                else chance_of(p, beat)
+            )
+            if then is not None:
+                wait = then.copy()
+                wait[here] = 0
+                yield here, 0.995 * (_follows(here) @ wait)
+
+    def chance_of(p: _Position, until: int) -> np.ndarray | None:
+        if not p[1]:
+            return np.ones(len(_TILES), dtype=np.float32)
+        if (p, until) in routes:
+            return routes[p, until]
+        if p in too_far or len(too_far) + len(routes) >= 160_000:
+            return None
+        odds = [chance for _, chance in choices(p, until)]
+        if not odds:
+            too_far.add(p)
+            return None
+        best = np.maximum.reduce(odds)
+        routes[p, until] = best
+        return best
+
+    try:
+        for k in range(4):
+            # To keep the colors we want, add detours in groups of
+            # three landings. Try shorter walks first.
+            p = at, due, k + max(0, extra), k + max(0, -extra)
+            best = max(
+                choices(p, until), key=lambda item: item[1][snake], default=None
+            )
+            if best is not None and best[1][snake]:
+                return best[0]
+        return None
+    finally:
+        # Only cache the next hop. Release the tables even before
+        # Python collects these two mutually recursive functions.
+        routes.clear()
+        too_far.clear()
+
+
+class _OnFoot:
+    """Track when we expect the snake to move again."""
+
+    def __init__(self, thaw: int, hop: int, beat: int) -> None:
+        self.thaw, self.hop, self.beat = thaw, hop, beat
+        self.foe = self.wait = -1
+
+    def choose(
+        self, t: int, at: int, work: np.ndarray, snake: int
+    ) -> int | None:
+        if self.foe == snake and t <= self.wait:
+            return at
+        balance = int(work[_ODD].sum() - work[~_ODD].sum()) + _PARITY[at]
+        extra, end = divmod(balance, 3)
+        if end == 2:
+            return None
+        until = self.thaw - t
+        if until < 1:
+            until = (until - 1) % self.beat + 1
+        dst = _on_foot(
+            self.hop, self.beat, at, _remaining(work), extra, until, snake
+        )
+        if dst == at:
+            self.foe, self.wait = snake, t + until + 1
+        return dst
+
+
 class Qbert(Atari):
     """Paint the pyramid, planning one hop per landing."""
 
@@ -202,6 +378,8 @@ class Qbert(Atari):
             :, None, None, None
         ]
         self._walls: np.ndarray | None = None
+        self._tinted = 0
+        self._endgame: _OnFoot | None = None
         self._goal = 0
         self._tile = -1
         self._landing: tuple[int, int, np.ndarray, int] | None = None
@@ -275,6 +453,21 @@ class Qbert(Atari):
             tint = np.rint(tint.clip(0, 255))
         self._colors = np.where(painted, _PAINTED, tint)
         moving = abs(f - board) > (2 if self.raw else 4)
+        if self.raw and paper.any():
+            if not self._tinted:
+                # The old frame may be our last good look at the discs.
+                if (
+                    self._spare
+                    or self._disks.any()
+                    or not (self._undo and self._repaint == 2)
+                ):
+                    self._tinted = -1
+                self._endgame = None
+            if self._tinted >= 0:
+                self._tinted += 1
+                moving &= np.any(tv != paper[:, None, None], axis=0)
+        else:
+            self._tinted = 0
         moving[: round(14 * self._sy)] = False
         moving[: round(31 * self._sy), : round(66 * self._sx)] = False
         # Discs flash in several colors, including green on black.
@@ -430,6 +623,27 @@ class Qbert(Atari):
         paths, earlier = _routes(at, self.depth)
         work = self._work(t, at)
         last_life = self.raw and not self._spare
+        if (
+            self._endgame is not None
+            and self._tinted <= 0
+            and self._disks.any()
+        ):
+            # The discs are back. The next snake has its own hop timing.
+            self._endgame = None
+        if last_life and self._snake:
+            if (
+                self._tinted > 0
+                and self._endgame is None
+                and self.hop <= self._tempo
+            ):
+                # The background changes color for 200 frames.
+                # We saw him land about 12 frames after that.
+                thaw = t + 213 - self._tinted
+                self._endgame = _OnFoot(thaw, round(self.hop), self._tempo)
+            if self._endgame is not None:
+                landing = self._endgame.choose(t, at, work, self._foe)
+                if landing is not None:
+                    return landing
         save_last_disc = False
         due = work[paths] - earlier
         if self._undo:
@@ -481,10 +695,25 @@ class Qbert(Atari):
                     )
             merit = 0.12 * merit - 1.4 * estimate
         if self._bonus_seen >= max(0, t - 16):
-            merit += self.hunt * (
-                ((paths == self._bonus) * 0.6 ** (k - 1)).max(1)
-            )
-            if last_life and self._painter:
+            soon = 0.6 ** (k - 1)
+            merit += self.hunt * ((paths == self._bonus) * soon).max(1)
+            if (
+                last_life
+                and self._bonus_seen == t
+                and self._snake
+                and t - self._enemy_seen <= 16
+            ):
+                # Try to intercept a green visitor after he bounces.
+                until = 5 + (self._change - t - 5) % self._tempo
+                drops = 1 + (k * self.hop - until) // self._tempo
+                fall = _bounces()
+                chance = fall[
+                    np.minimum(len(fall) - 1, drops.astype(int)),
+                    self._bonus,
+                    paths,
+                ]
+                merit += 32 * (chance * soon).max(1)
+            elif last_life and self._painter:
                 # He undoes our work as he comes down the pyramid.
                 # Try to meet him on this hop.
                 below = _ADJACENT[self._bonus, 1::2]
