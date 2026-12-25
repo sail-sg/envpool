@@ -419,13 +419,16 @@ class Riverraid(Atari):
     def move(self, obs: np.ndarray, step: int) -> int:
         """Shoot boats and aircraft, lifting off the trigger to refuel."""
         image = obs[-1]
-        ink = np.maximum(0, image.astype(np.int16) - 64)
+        # Don't mistake a sunlit road or bank for the plane.
+        shade = image[:, 6:7]
+        background = np.where(image == shade, shade, 64)
+        ink = np.maximum(0, image.astype(np.int16) - background)
         x = _gun(ink, _JET, _ROCKET, self._key, self._x)
         if x is None:
             self._reset()
             return FIRE
         surface = image[:65].copy()
-        surface[55:] = np.minimum(surface[55:], ink[55:65] + 64)
+        surface[55:] = np.minimum(surface[55:], ink[55:65] + background[55:65])
         land = _river(surface)
         vessels = _fleet(image, surface, land)
         _pursuit(self._ships, vessels, self._pace, x)
