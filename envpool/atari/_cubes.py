@@ -429,6 +429,7 @@ class Qbert(Atari):
         """Return the next tile, this one to wait, or None for a disc ride."""
         paths, earlier = _routes(at, self.depth)
         work = self._work(t, at)
+        last_life = self.raw and not self._spare
         save_last_disc = False
         due = work[paths] - earlier
         if self._undo:
@@ -473,7 +474,7 @@ class Qbert(Atari):
                 save_last_disc = balance == 1 and pads.size == 1
                 # On the last life, plan how to finish with the remaining
                 # discs. We can't count on respawning at the top.
-                if save_last_disc or (not self._spare and 1 <= pads.size <= 2):
+                if save_last_disc or (last_life and 1 <= pads.size <= 2):
                     along_trees = _finish(at, work, paths, int(balance), pads)
                     estimate = np.where(
                         finish <= self.depth, finish, along_trees
@@ -483,7 +484,7 @@ class Qbert(Atari):
             merit += self.hunt * (
                 ((paths == self._bonus) * 0.6 ** (k - 1)).max(1)
             )
-            if self.raw and self._painter and not self._spare:
+            if last_life and self._painter:
                 # He undoes our work as he comes down the pyramid.
                 # Try to meet him on this hop.
                 below = _ADJACENT[self._bonus, 1::2]
@@ -496,7 +497,7 @@ class Qbert(Atari):
             # A cube remains dangerous until we have jumped clear of it.
             clear = self.hop * k + 28 + self.early
             reach = np.maximum(0, 1 + np.floor((clear - until) / self._tempo))
-            if self.raw and not self._spare and self._snake:
+            if last_life and self._snake:
                 # On the last life, try to slip past him. A cube he
                 # can reach on our next hop may be safe on this one.
                 hops = np.ceil((self.hop * k + self.early) / self._tempo)
@@ -520,6 +521,17 @@ class Qbert(Atari):
             if self._snake:
                 safe = ~np.maximum.accumulate(unsafe, 1)
                 clears = (safe & (todo == 0)).any(1)
+                if (
+                    last_life
+                    and self._undo
+                    and d[at] > 1
+                    and 0 <= until <= self.hop / 2
+                    and not self._disks.any()
+                    and not (clears | safe[:, 2]).any()
+                ):
+                    # We have no disc or safe three-hop path. If we're
+                    # out of his reach, see which way he goes first.
+                    return at
                 if self._disks[at] and t - self._enemy_seen <= 24:
                     # Walk away if we can safely paint two faces in
                     # three hops. To save a disc, even walking over
@@ -546,8 +558,7 @@ class Qbert(Atari):
                 # On our last life, look for a way out even when
                 # no fixed path through the next three hops is safe.
                 if (
-                    self.raw
-                    and not self._spare
+                    last_life
                     and t - self._enemy_seen <= 8
                     and round(2 * self._tempo / self.hop) == 3
                     and not escape.any()
