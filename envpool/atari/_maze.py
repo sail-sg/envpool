@@ -345,9 +345,9 @@ class MsPacman(Atari):
                     self._powered = self._now
                     self._dots[close] = False
 
-        elif self._dots.sum() < 20:
-            if not self._decode(f):
-                return LEFT
+        # The new pellets can appear a frame before the old walls disappear.
+        elif not self._decode(f):
+            return LEFT
         if self._now % 4 == 0:
             self._cmd = self._plan()
         return self._cmd
