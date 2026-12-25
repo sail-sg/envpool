@@ -48,6 +48,10 @@ _ADJACENT = np.array([
     for r, c in _TILES
 ])
 
+# Given two neighboring tiles, which way must we press?
+_DIRECTION = np.argmax(
+    _ADJACENT[:, None] == np.arange(len(_TILES))[:, None], axis=2
+)
 _ODD = np.array([r % 2 != 0 for r, c in _TILES])
 _EDGE = np.array([j for j, (r, c) in enumerate(_TILES) if r and c in (0, r)])
 _PADS = _XY[_EDGE] + np.column_stack((
@@ -67,6 +71,34 @@ _PAINTED = -1
 def _routes(tile: int, depth: int) -> tuple[np.ndarray, np.ndarray]:
     paths = walks(_ADJACENT, [tile], depth + 1)[:, 1:]
     return paths, earlier_visits(paths).sum(2)
+
+
+@lru_cache(maxsize=32)
+def _escapes(pads: tuple[int, ...], depth: int) -> np.ndarray:
+    """For each first hop, how much time can it buy us?"""
+    size = len(_TILES)
+    phase, at, move, snake, step = np.ogrid[:3, :size, :4, :size, :4]
+    landing = _ADJACENT[at, move]
+    # At this speed he lands twice for every three hops we make.
+    reply = np.where(phase < 2, _ADJACENT[snake, step], snake)
+    caught = (landing == reply) | ((reply == at) & (landing == snake))
+
+    def follows(tile: np.ndarray) -> np.ndarray:
+        d = np.where(reply >= 0, _DISTANCE[tile, reply], size)
+        return d == d.min(-1, keepdims=True)
+
+    # He might commit before or after we do.
+    chase = follows(at) | follows(landing)
+    worst = np.zeros((3, size, 4, size), dtype=int)
+    for _ in range(depth):
+        safe = worst.max(axis=2)
+        safe[:, pads] = depth  # Can escape on a disc.
+        after = safe[(phase + 1) % 3, landing, reply] + 1
+        turns = np.where(caught | (landing < 0), 0, after)
+        # Prepare for his worst move. We see that move before
+        # choosing our next hop.
+        worst = np.where(chase, turns, depth).min(-1).clip(max=depth)
+    return worst
 
 
 @lru_cache
@@ -456,6 +488,11 @@ class Qbert(Atari):
             # A cube remains dangerous until we have jumped clear of it.
             clear = self.hop * k + 28 + self.early
             reach = np.maximum(0, 1 + np.floor((clear - until) / self._tempo))
+            if self.raw and not self._spare and self._snake:
+                # On the last life, try to slip past him. A cube he
+                # can reach on our next hop may be safe on this one.
+                hops = np.ceil((self.hop * k + self.early) / self._tempo)
+                reach = np.minimum(reach, hops)
             possible = d <= reach[:, None]
             if not self._snake:
                 if self.raw:
@@ -498,6 +535,21 @@ class Qbert(Atari):
                 escape = disks[paths] & ~unsafe
                 merit += self.lure * (escape * weights).max(1)
                 unsafe &= escape.cumsum(1) == 0
+                # On our last life, look for a way out even when
+                # no fixed path through the next three hops is safe.
+                if (
+                    self.raw
+                    and not self._spare
+                    and t - self._enemy_seen <= 8
+                    and round(2 * self._tempo / self.hop) == 3
+                    and not escape.any()
+                ):
+                    phase = min(3, max(1, round(2 * until / self.hop))) - 1
+                    count = 2 * self.depth
+                    exits = tuple(np.flatnonzero(disks).tolist())
+                    ahead = _escapes(exits, count)[phase, at, :, self._foe]
+                    risk = count - ahead[_DIRECTION[at, paths[:, 0]]]
+                    merit -= 128 * risk * ~clears
             if self._undo:
                 unsafe &= k <= finish[:, None]
             # A safe first hop can lead into a corner. When a snake
@@ -539,7 +591,7 @@ class Qbert(Atari):
         if self._pausing:
             self._cmd = NOOP
         else:
-            direction = int(np.argmax(_ADJACENT[at] == landing))
+            direction = int(_DIRECTION[at, landing])
             self._cmd = FOUR_WAY[direction]
             self._queued, self._tile, self._last = landing, at, t
         return self._cmd
