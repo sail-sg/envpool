@@ -154,7 +154,9 @@ class ElevatorAction(Atari):
                 target = self._door
                 if abs(x - target) < 2 and err < 100:
                     self._door = None
-                    self._enter = target - 4 * self._face
+                    # Step clear of the guard outside the sixth-floor office.
+                    side = _aim(ink, x, y, self._face) if n == 6 else self._face
+                    self._enter = target - 4 * side
                     self._through = step + 10
             elif 16 <= n <= 18:
                 target = 6.0  # take the stairs on the left
