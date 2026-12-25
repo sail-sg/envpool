@@ -1,8 +1,8 @@
 # Rule-based policies
 
-From the repository root, run all policies or select one by task ID. Use a
-wheel built from this revision or a newer release. The original PyPI 1.3.0
-wheel predates these policies.
+Run `python examples/heuristic` for a quick demo, from balancing CartPole
+to walking a Humanoid. `--list` also shows the Atari games you can play.
+For Atari, use a wheel built from this revision or a newer release.
 
 ```sh
 python examples/heuristic --list
@@ -20,8 +20,18 @@ python examples/heuristic Pong-v5 --raw --atari-steps 855 --episodes 1
 You should see a return of 1 and `time_limit=1`. Stop one step earlier
 and it's 0. Drop `--atari-steps 855` to play the match.
 
-In the installed-wheel smoke test each Atari player gets up to 900
-decisions. Other families still play complete episodes. The
+To try every registered Atari game, run
+
+```sh
+python examples/heuristic --atari --episodes 1 --atari-steps 900
+```
+
+This is what each wheel runs. You'll see the time limit next to each
+score. If a player is missing, you'll get the game ID up front. Drop
+`--atari-steps 900` for full games, which took 18 to 23 minutes on the
+CI runners. Add `--continuous` to try the analog stick, or
+`--raw` for the [eight Raw players](atari.md#does-changing-the-input-help).
+Other families still play complete episodes in the wheel smoke test. The
 [score tests](../../envpool/atari/heuristic_test.py) set their own budgets.
 
 The [example](__main__.py) and the regular family tests import the same

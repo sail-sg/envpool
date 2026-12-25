@@ -269,7 +269,8 @@ release-test2:
 	cd examples || exit 1; \
 	status=0; \
 	for test in make_env.py env_step.py; do python3 "$$test" || status=1; done; \
-	PYTHONPATH= python3 heuristic --episodes 1 --atari-steps 900 || status=1; \
+	PYTHONPATH= python3 heuristic --episodes 1 || status=1; \
+	PYTHONPATH= python3 heuristic --atari --atari-steps 900 --episodes 1 || status=1; \
 	exit $$status
 
 PROCGEN_QT_RUNTIME ?= present

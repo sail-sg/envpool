@@ -778,15 +778,17 @@ def _refilled(obs: np.ndarray) -> bool:
 def _players(
     *cases: tuple[type[Atari], *tuple[object, ...]],
     noop_max: int | None = None,
+    include_raw: bool = False,
 ) -> Iterator[tuple[str, Atari, *tuple[object, ...]]]:
     """Run both sticks. Set noop_max to test playing the first move.
 
     Use the discrete gray game for that start. The continuous stick
     still covers the default reset, including FIRE where available.
+    Set include_raw so losing the RGB player can't remove its score test.
     """
     for game, *checks in cases:
         for stick, analog in (("discrete", False), ("continuous", True)):
-            for raw in (False, True) if game.supports_raw else (False,):
+            for raw in (False, True) if include_raw else (False,):
                 name = f"{game.__name__}_{stick}" + ("_raw" if raw else "")
                 player = game(continuous=analog, raw=raw)
                 if noop_max is not None and not (analog or raw):
@@ -814,6 +816,9 @@ class AtariHeuristicTest(parameterized.TestCase):
             # The paddle tests exercise keeping the second player's
             # history when the first slot retires.
             (Pong, 2, {(21, "win")}, 15000),
+            include_raw=True,
+        ),
+        *_players(
             (Adventure, 2, {(1, "chalice_home")}, 2000),
             # Waiting 21 frames (seed 8347 on Linux) makes the car look
             # narrow even before it turns into the first alley.
@@ -830,7 +835,7 @@ class AtariHeuristicTest(parameterized.TestCase):
                 {(7, "hit_7_of_7"), (7, "hit_7_of_8")},
                 5000,
             ),
-        )
+        ),
     )
     def test_scored_game(
         self,
@@ -938,7 +943,9 @@ class AtariHeuristicTest(parameterized.TestCase):
             [r.score for r in runs], [267, 267, 257 if serve else 267]
         )
 
-    @parameterized.named_parameters(_players((Breakout,), noop_max=30))
+    @parameterized.named_parameters(
+        _players((Breakout,), noop_max=30, include_raw=True)
+    )
     def test_both_walls(self, player: Breakout) -> None:
         """Collect the last brick even when it pays at the deadline."""
         if player.raw:
@@ -978,7 +985,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             self.assertEqual((run.score, run.outcome), (864, "empty_wall"), run)
 
     @parameterized.named_parameters(
-        _players(
+        *_players(
             # Require repeated payouts with each landmark on screen.
             # Count painting rewards by cube-side color. Get to the third
             # pyramid sooner on this 30-NOOP start. The old RGB player
@@ -986,9 +993,12 @@ class AtariHeuristicTest(parameterized.TestCase):
             (Qbert, (14, 198, 2, 2), 25, 3, 3520, 8400, 18271),
             # Earn the score before eating the first dot on maze two.
             (MsPacman, (124, 173, 13, 11), 10, 2, 6800, 8700, 15393),
+            include_raw=True,
+        ),
+        *_players(
             # Score panel during round one, the dive bonus and round two.
             (Koolaid, (32, 13, 8, 3), 100, 3, 3840, 4800),
-        )
+        ),
     )
     def test_next_round(
         self,
@@ -1033,7 +1043,7 @@ class AtariHeuristicTest(parameterized.TestCase):
         self.assertGreaterEqual(episode.score, score)
         self.assertEqual(episode.outcome, "time_limit", episode)
 
-    @parameterized.named_parameters(_players((Seaquest,)))
+    @parameterized.named_parameters(_players((Seaquest,), include_raw=True))
     def test_rescue(self, player: Seaquest) -> None:
         """Bring six divers home and pick up another without losing a boat."""
         seed = 0
@@ -1140,7 +1150,7 @@ class AtariHeuristicTest(parameterized.TestCase):
         self.assertTrue(claimed, run)
         self.assertEqual((run.score, run.outcome), (26, "time_limit"), run)
 
-    @parameterized.named_parameters(_players((Enduro,)))
+    @parameterized.named_parameters(_players((Enduro,), include_raw=True))
     def test_enduro(self, player: Enduro) -> None:
         """Race on after taking the flag, even while no passes pay."""
         sprint = 9000
@@ -1209,7 +1219,9 @@ class AtariHeuristicTest(parameterized.TestCase):
         self.assertGreaterEqual(run.score, score)
         self.assertEqual(run.outcome, "time_limit", run)
 
-    @parameterized.named_parameters(_players((SpaceInvaders,)))
+    @parameterized.named_parameters(
+        _players((SpaceInvaders,), include_raw=True)
+    )
     def test_victory_shot(self, player: SpaceInvaders) -> None:
         """Hit the saucer after clearing the first wave without shields."""
         kills = 0
@@ -1657,7 +1669,9 @@ class AtariHeuristicTest(parameterized.TestCase):
         self.assertEqual(solved, 3, run)
         self.assertEqual((run.score, run.outcome), (3, "game_over"), run)
 
-    @parameterized.named_parameters(_players((MontezumaRevenge,)))
+    @parameterized.named_parameters(
+        _players((MontezumaRevenge,), include_raw=True)
+    )
     def test_pyramids(self, player: MontezumaRevenge) -> None:
         """Earn back the lives spent on shortcuts and collect the side prizes."""
         lives = initial_lives = points = 0
