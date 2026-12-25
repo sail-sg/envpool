@@ -1067,7 +1067,7 @@ class AtariHeuristicTest(parameterized.TestCase):
         seconds, target, score = (20, 1, 1200) if player.raw else (72, 3, 6000)
         delivered = lives = 0
         picked_up = False
-        seats: list[int] = []
+        fares: list[tuple[int, int]] = []
 
         def watch(info: InfoDict) -> None:
             nonlocal lives, delivered, picked_up
@@ -1078,15 +1078,18 @@ class AtariHeuristicTest(parameterized.TestCase):
             if delivered == target:
                 picked_up = picked_up or player.passengers(info["screen"]) > 0
             elif award:
-                # A kill can pay 50, too. See the full boat and each
-                # passenger leaving. A fare can include an oxygen bonus.
-                seated = player.passengers(info["screen"])
-                if seated == 6 or award >= 50 * (delivered + 1):
-                    seats.append(seated)
-                    if seats[-7:] == [6, 5, 4, 3, 2, 1, 0]:
-                        delivered += 1
-                else:
-                    seats.clear()
+                # A kill can pay 50, too. Look for all six passengers
+                # leaving in order, then check what each one paid.
+                fares.append((player.passengers(info["screen"]), int(award)))
+                if [n for n, _ in fares[-7:]] == [6, 5, 4, 3, 2, 1, 0]:
+                    delivered += 1
+                    # Fares level off at 1,000. An oxygen bonus can
+                    # arrive in the same step as a payment.
+                    self.assertGreaterEqual(
+                        min(pay for _, pay in fares[-6:]),
+                        min(50 * delivered, 1000),
+                        f"Crew {delivered} paid {fares[-6:]}",
+                    )
 
         # Three startup frames. The old analog player lost its first boat here.
         (episode,) = play_for(player, 60 * seconds, watch, seed=15393)
