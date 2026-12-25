@@ -120,7 +120,17 @@ class MsPacman(Atari):
         wall = counts.argmax()
         if abs(wall - bg) < 15:
             return False
-        contrast = (f.astype(np.float32) - bg) / (wall - bg)
+        colors = (
+            [200, 198, 84, 180, 66, 214]
+            if self.raw
+            else [110, 131, 151, 132, 109, 214]
+        )
+        # The red ghost starts in the passage above the pen. Don't
+        # mistake him for a wall when mapping that passage.
+        backdrop = f.copy()
+        if colors[0] != wall:
+            backdrop[backdrop == colors[0]] = bg
+        contrast = (backdrop.astype(np.float32) - bg) / (wall - bg)
         free = (
             np.minimum(
                 self._probe(_CX, _CY - 2, contrast),
@@ -145,14 +155,8 @@ class MsPacman(Atari):
         )
 
         self._dots = self._maze.open & (abs(_CX - 80) < 76)
-        colors = (
-            [200, 198, 84, 180, 66, 214]
-            if self.raw
-            else [110, 131, 151, 132, 109, 214]
-        )
         self._hues = np.isin(np.arange(256), colors)
-        self._backdrop = f.copy()
-        self._backdrop[self._backdrop == colors[0]] = bg
+        self._backdrop = backdrop
         self._xs = (np.arange(f.shape[1]) + 0.5) / self._sx
         self._ys = (np.arange(f.shape[0]) + 0.5) / self._sy
         self._powered = -10000

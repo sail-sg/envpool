@@ -981,7 +981,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             # pyramid sooner on this 30-NOOP start. The old RGB player
             # had over 8400 here without painting three cubes on it.
             (Qbert, (14, 198, 2, 2), 25, 3, 3520, 8400, 18271),
-            # Check the fruit icon after three opening no-ops. We used to
+            # In gray, check the fruit icon after three opening no-ops. We used to
             # score 3900 here without eating three dots in the second maze.
             (MsPacman, (124, 173, 13, 11), 10, 2, 5000, 2000, 15393),
             # Score panel during round one, the dive bonus and round two.
@@ -1007,6 +1007,11 @@ class AtariHeuristicTest(parameterized.TestCase):
                 if view.any():
                     boards[view.tobytes()] += 1
 
+        if isinstance(policy, MsPacman) and policy.raw:
+            # After 20 NOOPs the red ghost covers an open corridor.
+            # A player can pass the score test here without clearing the maze.
+            policy.env_options = dict(policy.env_options, noop_max=30)
+            seed = 17741
         (episode,) = play_for(policy, frames, watch, seed=seed)
         self.assertGreaterEqual(
             sum(n >= 3 for n in boards.values()), screens, episode
