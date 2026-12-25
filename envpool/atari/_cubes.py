@@ -696,7 +696,7 @@ class Qbert(Atari):
                 if at == 0 and self._apex_disc:
                     can_ride = balance != 1 and _DISTANCE[at, self._foe] == 1
                 # On the last life, plan how to finish with the remaining
-                # discs. We can't count on respawning at the top.
+                # discs.
                 if save_last_disc or (last_life and 1 <= pads.size <= 2):
                     along_trees = _finish(at, work, paths, int(balance), pads)
                     estimate = np.where(
@@ -793,6 +793,19 @@ class Qbert(Atari):
                 escape = disks[paths] & ~unsafe
                 merit += self.lure * (escape * weights).max(1)
                 unsafe &= escape.cumsum(1) == 0
+                if (
+                    save_last_disc
+                    and self._spare
+                    and (unsafe[:, :3].any(1) & ~clears).all()
+                ):
+                    # Trapped, but still have a spare life. Can we
+                    # paint three cubes before he arrives? Allow half
+                    # a hop to get off each of them.
+                    arrival = until + (d[paths[:, :3]] - 1) * self._tempo
+                    ahead = self.hop * (k[:3] + 0.5) <= arrival
+                    progress = (ahead & (paint[:, :3] > 0)).all(1)
+                    if progress.any():
+                        merit[~progress] = -np.inf
                 # On our last life, look for a way out even when
                 # no fixed path through the next three hops is safe.
                 if (
