@@ -139,7 +139,15 @@ class Seaquest(Atari):
         # Sample the background on each scanline, including the waves.
         background = np.partition(luma[:, :, 12::14], 2)[:, :, 2:3]
         bands = np.maximum(luma - background, 0)
-        bands[
+        if rgb is not None:
+            # A fish and its captive can look like a single bright spot.
+            # Give the blue wetsuits their own four lanes in the detector.
+            suits = (rgb[0, :4] == 66) & (rgb[1, :4] == 72)
+            swimmers = np.where(suits, bands[:4], 0)
+            bands = np.concatenate((bands, swimmers))
+            bands[:4] -= swimmers
+        visible = bands[: len(self._lanes)]
+        visible[
             (abs(levels[:, :, None] - self._y + 2) < 7)
             & (abs(self._xs - self._x) < 9)
         ] = 0
@@ -156,6 +164,7 @@ class Seaquest(Atari):
         rows = patch.sum(1)
         total = rows.sum(1)
         x = (patch.sum(2) * self._xs[col]).sum(1) / total
+        lane %= len(self._lanes)
         levels = levels[lane]
         y = (rows * levels).sum(1) / total
         spread = (rows * (levels - y[:, None]) ** 2).sum(1) / total
