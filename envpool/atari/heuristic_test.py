@@ -494,14 +494,12 @@ def _file_on_19(obs: np.ndarray) -> bool:
     return bool(before >= 18 and after <= 3 and floor_number(obs[-1]) == 19)
 
 
-def _second_bridge_fell(obs: np.ndarray) -> bool:
-    # Both spans flash red through a gap in the grey road. At the
-    # second we leave the dark bank and see a light one ahead.
-    f = obs[-1, :64]
-    far = np.logical_or.accumulate(f[:, 5] == 132)
-    near = np.logical_or.accumulate(f[::-1, 5] == 74)[::-1]
-    road = far & near & (f[:, 18] == 170) & (f[:, 63] == 170)
-    return bool(((f[road, 36:48] == 68).sum(1) >= 9).any())
+def _on_light_bank(obs: np.ndarray) -> bool | None:
+    # Both banks at the bottom of the playfield, behind the plane.
+    # When they change from dark to light we've flown through the
+    # gap in an even-numbered bridge.
+    left, right = obs[-1, 64, [5, 78]]
+    return {74: False, 132: True}.get(int(left)) if left == right else None
 
 
 def _breathed(obs: np.ndarray) -> bool:
@@ -814,6 +812,20 @@ class _SevenChips(Blackjack):
         return min(chips, 7)
 
 
+class _Arrivals:
+    """Count entries after seeing the target absent. Ignore obscured views."""
+
+    def __init__(self) -> None:
+        self.count = 0
+        self._outside = False
+
+    def observe(self, inside: bool | None) -> None:
+        if inside is not None:
+            if inside and self._outside:
+                self.count += 1
+            self._outside = not inside
+
+
 class AtariHeuristicTest(parameterized.TestCase):
     """Check game outcomes and returns under each control scheme."""
 
@@ -1051,42 +1063,37 @@ class AtariHeuristicTest(parameterized.TestCase):
 
     @parameterized.named_parameters(_players((Seaquest,), include_raw=True))
     def test_rescue(self, player: Seaquest) -> None:
-        """Bring six divers home and pick up another without losing a boat."""
-        seed = 0
-        if player.raw:
-            frames, fare, score = 1500, 50, 1200
-        elif player.continuous:
-            # Three startup frames. The old player lost its first boat here.
-            seed = 15393
-            frames, fare, score = 3400, 100, 3000
-        else:
-            frames, fare, score = 5200, 150, 6000  # Third full crew.
-
-        # Watch a full crew disembark one person at a time. The step
-        # paying a fare can also pay the last oxygen refill bonus.
-        aboard: int | None = None
-        lives = 0
-        another_boarded = False
+        """Deliver full crews on time, keep every boat and start the next rescue."""
+        seconds, target, score = (20, 1, 1200) if player.raw else (72, 3, 6000)
+        delivered = lives = 0
+        picked_up = False
+        seats: list[int] = []
 
         def watch(info: InfoDict) -> None:
-            nonlocal aboard, lives, another_boarded
+            nonlocal lives, delivered, picked_up
             remaining = int(info["lives"][0])
             self.assertGreaterEqual(remaining, lives)
             lives = remaining
             award = info["reward"][0]
-            if another_boarded:
-                return
-            seats = info["photo"]()[181, 64:112:8]
-            count = int(np.count_nonzero(seats[:, 2] > seats[:, 0]))
-            if aboard == 0:
-                another_boarded = count > 0
-            elif count == 6 or (aboard == count + 1 and award >= fare):
-                aboard = count
-            elif award and count != aboard:
-                aboard = None
+            if delivered == target:
+                picked_up = picked_up or player.passengers(info["screen"]) > 0
+            elif award:
+                # A kill can pay 50, too. See the full boat and each
+                # passenger leaving. A fare can include an oxygen bonus.
+                seated = player.passengers(info["screen"])
+                if seated == 6 or award >= 50 * (delivered + 1):
+                    seats.append(seated)
+                    if seats[-7:] == [6, 5, 4, 3, 2, 1, 0]:
+                        delivered += 1
+                else:
+                    seats.clear()
 
-        (episode,) = play_for(player, frames, watch, seed=seed)
-        self.assertTrue(another_boarded, episode)
+        # Three startup frames. The old analog player lost its first boat here.
+        (episode,) = play_for(player, 60 * seconds, watch, seed=15393)
+        self.assertEqual(delivered, target, f"Full crews returned in {episode}")
+        self.assertTrue(
+            picked_up, f"No pickup after the last delivery in {episode}"
+        )
         self.assertGreaterEqual(episode.score, score, episode)
         self.assertEqual(episode.outcome, "time_limit", episode)
 
@@ -1203,6 +1210,9 @@ class AtariHeuristicTest(parameterized.TestCase):
         # On this opening the bird has to change lanes while waiting for food.
         ("fourth_finish", RoadRunner(), 34951, 12_700, _finish_line, 4, 55_000),
         ("third_ride", CrazyClimber(), 38615, 28_000, _airlifted, 3, 160_000),
+        # With a 22-frame wait we used to lose a plane on the way to
+        # the fourth bridge. Count crossings of bridges two and four.
+        ("fourth_bridge", Riverraid(), 9015, 3300, _on_light_bank, 2, 5000),
         ("second_race", UpNDown(), 12438, 33_000, _second_race, 1, 60_000),
     )
     def test_later_levels(
@@ -1210,19 +1220,19 @@ class AtariHeuristicTest(parameterized.TestCase):
         player: Atari,
         seed: int,
         frames: int,
-        visible: Callable[[np.ndarray], bool],
+        visible: Callable[[np.ndarray], bool | None],
         count: int,
         score: int,
     ) -> None:
         """Play one opening through to a later level."""
-        events: list[bool] = []
+        arrivals = _Arrivals()
         (run,) = play_for(
             player,
             frames,
-            lambda info: events.append(visible(info["screen"])),
+            lambda info: arrivals.observe(visible(info["screen"])),
             seed=seed,
         )
-        self.assertEqual(sum(on for on, _ in itertools.groupby(events)), count)
+        self.assertEqual(arrivals.count, count, run)
         self.assertGreaterEqual(run.score, score)
         self.assertEqual(run.outcome, "time_limit", run)
 
@@ -1327,10 +1337,9 @@ class AtariHeuristicTest(parameterized.TestCase):
             # With a seven-frame wait, we used to die on floor nine at
             # step 2408, long after we'd picked up the first file.
             (ElevatorAction, _file_on_19, 5000, 2420, (31660, 6518)),
-            # Destroy the second bridge within 30 seconds of play.
-            # With the old plane detector, the second bridge was still
-            # standing after 450 steps on the second opening.
-            (Riverraid, _second_bridge_fell, 2500, 450, (15393, 8347)),
+            # With the old plane detector we missed the second bridge
+            # on the latter opening and lost a plane.
+            (Riverraid, _on_light_bank, 2500, 420, (15393, 8347), True),
             (NameThisGame, _breathed, 1300, 600),
             # Reach the fourth flag after 16 or 29 opening NOOPs.
             (UpNDown, _fourth_flag, 3500, 900, (1154, 16838)),
@@ -1377,7 +1386,7 @@ class AtariHeuristicTest(parameterized.TestCase):
     def test_milestone(
         self,
         player: Atari,
-        visible: Callable[[np.ndarray], bool],
+        visible: Callable[[np.ndarray], bool | None],
         score: int | tuple[int, int],
         steps: int | None = None,
         # With noop_max=30, libc++ and libstdc++ both give a 17-frame
@@ -1387,9 +1396,9 @@ class AtariHeuristicTest(parameterized.TestCase):
         seeds: tuple[int, ...] = (31660, 2293),
         no_losses: bool = False,
     ) -> None:
-        """Catch the event on screen in each scored game."""
-        pending = set(range(len(seeds) + 1))
-        lives = np.zeros(len(pending), dtype=int) if no_losses else None
+        """See the landmark appear in each scored game."""
+        visits = [_Arrivals() for _ in range(len(seeds) + 1)]
+        lives = np.zeros(len(visits), dtype=int) if no_losses else None
 
         def watch(step: GymnasiumStepReturn) -> None:
             obs, *_, info = step
@@ -1400,8 +1409,8 @@ class AtariHeuristicTest(parameterized.TestCase):
                     self.fail(f"Lives dropped from {lives[ids]} to {current}")
                 lives[ids] = current
             for frame, slot in zip(obs, ids, strict=True):
-                if slot in pending and visible(frame):
-                    pending.remove(slot)
+                if not visits[slot].count:
+                    visits[slot].observe(visible(frame))
 
         runs = check_heuristic(
             player,
@@ -1410,7 +1419,10 @@ class AtariHeuristicTest(parameterized.TestCase):
             record_step=watch,
             extra_resets=1,
         )
-        self.assertFalse(pending, f"{visible.__name__} missing in {runs}")
+        self.assertFalse(
+            [slot for slot, visit in enumerate(visits) if not visit.count],
+            f"{visible.__name__} missing in {runs}",
+        )
         target = score[player.continuous] if isinstance(score, tuple) else score
         for run in runs:
             if steps is None:

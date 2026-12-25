@@ -81,10 +81,6 @@ class Seaquest(Atari):
         self._across = np.arange(self._w)
         self._bay = slice(round(45 * b), round(154 * b))
         self._gauge = (round(172 * b), slice(round(49 * a), round(112 * a)))
-        self._badges = (
-            slice(int(179 * b), round(187 * b)),
-            np.rint(np.arange(61, 104, 8) * a).astype(int),
-        )
         # Check for collisions between observations as well.
         self._times = np.array([self.skip, *range(1, self.skip), 6, 12, 18])
         self._level = np.full(_DY.shape, np.inf)
@@ -217,6 +213,11 @@ class Seaquest(Atari):
         lanes = np.flatnonzero(visible | crossing)
         return lanes, np.where(visible, seen, path)[lanes]
 
+    def passengers(self, obs: np.ndarray) -> int:
+        """Count the visible diver icons. A full load can blink."""
+        row = obs[1, 180, 62:110:8] if self.raw else obs[-1, 72, 33:57:4]
+        return int(np.count_nonzero(row < 115))
+
     def _read(self, obs: np.ndarray, step: int) -> tuple[np.ndarray, ...]:
         """Track the motion of each convoy and the phase of the fish."""
         f = obs[1 if self.raw else -1]
@@ -228,7 +229,7 @@ class Seaquest(Atari):
             self._last_air = air
         else:
             self._air = max(0.0, self._air - self.skip / 32)
-        visible = int((f[self._badges] < 115).any(0).sum())
+        visible = self.passengers(obs)
         if visible or self._filling:
             # Losing a life can cost us the sixth swimmer too. Watch
             # two get off, one fare period (16 TV frames) apart.
@@ -236,7 +237,7 @@ class Seaquest(Atari):
                 self._next_fare = step + 16 // self.skip
             elif self._load == 5 and visible == 4 and step <= self._next_fare:
                 self._pace += 1 / 16
-            self._load = visible  # A full load can blink.
+            self._load = visible
 
         lane, k, x, level, light = self._lights(obs)
         fins = level[(k == _FISH) & (lane != 4)] - 3.25
