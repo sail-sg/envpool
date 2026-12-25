@@ -28,6 +28,7 @@ from envpool.atari._elevator_action import floor_number
 from envpool.atari._entombed import DIGITS
 from envpool.atari._klax import quota
 from envpool.atari._road import RaceResult
+from envpool.atari._up_n_down import remaining_flags
 from envpool.atari._vision import (
     boxes,
     coverage,
@@ -520,7 +521,7 @@ def _breathed(obs: np.ndarray) -> bool:
 def _fourth_flag(obs: np.ndarray) -> bool:
     # Icons for flags we still need. Watch one vanish from
     # a row of five. A blank HUD doesn't count as progress.
-    before, after = obs[-2:, 8, [10, 19, 29, 38, 48, 57, 67, 76]] > 0
+    before, after = remaining_flags(obs[-2:])
     return bool(before.sum() == 5 and after.sum() == 4 and before[after].all())
 
 
