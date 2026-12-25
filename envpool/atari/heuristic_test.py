@@ -1002,18 +1002,21 @@ class AtariHeuristicTest(parameterized.TestCase):
         """Finish the objective and still be playing at the time limit."""
         boards: Counter[bytes] = Counter()
 
+        check_first_dot = isinstance(policy, MsPacman) and policy.raw
+        if check_first_dot:
+            # After five NOOPs the ghost covers a corridor. We used to lose
+            # a life before eating even one dot.
+            policy.env_options = dict(policy.env_options, noop_max=30)
+            seed, frames, score = 29115, 6700, 11000
+
         def watch(info: InfoDict) -> None:
+            if check_first_dot and not boards:
+                self.assertGreaterEqual(info["lives"][0], 3)
             if info["reward"][0] == payout:
                 view = _patch(info["screen"], *landmark)
                 if view.any():
                     boards[view.tobytes()] += 1
 
-        if isinstance(policy, MsPacman) and policy.raw:
-            # After 20 NOOPs the red ghost covers an open corridor.
-            # A player can pass the score test here without clearing the maze.
-            policy.env_options = dict(policy.env_options, noop_max=30)
-            seed = 17741
-            frames, score = 6300, 8000
         (episode,) = play_for(policy, frames, watch, seed=seed)
         self.assertGreaterEqual(
             sum(n >= 3 for n in boards.values()), screens, episode

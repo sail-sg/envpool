@@ -44,7 +44,6 @@ _WIDTH = len(_X)
 _CX, _CY = (a.ravel() for a in np.meshgrid(_X, _Y))
 _INDEX = np.arange(len(_CX))
 _MIRROR = _INDEX.reshape(-1, _WIDTH)[:, ::-1].ravel()
-_LAIR = (_CY > 56) & (_CY < 104) & (abs(_CX - 80) < 17)
 _LAYOUT = _INDEX.reshape(len(_Y), -1)
 _DIRS = (UP, RIGHT, DOWN, LEFT)
 _NEXT = np.stack(
@@ -54,9 +53,7 @@ _NEXT = np.stack(
     ],
     1,
 )
-_DX = (_CX[_NEXT] - _CX[:, None] + 80) % 160 - 80
 _DY = _CY[_NEXT] - _CY[:, None]
-_MID_X, _MID_Y = ((_CX[:, None] + _DX * 0.5) % 160), (_CY[:, None] + _DY * 0.5)
 _POWER = np.isin(_CY, [20, 152]) & np.isin(_CX, [10, 150])
 _INF = 10000
 _DISCOUNT = 0.95 ** np.arange(14)
@@ -66,6 +63,8 @@ _DISCOUNT = 0.95 ** np.arange(14)
 # in Raw. In the smaller image pink is one shade brighter than orange.
 _TV = (200, 198, 84, 180, 66, 214)
 _FRUIT = 256
+_BANANA = _FRUIT + 1
+_BANANA_RED = 195
 _GRAY = (110, 132, 151, 131, 109, 214)
 
 
@@ -94,7 +93,7 @@ def _faces(background: int) -> tuple[SpriteLocator, np.ndarray]:
     )
     grays = np.array([90, 90, 129, 148, 90, 132, 150])
     photos.append(np.where(masks, grays[:, None, None], background))
-    shades.extend([_FRUIT] * len(masks))
+    shades.extend([_FRUIT] * (len(masks) - 1) + [_BANANA])
     locator = SpriteLocator(np.concatenate(photos), tops=np.arange(2, 158))
     return locator, np.asarray(shades)
 
@@ -110,6 +109,24 @@ def _graph(packed: bytes) -> Aisles:
         tick=6,
         lookahead=len(_DISCOUNT),
     )
+
+
+_LAP = 228
+
+
+def _circuit(x: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    # We saw fruit go clockwise around the pen. Measure distance along
+    # that rectangle in TV lines from the top left. The diagonal
+    # separates the outbound half from the return half.
+    dx, dy = (x - 58) * 1.5, y - 56
+    along = np.where(48 * dx >= 66 * dy, dx + dy, _LAP - dx - dy)
+    radius = np.maximum(abs(x - 80) / 22, abs(y - 80) / 24)
+    return along, radius
+
+
+_ALONG, _RADIUS = _circuit(_CX, _CY)
+_LAIR = _RADIUS < 1
+_ON_CIRCUIT = _RADIUS == 1
 
 
 _PILLS = np.flatnonzero(_POWER)
@@ -145,9 +162,7 @@ class MsPacman(Atari):
         self._fruit = b""
         self.frightened = 540
         self._colors = _TV if self.raw else _GRAY
-        self._hunt, self._pace_after_pill = (
-            (100, 0.30) if self.raw else (115, 0.42)
-        )
+        self._pace_after_pill = 0.30 if self.raw else 0.42
 
     def _probe(
         self, x: np.ndarray, y: np.ndarray, field: np.ndarray
@@ -163,26 +178,23 @@ class MsPacman(Atari):
         wall = counts.argmax()
         if abs(wall - bg) < 15:
             return False
-        colors = self._colors
-        # The red ghost starts in the passage above the pen. Don't
-        # mistake him for a wall when mapping that passage.
-        backdrop = f.copy()
-        if colors[0] != wall:
-            backdrop[backdrop == colors[0]] = bg
-        contrast = (backdrop.astype(np.float32) - bg) / (wall - bg)
-        free = (
-            np.minimum(
-                self._probe(_CX, _CY - 2, contrast),
-                self._probe(_CX, _CY + 3, contrast),
-            )
-            < 0.87
+        # The walls occupy whole tiles in all four mazes. Look off
+        # center to miss the pellet and use the other side of the
+        # maze to see past a character.
+        floor = f == bg
+        free = self._probe(_CX, _CY - 2, floor) | self._probe(
+            _CX, _CY + 3, floor
         )
         free |= free[_MIRROR] | _POWER
         free[_LAIR] = False
-        seam = self._probe(_MID_X, _MID_Y, contrast) < 0.82
-        seam |= seam[_MIRROR][:, [0, 3, 2, 1]]
-        links = seam & free[:, None] & free[_NEXT] & (abs(_DY) <= 12)
-        links &= links[_NEXT, [2, 3, 0, 1]]
+        if self._maze is not None:
+            # During a win animation we can see two mazes pooled
+            # together. Different layouts share at most 130 floor
+            # tiles. Fresh boards showed ≥148 occupied tile centers.
+            occupied = self._probe(_CX, _CY, f) != bg
+            if np.count_nonzero(free & occupied) < 140:
+                return False
+        links = free[:, None] & free[_NEXT] & (abs(_DY) <= 12)
         if links.sum() < 200:
             return False
         self._maze = _graph(links.tobytes())
@@ -194,8 +206,11 @@ class MsPacman(Atari):
         )
 
         self._dots = self._maze.open & (abs(_CX - 80) < 76)
-        self._hues = np.isin(np.arange(256), colors)
-        self._backdrop = backdrop
+        self._tags = np.full(256, -1, int)
+        self._tags[list(self._colors)] = self._colors
+        if self.raw and _BANANA_RED not in (wall, bg):
+            self._tags[_BANANA_RED] = _BANANA
+        self._backdrop = f.copy()
         self._xs = (np.arange(f.shape[1]) + 0.5) / self._sx
         self._ys = (np.arange(f.shape[0]) + 0.5) / self._sy
         self._powered = -10000
@@ -210,14 +225,16 @@ class MsPacman(Atari):
         valid = center != self._backdrop[:, 1:-1]
         stripe = valid & (center == f[:, 2:]) & (center == f[:, :-2])
         if self.raw:
-            stripe = stripe[:, 2:-2] & stripe[:, :-4] & stripe[:, 4:]
+            # Ghosts have a wide stripe. The tip of a banana is narrower.
+            wide = stripe[:, :-4] & stripe[:, 4:]
+            stripe = stripe[:, 2:-2] & (wide | (center[:, 2:-2] == _BANANA_RED))
         j, i = np.divmod(np.flatnonzero(stripe), stripe.shape[1])
         i += 3 if self.raw else 1
-        hue = self._hues[f[j, i]]
-        j, i = j[hue], i[hue]
         # Group nearby bands of the same shade. Keep distinct shades
         # separate where two ghosts pass one another.
-        shades = f[j, i].astype(int)
+        shades = self._tags[f[j, i]]
+        known = shades >= 0
+        j, i, shades = j[known], i[known], shades[known]
         if not self.raw:
             locate, tint = _faces(self._bg)
             y, x, k = locate(f)
@@ -261,10 +278,13 @@ class MsPacman(Atari):
         dy = self._y - self._last_y
         if max(abs(dx), abs(dy)) >= 3:
             self._heading = self._direction(dx, dy)
+            if not self._now:
+                # Count the action that first gave us a clear heading.
+                self._now = self.skip
             self._last_x, self._last_y = self._x, self._y
 
         in_house = (abs(xs - 80) < 13) & (ys > 64) & (ys < 96)
-        seen = objs[~in_house | (tint == _FRUIT)]
+        seen = objs[~in_house | (tint >= _FRUIT)]
         x, y, ink = seen.T
         memory = self._movers
         heading = np.full(len(seen), -1)
@@ -274,7 +294,7 @@ class MsPacman(Atari):
             dist = abs((x - u[:, None] + 80) % 160 - 80) * 1.5 + abs(
                 y - v[:, None]
             )
-            dist[(c[:, None] == _FRUIT) != (ink == _FRUIT)] = np.inf
+            dist[(c[:, None] >= _FRUIT) != (ink >= _FRUIT)] = np.inf
             prev = (dist + 0.1 * abs(c[:, None] - ink)).argmin(0)
             ok = dist[prev, np.arange(len(x))] < 15
             heading[ok] = last[prev[ok]]
@@ -305,10 +325,10 @@ class MsPacman(Atari):
     finish = 0.02
     inertia = 2.0
 
-    def _plan(self) -> int:
+    def _plan(self, hunt: int) -> int:
         maze = self._maze
         assert maze is not None
-        prize = self._movers[:, 2] == _FRUIT
+        prize = self._movers[:, 2] >= _FRUIT
         x, y, c, seen, h, *_ = self._movers[~prize].T
         edges, used = maze.locate(
             np.append(x, self._x),
@@ -373,20 +393,30 @@ class MsPacman(Atari):
                 reach = (1 - left / (self.frightened * 0.5)).clip(0, 1)
                 nearby = (1 + reach).prod(2) - 1
                 merit += 2 * (nearby * pill * alive * _DISCOUNT).max(1)
-            merit += self._hunt * (np.prod(1 + caught, axis=0) - 1)
+            merit += hunt * (np.prod(1 + caught, axis=0) - 1)
             merit -= self.risk * (~scared * chance).max(2).sum(0)
 
         if prize.any():
-            # The newest sighting is last. The fruit bounces along
-            # the same corridors. Price a meeting along each route.
-            x, y, _, seen, h, *_ = self._movers[prize][-1:].T
-            street, start = maze.locate(x, y, h)
+            # Aim for an interception while the banana is on its
+            # circuit. On the other streets it can still turn.
+            x, y, tag, seen, h, *_ = self._movers[prize][-1:].T
+            banana = tag[0] == _BANANA
             age = encounter_time + self._now - seen
-            back = np.array([0.04])
-            meet = maze.encounters(tiles, 0.38 * age[None], street, start, back)
-            # Chasing fruit cost us whole boards. Give it the weight
-            # of one pellet when choosing between two safe routes.
-            merit += (meet[0] * alive * _DISCOUNT).max(1)
+            place, radius = _circuit(x, y)
+            if self.raw and banana and abs(radius[0] - 1) < 0.2:
+                ahead = (_ALONG[tiles] - place - 0.375 * age) % _LAP
+                miss = np.minimum(ahead, _LAP - ahead)
+                meet = (1 - miss / 18).clip(0, 1) * _ON_CIRCUIT[tiles]
+            else:
+                street, start = maze.locate(x, y, h)
+                back = np.array([0.04])
+                meet = maze.encounters(
+                    tiles, 0.38 * age[None], street, start, back
+                )[0]
+            # Value the chance like a few pellets so we still make
+            # progress when a chase would take us across the maze.
+            pellets = (4 if self.raw else 8) if banana else 1
+            merit += pellets * (meet * alive * _DISCOUNT).max(1)
         merit += ((dots + 2.0 * pill) * alive) @ _DISCOUNT
         if self._dots.any():
             remaining = np.tile(self._dots, (len(paths), 1))
@@ -405,6 +435,11 @@ class MsPacman(Atari):
             merit += np.where(
                 closest == _INF, alive[:, -1] * 100, -self.finish * closest
             )
+        if not self.raw:
+            # After requesting a turn we may still be facing the
+            # old way. Favor following through if the street is safe.
+            direction = maze.heading[paths[:, 0]]
+            merit += (direction == _DIRS.index(self._cmd)) * alive[:, 1]
         merit += self.inertia * (paths[:, 0] == edge)
         chosen = int(merit.argmax())
         if approach is not None and pill[chosen, :2].any():
@@ -426,13 +461,14 @@ class MsPacman(Atari):
         return _DIRS[maze.heading[d]]
 
     def move(self, obs: np.ndarray, step: int) -> int:
-        self._now = step * self.skip
+        if self._now:
+            self._now += self.skip
         f = obs[0 if self.raw else -1, : round(170 * self._sy)]
         if self._maze is None and not self._decode(f):
             return LEFT
-        self._track(f)
         assert self._maze is not None
         if np.mean(f[1::8, :2][self._checks] == self._wall) > 0.8:
+            self._track(f)
             dots = self._probe(_CX, _CY, f) != self._bg
             if np.count_nonzero(self._maze.open & dots & ~self._dots) > 100:
                 self._decode(f)
@@ -462,6 +498,12 @@ class MsPacman(Atari):
         # The new pellets can appear a frame before the old walls disappear.
         elif not self._decode(f):
             return LEFT
-        if self._now % 4 == 0:
-            self._cmd = self._plan()
+        # One decision per four TV frames from her first reliable
+        # movement keeps turns independent of the wait at spawn.
+        if self._now and self._now % 4 == 0:
+            hunt = 115
+            if self.raw:
+                # Be less willing to chase when there are no spare lives.
+                hunt = 100 if obs[0, 180, 16] >= 100 else 30
+            self._cmd = self._plan(hunt)
         return self._cmd
