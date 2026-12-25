@@ -36,6 +36,20 @@ from envpool.atari._vision import (
 # The floor ('.') shows through gaps in the figure.
 _PORTRAITS = (
     (
+        "key",
+        (74, 193),
+        """
+    ........
+    ........
+    ........
+    ........
+    ..##....
+    .#..####
+    ..##.#.#
+    ........
+""",
+    ),
+    (
         "skull",
         (74, 170, 192),
         """
@@ -149,7 +163,7 @@ def _turns(sheet: str, palette: tuple[int, ...]) -> np.ndarray:
 
 
 @cache
-def _rivals() -> tuple[SpriteLocator, np.ndarray]:
+def _templates() -> tuple[SpriteLocator, np.ndarray]:
     votes = []
     labels = []
     for family, palette, sheet in _PORTRAITS:
@@ -170,15 +184,15 @@ def _rivals() -> tuple[SpriteLocator, np.ndarray]:
     return scan, np.array(labels)
 
 
-_Monster = tuple[float, float, str]
+_Sprite = tuple[float, float, str]
 
 
-def _enemies(f: np.ndarray, hall: _Hall) -> list[_Monster]:
+def _sprites(f: np.ndarray, hall: _Hall) -> list[_Sprite]:
     assert hall.top is not None
-    find, family = _rivals()
+    find, family = _templates()
     y, x, k = find(f)
     label = family[k]
-    seen: list[_Monster] = []
+    seen: list[_Sprite] = []
     for r, c, kind in zip(y.tolist(), x.tolist(), label.tolist(), strict=False):
         u = c + 3 + hall.left
         v = (r + hall.top) * 0.5
@@ -194,9 +208,8 @@ class _Tracks:
         self._old: list[tuple[float, float, float, float, str, int]] = []
 
     def watch(
-        self, f: np.ndarray, when: int, hall: _Hall
+        self, seen: list[_Sprite], when: int
     ) -> list[tuple[float, float, float, float, bool]]:
-        seen = _enemies(f, hall)
         old = self._old
 
         def near() -> Iterator[tuple[float, int, int, int]]:
@@ -354,6 +367,8 @@ def _course(start: _Point, guide: str) -> deque[_Goal]:
 
 
 _DZ, _DX = np.mgrid[-1:2, -1:2].reshape(2, -1)
+_NORM2 = np.maximum(1, _DX * _DX + _DZ * _DZ)
+_EIGHTHS = np.arange(1, 8)
 
 
 class _Vista:
@@ -521,13 +536,24 @@ class Darkchambers(Atari):
         self._before: _Point | None = None
         self._try = (0, 0)
         self._held = 0
+        self._visited: _Goal | None = None
         self._way: deque[_Goal] = deque()
 
     def _fight(
         self, f: np.ndarray, here: _Point, vista: _Vista, trail: np.ndarray
     ) -> tuple[int, int, bool]:
         r, c = vista.cell(*here)
-        foes = self._cast.watch(f, self._t, self._hall)
+        seen = _sprites(f, self._hall)
+        last = self._visited
+        # A skull can drop its key just after we cross the waypoint.
+        if last is not None and any(
+            kind == "key" and max(abs(i - last.x), abs(j - last.y)) < 5
+            for i, j, kind in seen
+        ):
+            back = vista.trail(last)
+            if 0 < back[r, c] < 30000:
+                trail = back
+        foes = self._cast.watch([s for s in seen if s[2] != "key"], self._t)
         x, y = here
         u, v = self._hall.pushed
         shifts = trail[r + _DZ, c + _DX].astype(float)
@@ -547,6 +573,12 @@ class Darkchambers(Atari):
             eta = max(abs(x - i), abs(y - j)) / 6
             if eta > 15:
                 continue
+            row, col = vista.cell(int(round(i)), int(round(j)))
+            iy = r + (row - r) * _EIGHTHS // 8
+            ix = c + (col - c) * _EIGHTHS // 8
+            if vista.rocks[iy, ix].any():
+                continue
+
             now = max(abs(x - i), abs(y - j))
             threat = np.maximum(
                 abs(arrive - i - a * 2) / 7, abs(travel - j - b * 2) / 11
@@ -554,31 +586,12 @@ class Darkchambers(Atari):
             approach = 30 * np.maximum(0, 1 - threat / 1.65) ** 2
             if skull:
                 approach *= 0.25
-            row, col = vista.cell(int(round(i)), int(round(j)))
-            iy: np.ndarray
-            ix: np.ndarray
-            iy, ix = (
-                r + (row - r) * np.arange(1, 8) // 8,
-                c + (col - c) * np.arange(1, 8) // 8,
-            )
-            if (
-                min(iy) < 0
-                or min(ix) < 0
-                or max(iy) >= len(vista.walk)
-                or max(ix) >= len(vista.walk[0])
-            ):
-                continue
-            if np.any(vista.rocks[iy, ix]):
-                continue
-
             steps += approach
             exposure += float(approach[4])
             h = min(eta, 6) * 0.4
             dx = i + a * h + 1 - x
             dy = j + b * h - y
-            across = np.maximum(
-                0, (_DX * dx + _DZ * dy) / np.maximum(1, _DX * _DX + _DZ * _DZ)
-            )
+            across = np.maximum(0, (_DX * dx + _DZ * dy) / _NORM2)
             miss = np.maximum(
                 abs(dx - _DX * across) / 4, abs(dy - _DZ * across) / 7
             )
@@ -665,7 +678,7 @@ class Darkchambers(Atari):
                 or (kind == "heal" and f[66, 37] > 50)
             ):
                 break
-            self._way.popleft()
+            self._visited = self._way.popleft()
         vista = self._vista
         if x == u and y == v:
             self._held = 0
