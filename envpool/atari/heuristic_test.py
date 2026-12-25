@@ -1262,7 +1262,9 @@ class AtariHeuristicTest(parameterized.TestCase):
             # step 2408, long after we'd picked up the first file.
             (ElevatorAction, _file_on_19, 3900, 2420, (31660, 6518)),
             # Destroy the second bridge within 30 seconds of play.
-            (Riverraid, _second_bridge_fell, 2500, 450, (15393, 9207)),
+            # With the old plane detector, the second bridge was still
+            # standing after 450 steps on the second opening.
+            (Riverraid, _second_bridge_fell, 2500, 450, (15393, 8347)),
             (NameThisGame, _breathed, 1300, 600),
             # Collect four of the eight flags in the first game minute.
             (UpNDown, _fourth_flag, 3500, 900, (17974, 16838)),
