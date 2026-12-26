@@ -55,10 +55,6 @@ internals. I’ve stopped doing that. I should have disclosed those influences a
 - In **3D Tic-Tac-Toe**, we read the boards in new games and tried
   players that rank open lines in different orders. That led to the
   [fork setup and cursor example](atari.md#other-games).
-- Try watching **Word Zapper** without firing. All 26 letters
-  scroll past. Using glyphs from that game we read STAR,
-  FLAME and METEOR on the three winning cards in another game.
-  I haven't traced all the corrections for aiming while moving.
 - In **Surround**, the origins of one old rule (turn north after
   four moves west) are unclear. The player now [counts territory
   from the visible trails](atari.md#how-much-room-have-i-left-myself-in-surround).
@@ -73,12 +69,24 @@ internals. I’ve stopped doing that. I should have disclosed those influences a
   data. Even there, I saw Black take A3 when the model ranked G6
   alone first. Watch [two different replies](atari.md#why-did-i-play-b3-in-othello)
   against the current player.
+- **Hangman** used to exclude letters based on a list of 128 words.
+  We'd said we dealt them with the RESET switch. That experiment used
+  a custom C++ runner, RAM and saved states. We've removed those
+  exclusions. Try the new player
+  [when R appears](atari.md#what-can-i-guess-from-one-letter-in-hangman).
+  We counted letters in twelve words we saw in play. The reviewer saw
+  the old hint about mutually exclusive letters while checking its
+  source. The author saw it after writing the first version.
+- We saw two hints in the
+  [old examples](https://github.com/sail-sg/envpool/blob/5558b549/examples/heuristic/atari.md).
+  **Video Checkers** suggested offering a piece for trade and
+  following forced captures to the end. We kept both ideas in the new
+  six-ply search. **Word Zapper** suggested
+  [using the pause after shooting O to catch M](atari.md#am-i-spelling-the-right-word).
+  We measured the aim, letter spacing and pause in new games.
 
-These measurements explain specific choices today. I still can't
-trace every constant in Basic Math, Boxing, Breakout, Freeway,
-Hangman, Human Cannonball, Montezuma's Revenge, Ms. Pac-Man,
-Othello, Pong, Q*bert, Space Invaders, Surround, 3D Tic-Tac-Toe,
-Video Checkers or Word Zapper.
+The [pull request](https://github.com/sail-sg/envpool/pull/462)
+tracks which scores we've checked again with the new players.
 
 ## Earlier use of game internals
 

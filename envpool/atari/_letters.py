@@ -24,11 +24,10 @@ import numpy as np
 from envpool.atari._controller import (
     DOWN,
     FIRE,
-    LEFT,
     NOOP,
-    RIGHT,
     UP,
     JoystickSequence,
+    direction,
 )
 from envpool.atari._vision import phase_detector, window_reduce
 
@@ -40,33 +39,26 @@ def _tiles(
     return obs[-1, top:bottom][:, cols].swapaxes(0, 1)
 
 
-# A guess order and mutually exclusive groups in Hangman Game 1, by word
-# length. E.g. a six-letter word can have at most one of I, O and U.
-_GROUPS = {
-    4: (
-        "AETLHOPMWINJFRSBGVDKCYU",
-        (
-            "AJO BDFMVW BGHP BIJOY BMR CGSVW CJLR DFPVW "
-            "DTV EFJ EG FNR FO GNV GO HN KRS LS"
-        ),
-    ),
-    5: ("AEHBRTOIDVSGCYLMNPKFWU", "HY CGSY KOP SW MT BDFHMV DIS BDE IOV AV EK"),
-    6: ("ATBERILSPCOFYUWMNVGDH", "CFT IOU CDMV GRS"),
-}
+# After A, prefer letters that could complete a familiar English pair.
+# Break ties by the number of words containing the letter in our games
+# across the four levels, then by approximate English letter frequency.
+_ORDER = "ERPCTONSDLUYBQIHWGMFVKJXZ"
+_PAIRS = "AD AY BR CH EA ED ER IN NG OW PL QU SH TH TY UE".split()
 _DASH_X = np.array([4, 17, 29, 42, 55, 67])[:, None] + np.arange(10)
 
 
 class Hangman(JoystickSequence):
-    """Cross off letters as the blanks fill in."""
+    """Use letters next to the blanks to narrow down the next guess."""
 
     task = "Hangman-v5"
 
     @staticmethod
     def revealed(obs: np.ndarray) -> np.ndarray:
         """See which of the underlined spaces already contain a letter."""
-        ink = _tiles(obs, 53, 75, _DASH_X) > 100
-        underlined = ink[:, -2, 4]
-        return np.any(ink[underlined, :16], axis=(1, 2))
+        # Other game levels can put dark letters on a bright background.
+        tiles = _tiles(obs, 53, 75, _DASH_X)
+        underlined = tiles[:, -2, 4] != tiles[:, -4, 4]
+        return np.ptp(tiles[underlined, :16], axis=(1, 2)) != 0
 
     def _selector(self) -> bytes:
         return self.obs[-1, 27:43, 57:67].tobytes()
@@ -79,45 +71,40 @@ class Hangman(JoystickSequence):
             yield NOOP  # Let the old letter clear from the pooled image.
 
     def play(self) -> Iterator[int]:
-        """Use the ink above the dashes to tell if a guess worked."""
-        yield FIRE  # Submit A, which may already have been guessed at reset.
-        # Three- and four-letter words use the same groups.
-        length = max(4, self.revealed(self.obs).size)
-        order, groups = _GROUPS[length]
-        excluded: set[str] = set()
-        used: set[str] = set()
+        """Track the pattern by watching which blanks fill after each guess."""
+        pattern = ["_"] * len(_DASH_X)
+        remaining = _ORDER
+        dial = ascii_uppercase + " "
         current = "A"
-        ink = 0
-        for letter in order:
-            if letter in excluded:
-                continue
-            if letter != current:
-                # Already guessed letters disappear from the dial.
-                dial = "".join(
-                    c
-                    for c in ascii_uppercase + " "
-                    if c == current or c not in used
-                )
-                n = len(dial)
-                forward = (dial.index(letter) - dial.index(current)) % n
-                yield from self._dial(
-                    forward if 2 * forward <= n else forward - n
-                )
-                yield FIRE
-                yield NOOP
-            after = int(self.revealed(self.obs).sum())
-            if after > ink:
-                for group in groups.split():
-                    if letter in group:
-                        excluded.update(group)
-                ink = after
-            used.add(letter)
+        yield FIRE  # A may already have been guessed at reset.
+        while remaining:
+            yield NOOP
+            revealed = self.revealed(self.obs)
+            for i in np.flatnonzero(revealed):
+                if pattern[i] == "_":
+                    pattern[i] = current
+            word = "".join(pattern[: revealed.size])
+            # Each possible neighboring pair gets one vote.
+            clues = ""
+            for pair in _PAIRS:
+                if pair[0] + "_" in word:
+                    clues += pair[1]
+                if "_" + pair[1] in word:
+                    clues += pair[0]
+            letter = max(remaining, key=clues.count)
+            # Turn the shorter way. A guessed letter drops out once we move.
+            n = len(dial)
+            delta = (dial.index(letter) - dial.index(current) + n // 2) % n
+            yield from self._dial(delta - n // 2)
+            dial = dial.replace(current, "")
+            remaining = remaining.replace(letter, "")
             current = letter
+            yield FIRE
         yield from repeat(NOOP)
 
 
-# Lit pixels in the top five scanlines and in the whole glyph. These
-# are the 16 letters in Word Zapper's English words.
+# Identify letters we've seen in Word Zapper's English words by counting
+# lit pixels in the top five scanlines and in the whole glyph.
 _FONT = {
     (30, 74): "A",
     (27, 60): "C",
@@ -135,7 +122,8 @@ _FONT = {
     (28, 44): "T",
     (20, 62): "U",
 }
-_scroll = phase_detector((np.arange(84) + 0.5) / 0.525, 16)
+_PITCH = 8.4  # One letter every four decisions at 2.1 pixels per step.
+_scroll = phase_detector((np.arange(84) + 0.5) / _PITCH, 1)
 _ALPHABET = ascii_uppercase + " "  # The final slot is the Freebie.
 _TILE_X = np.array([18, 26, 35, 43, 51, 60])[:, None] + np.arange(6)
 
@@ -164,7 +152,6 @@ class WordZapper(JoystickSequence):
 
     def play(self) -> Iterator[int]:
         """End each word by shooting the Freebie that follows Z."""
-        self._prev = NOOP
         length = 0
         while True:
             # Each new word fills one of the blanks left by the last.
@@ -177,7 +164,7 @@ class WordZapper(JoystickSequence):
                 continue
             length = len(word)
             letters = word + " "
-            self._a = 40.0  # A starts here in the scrolling alphabet.
+            self._a = 20.5 / _PITCH  # A starts here in the scrolling alphabet.
             while np.array_equal(card[0], self.card(self.obs)[0]):
                 yield NOOP
             for i, letter in enumerate(letters):
@@ -190,37 +177,34 @@ class WordZapper(JoystickSequence):
                 ):
                     # A zap stops the scroll for half a second. The ship
                     # can still move, so line up the next shot.
-                    wait = 4 * max(0, ready - self.step)
+                    wait = self.step < ready
                     target = letters[i + 1] if wait and i < length else letter
-                    self._prev = self._aim(_ALPHABET.index(target), wait)
-                    if self._prev == FIRE:
+                    action = self._aim(_ALPHABET.index(target), wait)
+                    if action == FIRE:
                         ready = self.step + 8
-                    yield self._prev
+                    yield action
 
-    def _aim(self, letter: int, wait: int) -> int:
+    def _aim(self, letter: int, wait: bool) -> int:
         f = self.obs[-1]
-        # Follow the bright columns as the alphabet scrolls left.
+        # Track A in letter widths, even after it leaves the screen.
         phase = _scroll(np.flatnonzero(f[12:18].max(0) > 90))
-        self._a += (phase - self._a + 8) % 16 - 8
-        lap = 27 * 16
-        x = 33 + (self._a + 16 * letter - 1.5 - 33) % lap
-        u = int(0.525 * x)
-        # Zapped letters are blank until they come around again.
-        if 41 < x < 118 and f[12:18, u - 1 : u + 2].max() <= 75:
+        self._a += (phase - self._a + 0.5) % 1 - 0.5
+        lap = len(_ALPHABET) * _PITCH
+        x = 20 + ((self._a + letter) * _PITCH - 20) % lap
+        # A zapped letter leaves an empty space until the next lap.
+        u = int(x)
+        if x < 62 and f[12:18, u - 1 : u + 2].max() < 60:
             x += lap
 
-        # The hull is the longest bright streak in these lanes.
-        light = window_reduce(f[30:65].astype(np.uint16), 1, 8, np.add)
-        j, i = divmod(int(light.argmax()), light.shape[1])
-        y = (j + 30.5) / 0.4
-        turret = (i + 4) / 0.525 + 3
-        turret += 3 * ((self._prev == RIGHT) - (self._prev == LEFT))
-        # Stay between asteroid lanes.
-        if abs(y - 127) > 5:
-            return UP if y > 127 else DOWN
-        if not wait and abs(x - turret) <= 4.5 and 45 <= turret <= 109:
+        # Find the ship by its bright hull. Stay between asteroid lanes.
+        ink = (f[18:63].astype(np.int16) - 60).clip(min=0)
+        light = window_reduce(ink, 5, 9, np.add)
+        row, col = divmod(int(light.argmax()), light.shape[1])
+        ship = col + 4
+        dy = 51 - (row + 20)
+        # Aim just left of the letter as it scrolls into range.
+        aim = x - 1.5
+        if not wait and 23 <= ship <= 53 and abs(aim - ship) <= 1.5:
             return FIRE
-        intercept = min(105.0, max(48.0, x - (0 if wait else 4)))
-        if abs(intercept - turret) <= 4:
-            return NOOP
-        return RIGHT if intercept > turret else LEFT
+        dx = min(53, max(24, aim if wait else aim - 2)) - ship
+        return direction(dx if abs(dx) > 2 else 0, dy if abs(dy) > 1 else 0)

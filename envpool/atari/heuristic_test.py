@@ -1662,7 +1662,8 @@ class AtariHeuristicTest(parameterized.TestCase):
                 self.assertTrue(found.all())
                 lengths.add(found.size)
 
-        for run in play_for(player, 2000, finish, seed=5, games=3):
+        # It takes eight deals to see all three lengths with these guesses.
+        for run in play_for(player, 2000, finish, seed=5, games=8):
             self.assertEqual((run.score, run.outcome), (1, "game_over"), run)
         self.assertEqual(lengths, {4, 5, 6})
 

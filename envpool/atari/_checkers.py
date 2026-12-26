@@ -13,11 +13,12 @@
 # limitations under the License.
 
 
-"""Set up forced trades in Video Checkers."""
+"""Advance men and pursue opposing pieces in Video Checkers."""
 
 from collections.abc import Iterator
 from functools import lru_cache
 from itertools import pairwise, repeat
+from math import inf
 
 import numpy as np
 
@@ -97,30 +98,40 @@ def _turns(board: bytes, black: bool) -> dict[bytes, _Path]:
     }
 
 
-def _value(board: bytes) -> tuple[float, int]:
-    """Trade when ahead. Break ties by pursuing the most distant opponent."""
-    ours = [divmod(i, 10) for i, p in enumerate(board) if p in _US]
-    theirs = [divmod(i, 10) for i, p in enumerate(board) if p in _THEM]
-    distance = max(
-        min(max(abs(y - r), abs(x - c)) for r, c in ours) for y, x in theirs
-    )
-    black = len(ours) + board.count(_KING)
-    white = len(theirs) + board.count(_CROWN)
-    freedom = len(_turns(board, True)) - len(_turns(board, False))
-    return black / (black + white), freedom - 16 * distance
+def _value(board: bytes) -> int:
+    """Keep men near the edges and bring kings in to chase the other side."""
+    black = [divmod(i, 10) for i, p in enumerate(board) if p in _US]
+    white = [divmod(i, 10) for i, p in enumerate(board) if p in _THEM]
+
+    def points(
+        side: list[tuple[int, int]], other: list[tuple[int, int]]
+    ) -> int:
+        total = 0
+        for y, x in side:
+            edge = min(x - 1, 8 - x, y - 1, 8 - y)
+            piece = board[10 * y + x]
+            if piece in (_BLACK, _WHITE):
+                advance = 8 - y if piece == _BLACK else y - 1
+                total += 16 + advance - edge
+            else:
+                distance = min(max(abs(y - r), abs(x - c)) for r, c in other)
+                total += 25 + edge - distance
+        return total
+
+    return points(black, white) - points(white, black)
 
 
 def _score(
     board: bytes,
     black: bool,
     depth: int,
-    alpha: tuple[float, int],
-    beta: tuple[float, int] = (1.0, 0),
-) -> tuple[float, int]:
+    alpha: float,
+    beta: float = inf,
+) -> float:
     options = _turns(board, black)
     if not options:
         # Blocking White with a piece still on the board won't earn a win.
-        return float(_WHITE not in board and _CROWN not in board), 0
+        return inf if _THEM.isdisjoint(board) else -inf
     p, q, *_ = next(iter(options.values()))
     if depth <= 0 and abs(p - q) <= 11:
         return _value(board)
@@ -144,12 +155,11 @@ def _choose(board: bytes, opening: bool) -> tuple[bytes, _Path] | None:
         options = {b: m for b, m in options.items() if m[0] == _START}
     if len(options) <= 1:
         return next(iter(options.items()), None)
-    # See three plies ahead, five with ten or fewer pieces.
-    depth = 4 if 32 - board.count(0) <= 10 else 2
-    best, path = (-1.0, 0), None
+    # Include the current move in the six plies of search.
+    best, path = -inf, None
     for b, move in options.items():
-        score = _score(b, False, depth, best)
-        if score > best:
+        score = _score(b, False, 5, best)
+        if path is None or score > best:
             best = score
             path = b, move
     return path

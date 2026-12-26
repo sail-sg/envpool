@@ -1289,33 +1289,64 @@ and [game description](https://www.gamesdatabase.org/game/atari-2600/boxing)
 we read suggest cornering the opponent and alternating punches. We
 measured when to move and punch in our own games.
 
-In Video Checkers, the computer has to take a jump if it's offered.
-Once ahead, the player offers trades. It looks three moves ahead early
-on and five in the endgame, playing out forced captures from there.
-It took between 117 and 187 seconds to capture the last white piece.
-
 Wait 14 frames before taking over and try to spot your first checker.
 The flashing cursor covers it. Our player used to sit there waiting
 for a legal move. Accounting for that one man took it from 15 wins
 to 31 in the 31 no-op openings.
 
-All fresh starts in Hangman give you BROWN. Try playing again
-on the same console to see the policy narrow down a different word.
-For instance, revealing an I in a six-letter word rules out O and U
-in Game 1. We used the console's RESET switch in ALE to deal all
-128 words. The player solved every one with both controls. In CI
-it plays three words of different lengths.
-
-In [Word Zapper](https://atariage.com/manual_html_page.php?SoftwareLabelID=599),
-try spelling RANDOM. Shooting O briefly stops the alphabet from
-scrolling. Move left during that pause and you can still catch M.
-We tried it with and without this move from the same flash of the
-word. It saved 432 frames, one trip through the alphabet.
-
 To check the reading, we played until we'd seen every prompt. We
 let the player take over when each word flashed on screen. It
 spelled all 31 five- and six-letter words correctly. In CI we check
 each completed word against what the game actually showed.
+
+### What counts as a win in Video Checkers?
+
+Try this endgame on a board. Number rows from the top and columns
+from the left. White has men at (4,1) and (7,8). Black has men at
+(2,7), (5,2) and (6,3). We just finished a jump with our king at
+(8,7). Where can White go?
+
+We reached this position by ranking a blocked opponent above a
+final capture in our search. With no opening waits it came up after
+about two minutes. White never moved again. We got no point or
+game-over signal, even if we pressed FIRE every four steps from
+then until the 30-minute limit.
+
+Play the regular player from that same start. It will capture the
+last white piece. We see that capture and a point in all 122 scored
+games, after 92 to 187 seconds of play. It looks six moves ahead,
+counting both sides' moves. If the next player has to take a piece,
+it follows the exchange too.
+
+### What can I guess from one letter in Hangman?
+
+Start a game on a fresh console. Watch the second blank fill in
+when we guess R. Why do we move the dial to B next? `BR` fits
+`_R___`. `ER` would also fit, but we've already tried E.
+
+Each time a blank fills in, we write down the letter we played.
+We'll miss three times (P, C and T) before we get `BRO__`.
+Then the pair `OW` puts W first in line.
+
+When there's no clue we try letters we see more often in our games.
+Count how many of these words have an E — it'll be our first guess
+after A. BRING, BROWN, CAP, CAREER, CHOOSE, DECENT, OPAQUE, PLAY,
+PLEASE, PRETTY, QUEST and RADAR. These are from repeat games at
+all four levels. We've solved all twelve. We don't know how well
+we'd do on a new word.
+
+### Am I spelling the right word?
+
+In [Word Zapper](https://atariage.com/manual_html_page.php?SoftwareLabelID=599),
+pause when the word flashes. Take a photo of the bottom line.
+When the word is done, compare the line with your photo.
+We did this for all 366 words spelled in the score comparison.
+Every letter matched, down to the shape of the pixels.
+
+If the word is RANDOM, try moving towards M as soon as you hit O.
+A hit stops the scrolling for about half a second, but the ship can
+still move. If M slips past, you have to wait another 7.2 seconds for
+it to come around again.
 
 ### How much room have I left myself in Surround?
 
