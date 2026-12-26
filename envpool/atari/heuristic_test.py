@@ -24,7 +24,6 @@ from absl.testing import absltest, parameterized
 
 import envpool.atari.registration  # noqa: F401
 from envpool.atari._card_table import Play, table
-from envpool.atari._cubes import _OnFoot
 from envpool.atari._elevator_action import floor_number
 from envpool.atari._entombed import DIGITS
 from envpool.atari._klax import quota
@@ -1003,10 +1002,6 @@ class AtariHeuristicTest(parameterized.TestCase):
     @parameterized.named_parameters(
         *_players(
             # Require repeated payouts with each landmark on screen.
-            # Count painting rewards by cube-side color. Get to the third
-            # pyramid sooner on this 30-NOOP start. The old RGB player
-            # had over 8400 here without painting three cubes on it.
-            (Qbert, (14, 198, 2, 2), 25, 3, 3520, 8400, 18271),
             # Earn the score before eating the first dot on maze two.
             (MsPacman, (124, 173, 13, 11), 10, 2, 6800, 8700, 15393),
             include_raw=True,
@@ -1907,17 +1902,41 @@ class AtariHeuristicTest(parameterized.TestCase):
             self.assertGreaterEqual(score, 21_000)
         self.assertEqual(seas[2][:4], [*missions, 64])
 
-    def test_qbert_wait_for_the_snake(self) -> None:
-        """One more pyramid on our last life, with both discs gone."""
-        # Raw, pyramid 24. I tried all four immediate jumps, then
-        # handed control back to Qbert. He died on this board each
-        # time. Even jumping to 17 only worked after seeing the
-        # snake move from 8 to 4.
-        landings_due = ("0", "00", "001", "1020", "22210", "200100")
-        work = np.fromiter("".join(landings_due), dtype=int)
-        painter = _OnFoot(thaw=2, hop=30, beat=45)
-        self.assertEqual(painter.choose(0, 11, work, snake=8), 11)
-        self.assertEqual(painter.choose(19, 11, work, snake=4), 17)
+    @parameterized.named_parameters(_players((Qbert,), include_raw=True))
+    def test_last_cube(self, player: Qbert) -> None:
+        """Finish each board with a landing that unifies all 21 tops."""
+        row, col = np.tril_indices(6)
+        x = (78 + 12 * (2 * col - row))[:, None] + [0, 4]
+        y = (36 + 29 * row)[:, None]
+        before = after = tally = boards = 0
+        take_photo = False
+
+        def watch(info: InfoDict) -> None:
+            nonlocal before, after, tally, boards, take_photo
+            if take_photo:
+                # The avatar can cover one sample. Use either flat spot.
+                faces = info["photo"]()[y, x, 0]
+                color = np.median(faces[:, 0])
+                before, after = after, int((faces == color).any(axis=1).sum())
+            # Paint shows up a TV frame after it pays. With action repeat
+            # the whole board may have started flashing by then.
+            reward = info["reward"][0]
+            take_photo = bool(reward and reward != 100)
+            if reward:
+                tally = tally + 1 if reward == 100 else 0
+                if tally == 31:
+                    self.assertEqual((before, after), (20, 21), boards + 1)
+                    boards += 1
+
+        # On the three-frame opening, jumping straight across at the
+        # disc used to cost a life on board 20 and end the game on 22.
+        late = not (player.raw or player.continuous)
+        (episode,) = play_for(
+            player, 47_000 if late else 6_800, watch, seed=32140143
+        )
+        self.assertGreaterEqual(boards, 23 if late else 5, episode)
+        self.assertGreaterEqual(episode.score, 100_000 if late else 18_500)
+        self.assertEqual(episode.outcome, "time_limit", episode)
 
     def test_break_the_bank(self) -> None:
         """Place the bet that used to get stuck six chips from winning."""

@@ -363,6 +363,44 @@ Watch it coast to 67, 64, 63, 62. See how the distance to rest roughly
 halves each frame? This supports the model. I haven't traced the
 original source of every constant in this older controller.
 
+## Did I miss the last cube?
+
+Look at the floor of the pyramid. There are six cubes. Then five in
+the next row, and so on, for 21 tops altogether. On board 13 you can
+finish the board without ever seeing all 21 blue in a gray observation.
+
+![Close-ups of the summit at game frames 20,692 (cyan), 20,693 (blue) and 20,696 (purple)](last-cube.png)
+
+These three photos come from the gray player’s zero-wait game. It
+earns 25 at frame 20,692. Its next observation is at 20,696, just as
+the tally flashes the tops purple. In between, the summit turns the
+same blue as the other twenty.
+
+Try counting on the first board. If a foot covers the middle of a
+face, check a pixel to its right. Watch for the last hop that takes
+you from 20 matching tops to 21. You should get 25 and then 31
+payments of 100. When I let go of the joystick 44 game frames before
+the paint reward on the seed-0 opening, I got to the same time with
+20 matching tops and 800 points. Completing the jump gave me 3,925.
+
+```sh
+python examples/heuristic Qbert-v5 --seed 0 --raw --episodes 1
+```
+
+In this game you can count 34 boards and 153,750 points. The player
+uses short routes to paint the bottom rows of the early boards.
+Watch the peak the second time the player appears there. How much
+of the head is still visible one decision later? It’s enough to tell
+how late the picture is. That can change which route to take or
+whether to wait half a hop at a crossing.
+
+With RGB the player sees the summit arrival frame, uses two
+neighboring pictures to pick up flickering enemies, and holds the
+button between decisions. After that opening it decides every four
+frames. It can still get cornered by the snake.
+
+See [what went into this player](atari_sources.md#what-can-i-check-on-the-screen).
+
 ## Does every pyramid pay 10,000?
 
 Watch the score as you leave the third treasury. Each gem paid

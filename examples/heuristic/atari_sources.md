@@ -100,6 +100,21 @@ internals. I’ve stopped doing that. I should have disclosed those influences a
 The [pull request](https://github.com/sail-sg/envpool/pull/462)
 tracks which scores we've checked again with the new players.
 
+- In **Q*bert**, [look at the summit between two observations](atari.md#did-i-miss-the-last-cube).
+  A hop lasts about 30 game frames. Hopping out and back told us when
+  the next visit would finish a color and when it would undo it. On
+  later boards the player uses those counts to plan a path to the
+  disc. I kept the different early sweeps after trying to use the same
+  one on every opening. Arriving a frame too late for a jump can cost
+  five frames, enough for an enemy to meet you on the next cube.
+  Two bits of the superseded tests turned up during integration.
+  A linter printed an obsolete import name after the new player had
+  cleared 29 boards. Later, checking River Raid turned up an old
+  Q*bert comment about counting boards by their side colors and part
+  of an old score. By then the 34-board recording and tests that
+  count painted tops were finished. Neither influenced the moves or
+  the grading.
+
 ## Earlier use of game internals
 
 | Game | What I used them for |
