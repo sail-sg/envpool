@@ -368,7 +368,8 @@ Derive the strategy from your own games. If you need a map, explore and
 draw it yourself. Limit external research to task rules and score references.
 If you encounter a solution or a hint, record the source at the time.
 In the PR, say what it gave away and which decisions it influenced,
-even if you later work them out yourself.
+even if you later work them out yourself. Include hints from neighboring
+tests. When you replace a player, measure its scores anew.
 
 You can build your own model, for example by measuring how far a player
 moves after each action. Check its predictions against observations, rewards
@@ -394,6 +395,8 @@ A pass appears one game frame after you earn it, so count a last-frame pass.
 Check what reaches the observation, too. A pooled digit can retain
 strokes from the previous score. The [Pitfall II example](examples/heuristic/atari.md#did-i-get-the-last-10000-in-pitfall-ii)
 uses a digit seen earlier in the episode to check the winning frame.
+Watch for progress even when the reward is zero. Saving only scoring
+frames missed [two of seven Earthworld clues](examples/heuristic/atari.md#why-do-seven-earthworld-clues-pay-five-points).
 If a counter wraps, report both the unmodified episode return and
 actual progress verified on screen (e.g. sections cleared in Entombed).
 

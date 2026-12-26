@@ -4,11 +4,9 @@ Try [Skiing](#did-my-agent-just-beat-the-skiing-record) first. You can
 time a race, see which gates the skier turned for, and grade your own
 agent from its finish photo.
 
-A walkthrough gave us the Earthworld item placements. A map helped us
-find the exits in H.E.R.O. If you're planning to try either puzzle
-yourself, the routes below give away the answers.
-[See what the sources gave away](atari_sources.md), including where
-we used game internals and which choices we can’t yet account for.
+How did I find the moves? The [development sources](atari_sources.md)
+include the hints I encountered, what they influenced, and what I
+could reproduce by playing from a new game.
 
 In the last minute of one game of Montezuma's Revenge, the default
 player took the lead in the 24th treasury. The player on raw frames
@@ -43,12 +41,9 @@ At runtime the players receive just the observation and the episode step.
 You can check their scores and milestones from the screens, rewards, lives
 and end flags. Try [playing a matched pair](#replay-the-same-opening).
 
-Some players had help during development. For instance, when the
-Earthworld player carries the ring to Aquarius, we know it belongs
-there from a published solution. In the rapids the player watches
-the rafts go by to decide when to jump. We've
-[listed outside sources and the moves they influenced](https://github.com/sail-sg/envpool/pull/462#user-content-strategy-sources),
-including earlier use of emulator internals. That audit is ongoing.
+In [Earthworld](#why-do-seven-earthworld-clues-pay-five-points)
+you can reproduce two of the puzzles before earning a single point.
+I’m still looking for the ending.
 
 ## How do I know I cleared the maze?
 
@@ -1486,40 +1481,44 @@ The previous player had also cleared the gallery on every start
 shot sequences in qualifying without an improvement before we
 learned to make better use of the spare bullets. These scores
 don’t establish a ceiling.
-## I've earned every point. Have I found the sword?
 
-Your return just reached 26. Two steps later you can read **17-3**.
-Where's the sword?
-
-![The first ten clues with their payouts. At 8:53 the player who
-released the stick is still on 17-3. The other player has seen 47-5
-and picked up the sword. It's circled on the shelf and then in the
-green bag.](last-page.png)
-
-Try this on Linux x86-64 at seed 32,140,124. Play two copies of
-`Earthworld-v5` up to and including the last point (decision 6,700).
-Give one copy NOOP from then on. Every reward, life count and end
-flag still agrees through decision 27,000, when both games time out.
-Only one of you gets to take the sword home.
-
-We started with [a published solution](https://www.ataricompendium.com/archives/articles/swordquest_archive_of_adventure/swordquest_earthworld_solution.html).
-It gives away which items to leave in which rooms. What if you take
-the dagger away after seeing 8-4? You can still get 25-6. You can
-also visit the clues out of order. Look how early 37-5 shows up in
-the photos.
-
-[Our route](../../envpool/atari/_earthworld.py) takes three trips across
-the river. On this opening, the sword reaches your bag at decision
-7,988. The [previous player](https://github.com/sail-sg/envpool/blob/9a335191/envpool/atari/_earthworld.py)
-needed another 3,292 decisions. That's 3 minutes and 39 seconds of
-game time. The captions show time since reset returned.
-
-The CI test reads all eleven [clues](https://gamefaqs.gamespot.com/atari2600/585196-swordquest-earthworld/faqs/8428)
-from the TV and looks for the blade and crossguard in your bag.
+## Why do seven Earthworld clues pay five points?
 
 ```sh
-bazel test //envpool/atari:heuristic_test --test_filter='*warriors_sword*'
+python -m examples.heuristic Earthworld-v5 --episodes 1 --atari-steps 4000
 ```
+
+Watch the middle of the screen as you leave a room. The rainbow page
+usually shows two numbers. On the fifth point you'll recognize two
+objects from your inventory there. I missed the next two pages at
+first because I was saving a photo only when I scored.
+
+You can try those two puzzles right at the start. Use the shelves to
+identify the pieces. Count from 0 across the top row. On the third
+row, skip the door and zodiac sign to reach pieces 12 to 14.
+
+| Where to leave the pieces | What you'll read | Reward |
+| --- | --- | ---: |
+| Leave 12 in Scorpio, 13 in Libra and 14 in Virgo | `5 3` | 0 |
+| After reading that page, leave 11 in Taurus and both 0 and 9 in Aries | `27 2` | 0 |
+
+Walk through a door after the last drop. Any of the six orders works
+for the second puzzle. Leave out one piece, or skip reading the first
+page, and the same walk doesn't produce `27 2`.
+
+Watch the river crossing in Aquarius. Before jumping, the player
+compares two views of each current to see how far the rafts will
+move while it's in the air.
+
+The test recognizes the pictures from the pockets and the numbers
+from earlier clues in the same game. Try omitting the player's final
+trade. You'll still get five points, and the test will tell you it
+saw only six pages.
+
+The [source notes](atari_sources.md) document a previous player that
+used a walkthrough. I started over from the opening room. This route
+earns five points on every opening tested. After page seven the player
+waits in the next room until time runs out. I haven't found the ending.
 
 ## Where should I stand on set point?
 

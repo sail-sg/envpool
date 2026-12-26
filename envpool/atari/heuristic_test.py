@@ -1122,47 +1122,49 @@ class AtariHeuristicTest(parameterized.TestCase):
         check_heuristic(player, (31, 1590), extra_resets=1, check_render=judge)
 
     @parameterized.named_parameters(_players((Earthworld,), noop_max=0))
-    def test_warriors_sword(self, player: Earthworld) -> None:
-        """Read every clue, then look in the bag for the prize."""
-        # Page and panel in the comic. One clue pictures food and
-        # a dagger. Three clues (53, 272 and 475) pay no reward.
-        missing = set("164 84 256 133 53 272 fd 173 375 154 475".split())
-        glyphs = {
-            "7e62020408181800": "7",
-            "0705052555a75700": "f",
-            "f840000000000000": "d",
-        }
-        claimed = False
+    def test_read_seven_clues(self, player: Earthworld) -> None:
+        """Two pages give no reward. Read them using digits from earlier pages."""
+        pocket: set[bytes] = set()
+        pages: list[list[bytes]] = []
+        payments = []
 
-        def read(info: InfoDict) -> None:
-            nonlocal claimed
-            if claimed:
+        def watch(info: InfoDict) -> None:
+            if reward := info["reward"][0]:
+                payments.append(reward)
+            # A clue stays up for two seconds. Sample every 64 TV frames.
+            if info["elapsed_step"][0] % 16:
                 return
-            p = info["screen"][-1]
-            if missing:
-                if p[4, 4] != p[5, 4]:
-                    top = 87  # Read the panel between the rainbow stripes.
-                elif not p[77, 4]:
-                    top = 187  # The final clue is below the sword.
-                else:
-                    return
-                strip = info["photo"]()[top : top + 8]
-                ink = np.any(strip != strip[:, 15:16], axis=2)
-                words = read_display(ink, 0, 55, 63, 95, extra=glyphs)
-                missing.discard(words.replace(" ", ""))
-            else:
-                # Eight rows of blade, the crossguard, then the grip.
-                bag = info["photo"]()[180:192]
-                ink = np.any(bag[:, 38:43] != bag[:, 15:16], axis=2)
-                held = np.packbits(ink, axis=1).tobytes()
-                claimed = held == b"\x20" * 8 + b"\x70\xf8\x20\x20"
+            photo = info["photo"]()
+            if len(payments) < 5:
+                ink = (photo[180:192] == 0).all(axis=-1)
+                for x in range(37, 118, 16):
+                    symbol = ink[:, x : x + 8]
+                    if symbol.any() and not symbol.all():
+                        pocket.add(symbol.tobytes())
+            # A rainbow spans a clue page, even through the text.
+            screen = info["screen"][-1, 4:64]
+            if (
+                np.array_equal(screen[:, 1], screen[:, -2])
+                and np.unique(screen[:, 1]).size > 16
+            ):
+                band = photo[82:94]
+                ink = np.any(band != band[:, 3:4], axis=-1)
+                if ink[:, 95:103].any():
+                    page = [ink[:, x : x + 8].tobytes() for x in (55, 63, 95)]
+                    if page not in pages:
+                        pages.append(page)
 
-        # The continuous start waits four frames. The cursor can move
-        # to another slot without changing the four images we see.
-        (run,) = play_for(player, 41000, read, seed=12438)
-        self.assertEmpty(missing, run)
-        self.assertTrue(claimed, run)
-        self.assertEqual((run.score, run.outcome), (26, "time_limit"), run)
+        (run,) = play_for(player, 13200, watch)
+        self.assertEqual(run.outcome, "time_limit")
+        self.assertEqual(payments, [1] * 5)
+        self.assertEqual(run.score, 5)
+        self.assertEqual(len(pages), 7)
+        self.assertNotEqual(pages[4][0], pages[4][2])
+        self.assertLessEqual({pages[4][0], pages[4][2]}, pocket)
+        two, five, _ = pages[2]  # 25  6
+        three = pages[3][2]  # 13  3
+        self.assertEqual(pages[5][1:], [five, three])
+        self.assertEqual(pages[6][::2], [two, two])  # Both twos in 27  2
 
     @parameterized.named_parameters(_players((Enduro,), include_raw=True))
     def test_enduro(self, player: Enduro) -> None:

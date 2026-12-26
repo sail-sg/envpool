@@ -1,7 +1,7 @@
 # Where did the Atari strategies come from?
 
-If you want to explore Earthworld on your own, stop before the
-[routes](#puzzles-and-routes). Some of the sources give away the solution.
+This page records which sources influenced the strategies. For the
+openings and scores, see [the Atari examples](atari.md).
 
 All of [these players](atari.md) use only their screen, the step
 number and their own history during a game. During development I
@@ -114,7 +114,7 @@ tracks which scores we've checked again with the new players.
 
 | Game | What the source gave away | What I tried in play |
 | --- | --- | --- |
-| Earthworld | [Item placements][items] and [a delivery route][route]. | Built the raft controller and saw all eleven clues and the prize. |
+| Earthworld | The previous player used a published solution to decide where to put the objects. See the [original disclosure](https://github.com/sail-sg/envpool/blob/c81d104a/examples/heuristic/atari_sources.md) for the sources. | I discarded that route. Walking from the first room, I drew the exits, numbered the objects by shelf position and tried new placements. Omitting a piece and changing the order let me check the [two pages that pay zero](atari.md#why-do-seven-earthworld-clues-pay-five-points). |
 | Private Eye | The [booklet map][streets] shaped even my later route. | Photographed both streets and tried every window with and without a jump. On Linux, seed 8347, watching the wheels leave the road scored 100,800. Treating a narrow image of the car as a turn scored 100. |
 | Pitfall | [When to take the underground shortcut][shortcut], including the rolling-log landmark. | Tried a different westbound route. |
 | Pitfall II | [Room-by-room directions][rooms] and [a runner's account][runner], including a shortcut after a rescue. | [Checked when the final 10,000 paid out](atari.md#did-i-get-the-last-10000-in-pitfall-ii). |
@@ -157,8 +157,6 @@ I can't always tell whether it changed a move.
 - In **Assault** I looked up [the ending][ending] after we'd seen we could still score after the planes stopped coming.
 - In **Asteroids** I only saw video titles.
 
-[items]: https://www.ataricompendium.com/archives/articles/swordquest_archive_of_adventure/swordquest_earthworld_solution.html
-[route]: https://gamefaqs.gamespot.com/atari2600/585196-swordquest-earthworld/faqs/8428
 [streets]: https://www.digitpress.com/library/manuals/atari2600/private%20eye.pdf#page=2
 [shortcut]: https://forums.atari.io/topic/509-pitfall-walkthrough-kill-screen/
 [rooms]: https://atariage.com/2600/archives/strategy_pitfall2_tips.html
