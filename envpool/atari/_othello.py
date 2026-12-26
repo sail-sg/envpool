@@ -55,7 +55,7 @@ def _turns(board: bytes, player: int) -> dict[bytes, int]:
     for i, color in enumerate(board):
         if color != _EMPTY:
             continue
-        flips = []
+        flips: list[int] = []
         for d in _RAYS:
             end = i + d
             while board[end] == opponent:
