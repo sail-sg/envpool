@@ -1015,6 +1015,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             # Require repeated payouts with each landmark on screen.
             # Earn the score before eating the first dot on maze two.
             (MsPacman, (124, 173, 13, 11), 10, 2, 6800, 8700, 15393),
+            noop_max=30,
             include_raw=True,
         ),
         *_players(
@@ -1036,18 +1037,22 @@ class AtariHeuristicTest(parameterized.TestCase):
         boards: Counter[bytes] = Counter()
         before_second = 0.0
 
-        check_first_dot = isinstance(policy, MsPacman) and policy.raw
-        if check_first_dot:
-            # After five NOOPs the ghost covers a corridor. We used to lose
-            # a life before eating even one dot.
+        lives = 0
+        maze = isinstance(policy, MsPacman)
+        if maze and policy.raw:
+            # The ghost covers a corridor after five NOOPs. We used to
+            # lose a life before eating even one dot on this start.
             policy.env_options = dict(policy.env_options, noop_max=30)
-            seed, score = 29115, 11500
+            seed, score, frames = 29115, 11500, 6800
+        elif maze and not policy.continuous:
+            # Two NOOPs and no FIRE. We used to lose two lives before
+            # we got to 10,000 for the extra life on maze two.
+            seed, score, frames = 32140108, 4300, 8800
 
         def watch(info: InfoDict) -> None:
-            nonlocal before_second
+            nonlocal before_second, lives
             reward = info["reward"][0]
-            if check_first_dot and not boards:
-                self.assertGreaterEqual(info["lives"][0], 3)
+            lives = int(info["lives"][0])
             if reward == payout:
                 view = _patch(info["screen"], *landmark)
                 if view.any():
@@ -1059,9 +1064,13 @@ class AtariHeuristicTest(parameterized.TestCase):
         self.assertGreaterEqual(
             sum(n >= 3 for n in boards.values()), screens, episode
         )
-        if isinstance(policy, MsPacman):
-            # Later points on map two can hide a missed 1,600-point ghost.
+        if maze:
+            # Points from maze two can hide a missed 1,600-point ghost
+            # on maze one. Also check we haven't lost any lives.
             self.assertGreaterEqual(before_second, score, episode)
+            self.assertEqual(lives, 3 + (episode.score >= 10_000), episode)
+            if not policy.continuous:
+                self.assertGreaterEqual(episode.score, 10_000)
         self.assertGreaterEqual(episode.score, score)
         self.assertEqual(episode.outcome, "time_limit", episode)
 

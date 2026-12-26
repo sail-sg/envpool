@@ -298,7 +298,10 @@ class MsPacman(Atari):
             vx, vy = ((0, -1), (1, 0), (0, 1), (-1, 0))[int(h)]
             dx, dy = ((self._x - x + 80) % 160 - 80) * 1.5, self._y - y
             ahead = dx * vx + dy * vy
-            if not (0 < ahead < 60 and abs(dx * vy - dy * vx) <= 7):
+            # If we're running at one another, two more tiles can
+            # disappear during the gap between clear sightings.
+            look = 84 if (self._heading + 2) % 4 == h else 60
+            if not (0 < ahead < look and abs(dx * vy - dy * vx) <= 7):
                 continue
             if color in seen[:, 2]:
                 continue
@@ -311,6 +314,20 @@ class MsPacman(Atari):
                 cx = (x + u[trail].mean() / 1.5) % 160
                 cy = y + v[trail].mean()
                 seen = np.vstack([seen, [cx, cy, color]])
+        # Dots can hide the cyan ghost's stripe. If we've lost its
+        # trail on the top street, try to spot it from the few pixels
+        # showing through. Require a single cluster, away from us.
+        cyan = _GRAY[2]
+        if (
+            self._y < _Y[0] + 60
+            and cyan not in seen[:, 2]
+            and cyan not in self._movers[:, 2]
+        ):
+            cols = np.nonzero((f[:5] == cyan) & (self._backdrop[:5] != cyan))[1]
+            if cols.size and np.ptp(cols) <= 5:
+                x = self._xs[cols].mean()
+                if 11 < 1.5 * abs(self._x - x) + abs(self._y - _Y[0]) < 60:
+                    seen = np.vstack([seen, [x, _Y[0], cyan]])
         return seen
 
     def _track(self, f: np.ndarray) -> None:
@@ -378,7 +395,7 @@ class MsPacman(Atari):
     finish = 0.02
     inertia = 2.0
 
-    def _plan(self, last_life: bool) -> int:
+    def _plan(self, spares: int) -> int:
         maze = self._maze
         assert maze is not None
         prize = self._movers[:, 2] >= _FRUIT
@@ -427,10 +444,32 @@ class MsPacman(Atari):
             encounter = maze.encounters(
                 tiles, moves, edges[:-1], used[:-1], reverse
             )
-            scared = lit | (
-                blue[:, None, None]
-                & (encounter_time < self.frightened + self._powered - self._now)
+            still_blue = blue[:, None, None] & (
+                encounter_time < self.frightened + self._powered - self._now
             )
+            if self.raw:
+                # A ghost can beat us to a pill. Five frames before we
+                # expect to eat it, we'd still be between the last dot
+                # and the pill. Check both ends of that stretch. Count
+                # only ghosts that could already hurt us at that point.
+                route, leg = np.nonzero(pill & (encounter_time <= 46))
+                if route.size:
+                    aisle = paths[route, leg]
+                    ends = maze.dest[
+                        np.column_stack([maze.reverse[aisle], aisle])
+                    ]
+                    before = moves[:, route, leg, None] - 5 * speed
+                    overlap = maze.encounters(
+                        ends, before, edges[:-1], used[:-1], reverse
+                    ).mean(2)
+                    danger = (
+                        overlap * ~still_blue[:, route, leg] * _DISCOUNT[leg]
+                    )
+                    np.subtract.at(
+                        merit, route, self.risk * 0.9 * danger.sum(0)
+                    )
+
+            scared = lit | still_blue
             risk = np.maximum.accumulate(encounter * ~scared, axis=2)
             alive = np.prod(1 - risk, axis=0)
             chance = encounter * _DISCOUNT
@@ -446,11 +485,16 @@ class MsPacman(Atari):
                 reach = (1 - left / (self.frightened * 0.5)).clip(0, 1)
                 nearby = (1 + reach).prod(2) - 1
                 merit += 2 * (nearby * pill * alive * _DISCOUNT).max(1)
-            hunt = 100 if self.raw else 115
-            if last_life:
+            if not spares:
                 hunt = 2
+                penalty = 100.0 if self.raw else 80.0
+            elif self.raw and spares == 1:
+                hunt, penalty = 1, 25.0
+            else:
+                hunt = 100 if self.raw or spares == 1 else 115
+                penalty = self.risk
             merit += hunt * (np.prod(1 + caught, axis=0) - 1)
-            merit -= self.risk * (~scared * chance).max(2).sum(0)
+            merit -= penalty * (~scared * chance).max(2).sum(0)
 
         if prize.any():
             # Aim for an interception while the banana is on its
@@ -488,10 +532,11 @@ class MsPacman(Atari):
             after = (cost[left] * remaining).sum(1)
             merit += 0.65 * (before - after) * alive[:, -1]
             closest = np.where(remaining, maze.dist[tiles[:, -1]], _INF).min(1)
+            urgency = self.finish if self.raw or spares else 0
             merit += np.where(
                 closest == _INF,
                 alive[:, -1] * (100 if self.raw else 105),
-                -self.finish * closest,
+                -urgency * closest,
             )
         if not self.raw:
             # After requesting a turn we may still be facing the
@@ -499,10 +544,10 @@ class MsPacman(Atari):
             direction = maze.heading[paths[:, 0]]
             merit += (direction == _DIRS.index(self._cmd)) * alive[:, 1]
         merit += self.inertia * (paths[:, 0] == edge)
-        if last_life:
+        if not spares:
             # If we survive this route, we get to keep eating.
             # Value that chance at another 20 dots.
-            merit += 20 * alive[:, -1]
+            merit += (20 if self.raw else 25) * alive[:, -1]
         chosen = int(merit.argmax())
         if approach is not None and pill[chosen, :2].any():
             first = pill[chosen].argmax()
@@ -563,7 +608,10 @@ class MsPacman(Atari):
         # One decision per four TV frames from her first reliable
         # movement keeps turns independent of the wait at spawn.
         if self._now and self._now % 4 == 0:
-            # In RGB we can see the spare-life icon below the maze.
-            last_life = self.raw and int(obs[0, 180, 16]) < 100
-            self._cmd = self._plan(last_life)
+            # Look for the first two spare lives below the maze.
+            strip = obs[0 if self.raw else -1, round(180 * self._sy)]
+            spares = sum(
+                int(strip[round(x * self._sx)]) >= 40 for x in (16, 32)
+            )
+            self._cmd = self._plan(spares)
         return self._cmd
