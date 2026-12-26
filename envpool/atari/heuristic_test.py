@@ -1145,7 +1145,8 @@ class AtariHeuristicTest(parameterized.TestCase):
     def test_read_seven_clues(self, player: Earthworld) -> None:
         """Two pages give no reward. Read them using digits from earlier pages."""
         pocket: set[bytes] = set()
-        pages: list[list[bytes]] = []
+        paid: list[list[bytes]] = []
+        free: list[list[bytes]] = []
         payments = []
 
         def watch(info: InfoDict) -> None:
@@ -1171,20 +1172,24 @@ class AtariHeuristicTest(parameterized.TestCase):
                 ink = np.any(band != band[:, 3:4], axis=-1)
                 if ink[:, 95:103].any():
                     page = [ink[:, x : x + 8].tobytes() for x in (55, 63, 95)]
-                    if page not in pages:
-                        pages.append(page)
+                    if page not in paid and page not in free:
+                        if len(payments) > len(paid):
+                            paid.append(page)
+                        else:
+                            free.append(page)
 
-        (run,) = play_for(player, 13200, watch)
+        (run,) = play_for(player, 10_600, watch)
         self.assertEqual(run.outcome, "time_limit")
         self.assertEqual(payments, [1] * 5)
         self.assertEqual(run.score, 5)
-        self.assertEqual(len(pages), 7)
-        self.assertNotEqual(pages[4][0], pages[4][2])
-        self.assertLessEqual({pages[4][0], pages[4][2]}, pocket)
-        two, five, _ = pages[2]  # 25  6
-        three = pages[3][2]  # 13  3
-        self.assertEqual(pages[5][1:], [five, three])
-        self.assertEqual(pages[6][::2], [two, two])  # Both twos in 27  2
+        self.assertEqual(len(paid), 5)
+        self.assertEqual(len(free), 2)
+        self.assertNotEqual(paid[4][0], paid[4][2])
+        self.assertLessEqual({paid[4][0], paid[4][2]}, pocket)
+        two, five, _ = paid[2]  # 25  6
+        three = paid[3][2]  # 13  3
+        self.assertEqual(free[0][1:], [five, three])
+        self.assertEqual(free[1][::2], [two, two])  # Both twos in 27  2
 
     @parameterized.named_parameters(_players((Enduro,), include_raw=True))
     def test_enduro(self, player: Enduro) -> None:

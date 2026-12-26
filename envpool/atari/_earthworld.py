@@ -35,27 +35,26 @@ from envpool.atari._controller import (
 # shelves: six per row, skipping the exit and the sign on the last row.
 # Each visit lists the room, deposits, and pickups. Keep 6 until 3 reaches
 # its destination to avoid being teleported. Carrying 8 opens the side
-# doors and spares us the moving walls in room 1.
+# doors and spares us the moving walls in room 1. Deliver 9 to room 6
+# first, then collect it on the way back for the last unscored page.
 _TOUR = (
-    (0, (), (6,)),
     (2, (13,), (7,)),
+    (3, (11,), (14,)),
     (8, (), (10,)),
     (9, (), (1,)),
-    (7, (7, 10), (8, 9)),
-    (6, (9,), ()),
+    (7, (7, 10), (9, 8)),
+    (0, (14,), (6,)),
     (1, (4,), (12,)),
-    (4, (12,), (5, 0)),
-    (10, (5,), (3,)),
-    (3, (11, 3, 6), (14,)),
-    (5, (0,), ()),
-    (3, (), (11,)),
     (2, (), (13,)),
-    (0, (14,), ()),
+    (10, (12,), (3,)),
     (11, (13,), ()),
-    (4, (11,), (12,)),
+    (10, (), (12,)),
+    (3, (3, 6), (11,)),
+    (4, (11, 12), (5, 0)),
+    (6, (9,), ()),
+    (10, (5,), ()),
     (6, (), (9,)),
-    (10, (12,), ()),
-    (5, (9,), ()),
+    (5, (0, 9), ()),
 )
 
 _FLOOR = (110, 98, 167, 125, 129, 193, 137, 107, 181, 214, 107, 157)
@@ -81,7 +80,7 @@ def _marked(p: np.ndarray, index: int) -> bool:
     return bool(p[y - 2 : y + 3, x - 2 : x + 3].min() < p[y, 1])
 
 
-def _jump(old: np.ndarray, p: np.ndarray) -> bool:
+def _jump(old: np.ndarray, p: np.ndarray, early: bool) -> bool:
     # The currents alternate in direction, but their speeds change.
     def flow(k: int) -> float:
         sign = 1 - 2 * (k % 2)
@@ -91,35 +90,38 @@ def _jump(old: np.ndarray, p: np.ndarray) -> bool:
         loss = np.count_nonzero(before[_ALIGN] != now, axis=1)
         return float(sign * loss.argmin() / _WINDOW)
 
-    # Only the adventurer reaches the gaps between rafts. In a two-step
-    # hop he drifts for about 1.85 steps before the new current takes over.
+    # The gaps between rafts show the adventurer alone. Two steps
+    # after a jump pooling can show both the old and the new row.
     y, x = np.nonzero(p[62:13:-4] > 40)
-    if not y.size:
+    if not y.size or (early and y[-1] - y[0] < 2):
         return False
-    lane = int(y[0])
-    speed = flow(lane - 1) if lane else 0
-    landing = float(x[y == lane].mean()) + 1.85 * speed
+    lane = int(y[0]) + int(early)
+    if lane == 0:
+        # The right-moving raft passes the player's left foot.
+        return bool(p[60, 41] < 80 < p[60, 44])
+    # Most of the two-step hop follows the raft we just left.
+    landing = float(x[y == lane].mean()) + 1.85 * flow(lane - 1)
     if lane == 12:
         return 43.5 <= landing <= 47.5
     dx = flow(lane)
-    # Leave room for a jump from the last leftward raft to the fixed dock.
-    if lane == 11 and landing + 2.5 * dx < 43.5:
-        return False
     row = p[60 - 4 * lane]
     aim = landing - 2 * dx
-    if not 0 <= aim < 83:
+    if not 0 <= round(aim) < row.size:
         return False
-    if lane:
-        solid = np.flatnonzero((row >= 145) & (row <= 150))
-        return bool(
-            74 <= row[round(aim)] <= 150 or (np.abs(solid - aim) <= 0.75).any()
-        )
-    if not 145 <= row[round(aim)] <= 150:
+    solid = np.flatnonzero(row == 148)
+    if not (80 <= row[round(aim)] <= 150 or (np.abs(solid - aim) <= 1).any()):
         return False
+    if lane == 11:
+        return landing + 2 * dx >= 43.5
 
-    # Leave when the second row is about to wrap left and the third
-    # is crossing midstream. That lets us ride right before turning back.
-    return bool((p[56, :21] == 148).any() and (p[52, 31:53] == 148).any())
+    # Look one jump further. Allow some drift at both edges so we
+    # don't get carried off screen before we can make that jump.
+    wait = np.arange(42)
+    after = landing + (wait + 2) * dx
+    source = np.rint(after - (wait + 4) * flow(lane + 1)).astype(int)
+    raft = p[56 - 4 * lane, source % 84]
+    keep = (after >= 12) & (after < 72)
+    return bool((keep & (raft > 80) & (raft <= 150)).any())
 
 
 class Earthworld(JoystickSequence):
@@ -142,34 +144,36 @@ class Earthworld(JoystickSequence):
             room = (self.here + (stride if forward else -stride)) % 12
             while _hall(self.obs[-1]):
                 yield button
-            # Wait out the tunnel. FIRE turns the striped clue pages.
+            # Hold FIRE in the tunnel to turn any arriving clue pages.
             # Rooms 7 and 10 have the same gray, so track the door too.
             while (
                 not _hall(self.obs[-1]) or self.obs[-1, 20, 21] != _FLOOR[room]
             ):
-                yield (
-                    FIRE if np.unique(self.obs[-1, 4:64, 1]).size > 7 else NOOP
-                )
+                yield FIRE
             self.here = room
 
     def _enter(self) -> Iterator[int]:
         while _hall(self.obs[-1]):
             yield FIRE
         history: deque[np.ndarray] = deque(maxlen=_WINDOW)
-        ready = self.step + _WINDOW
+        ready = self.step
         while not _card(self.obs[-1]):
             if self.here != 7:
                 yield UP
                 continue
             p = self.obs[-1]
-            jump = self.step >= ready and _jump(history[0], p)
+            jump = (
+                len(history) == _WINDOW
+                and self.step >= ready
+                and _jump(history[0], p, self.step == ready)
+            )
             history.append(p.copy())
             if jump:
-                ready = self.step + 3
+                ready = self.step + 2
             yield UP if jump else NOOP
         # The shelves appear before they accept direction changes. This
         # pause is longer after the river crossing.
-        yield from repeat(NOOP, 75 if self.here == 7 else 16)
+        yield from repeat(NOOP, 58 if self.here == 7 else 15)
 
     def _trade(
         self, drop: tuple[int, ...], take: tuple[int, ...]
