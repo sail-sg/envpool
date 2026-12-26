@@ -1194,8 +1194,8 @@ default reset, the mean is **261.67 ± 4.99**.
 | Human Cannonball | 7 | Hits every shot it gets to aim |
 | Freeway | 34 | Completes 34 trips with no visible knockback |
 | Boxing | +100 | Scores a 100–0 knockout in under 16 seconds |
-| Surround | +10 | Wins all ten rounds |
-| Othello | +64 | Ends with a white disc on every square |
+| [Surround](#how-much-room-have-i-left-myself-in-surround) | +10 | Wins all ten rounds |
+| [Othello](#why-did-i-play-b3-in-othello) | +64 | Ends with a white disc on every square |
 | Video Checkers | +1 | Takes every white piece |
 | Hangman | +1 | Fills in every blank |
 | Word Zapper | 3 | Correctly spells all three words from memory |
@@ -1289,18 +1289,6 @@ and [game description](https://www.gamesdatabase.org/game/atari-2600/boxing)
 we read suggest cornering the opponent and alternating punches. We
 measured when to move and punch in our own games.
 
-In Surround, drawing a line from wall to wall puts the players
-on separate sides. We take one more step into the opponent's
-territory whenever we can still get to the end of that line
-first. The regular test includes a second reset where our
-previous strategy boxed itself in and conceded a point.
-
-The Othello player looks one move ahead. For each place it could put
-a white disc, it counts the legal replies. It penalizes moves that
-give Black a corner or leave its own discs exposed. To see when the
-computer has finished a turn it watches for the board to match one of
-the legal replies, down to the last flipped disc.
-
 In Video Checkers, the computer has to take a jump if it's offered.
 Once ahead, the player offers trades. It looks three moves ahead early
 on and five in the endgame, playing out forced captures from there.
@@ -1328,6 +1316,47 @@ To check the reading, we played until we'd seen every prompt. We
 let the player take over when each word flashed on screen. It
 spelled all 31 five- and six-letter words correctly. In CI we check
 each completed word against what the game actually showed.
+
+### How much room have I left myself in Surround?
+
+Start with one NOOP and the default opening buttons. Look at frame
+3,550 in round two. We're against the bottom wall. Left takes
+us toward red. Count the squares each of us could reach first
+if I took that turn. Give ties to red.
+
+| Turn | Ours | Red's | Who scored the next point? |
+| --- | ---: | ---: | --- |
+| Right | 287 | 214 | Us, at frame 5,123 |
+| Left | 3 | 498 | Red, at frame 4,088 |
+
+I played that opening twice, taking each turn, then handing control
+back to the player once the head moved. Frames are as in
+[Replay the same opening](#replay-the-same-opening). The player
+counts territory on every change of the trails. Once it has
+twice as much space as red, it starts steering to close red in.
+
+### Why did I play B3 in Othello?
+
+Open with 16 NOOPs and play. Try again with zero, both times
+without automatic FIRE. Read A1 at the top left.
+
+| Opening | Us | Black | Us | Black | Us |
+| --- | --- | --- | --- | --- | --- |
+| 16 | D3 | C3 | C4 | C5 | **B3** |
+| 0 | D3 | C3 | C4 | E3 | **C2** |
+
+Either way, the last disc flips and the board is all white.
+The player searches for such a line each time it sees a finished
+board. It prefers to force Black's hand, including cases where
+two likely replies leave mirror images. To see when Black has
+finished, it waits for the board to match a legal reply down to
+the last flipped disc.
+
+I [estimated which squares Black likes](atari_sources.md#what-can-i-check-on-the-screen)
+by playing it. The search can miss a win, both because of that
+estimate and because it tries at most 1,024 placements per turn.
+When it can't find a sweep, it goes for corners and limits the
+number of legal replies.
 
 ## Can you find mate in the Video Chess game?
 

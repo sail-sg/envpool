@@ -59,9 +59,20 @@ internals. I’ve stopped doing that. I should have disclosed those influences a
   scroll past. Using glyphs from that game we read STAR,
   FLAME and METEOR on the three winning cards in another game.
   I haven't traced all the corrections for aiming while moving.
-- In **Surround**, following the two trails explained their colors
-  and the board dimensions. I haven't traced the choice to turn
-  north after four moves west.
+- In **Surround**, the origins of one old rule (turn north after
+  four moves west) are unclear. The player now [counts territory
+  from the visible trails](atari.md#how-much-room-have-i-left-myself-in-surround).
+  On a match I also counted steps with an ordinary breadth-first
+  search. All the distances matched. Even the longest
+  (143 steps) fit in the shared pathfinder's byte.
+- In **Othello**, I watched Black's replies in 48 games. On 1,271 turns
+  it had a choice. Grouping moves by position (e.g. corner first)
+  ranked its reply in the top group 1,234 times, with 2.89 moves
+  in that group on average. Ranking by number of discs flipped
+  got only 391 right, even allowing ties. Those are development
+  data. Even there, I saw Black take A3 when the model ranked G6
+  alone first. Watch [two different replies](atari.md#why-did-i-play-b3-in-othello)
+  against the current player.
 
 These measurements explain specific choices today. I still can't
 trace every constant in Basic Math, Boxing, Breakout, Freeway,
