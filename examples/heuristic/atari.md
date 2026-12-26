@@ -329,14 +329,15 @@ waves (87 vs. 85–86). All four players kept all three lives.
 
 | Game | Controls | Default return | Raw return | Mean time to full score, default → raw (matched starts) |
 |---|---|---:|---:|---:|
-| Pong | Discrete | +21 | +21 | 178.8 → 152.3 s |
-| Pong | Continuous | +21 | +21 | 161.9 → 152.3 s |
-| Breakout | Discrete | 864 | 864 | 414.0 → 324.5 s |
-| Breakout | Continuous | 864 | 864 | 295.6 → 289.6 s |
+| Pong | Discrete | +21 | +21 | 176.4 → 152.3 s |
+| Pong | Continuous | +21 | +21 | 155.3 → 152.3 s |
+| Breakout | Discrete | 864 | 864 | 398.4 → 332.8 s |
+| Breakout | Continuous | 864 | 864 | 295.6 → 336.3 s |
 
 The policies reach both score ceilings.
 [Pong](https://github.com/Farama-Foundation/Arcade-Learning-Environment/blob/v0.12.1/src/ale/games/supported/Pong.cpp#L28-L38)
-wins 21–0. In Breakout,
+wins 21–0. If you pause on the last reward the board may
+still show 20–0. Look for the ball going out on the left. In Breakout,
 [clearing both walls](https://atariage.com/manual_html_page.php?SoftwareLabelID=52)
 gives 864 points. The policy serves any remaining balls to finish the game.
 
@@ -348,21 +349,40 @@ including the bare starts with no startup actions, earned the full score.
 
 **Try serving for yourself.** Set `use_fire_reset=False`. We also
 served after each of [MuZero's 0–30 frame waits](https://arxiv.org/pdf/1911.08265#page=16).
-In discrete Breakout some returns kept missing the last few bricks.
-The player now works its way across the paddle when the same shot
-comes back without scoring. On gray images it cleared both walls
-after all 31 waits, up from 15.
 
-Want to see **864 on your first ball**? Use the continuous RGB player.
-It got there with five lives left after every wait. Our quickest game
-started with three NOOPs. From the serve it took 14,255 game frames
-to full score (3 min 57.6 s). We count up to the end of the step that
-pays the last points.
+Want to see **864 on your first ball**? Try either RGB player or
+the gray player with continuous controls. All three had five lives
+left on the last brick, across all these openings. The gray player
+using buttons also cleared both walls each time. It sometimes
+needed a second or third ball.
 
 Use `Pong().evaluate(seeds)` to play a batch. Each episode has its own
 paddle history, even when games finish on different steps. To write your
 own loop, call `agent(obs, step)` with a fixed batch order from step zero,
 or use `agent.start()` to get a player for a single unbatched stream.
+
+### Why is the paddle still moving?
+
+Try both games in ALE 0.12.1 with one frame per step and no sticky
+actions. From reset press FIRE for four frames, then wait 40.
+In Breakout look at row 191 of the game image. The paddle starts at
+pixel 99. Hold LEFT for four frames and watch that edge of the paddle.
+
+| Button | LEFT | LEFT | LEFT | LEFT | NOOP | NOOP | 6 more NOOPs |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Left edge | 99 | 96 | 92 | 87 | 81 | 78 | 76 |
+
+Releasing the button at 87 won't stop the paddle there. Plan to
+catch a ball near 84 (eight pixels to the right of that last 76).
+Try the same buttons in Pong. This time LEFT sends the paddle
+**down**. At column 140, its top edge goes from row 96 to 118.
+
+To model this, keep two positions. One is where the paddle would
+settle if we let go. The other is where we see it. In Breakout
+each frame of LEFT shifts the first by about 5.75 pixels.
+The onscreen position then closes about half the gap per frame.
+Near contact we can try out the next few moves in this simple
+model and see which would put us under the ball.
 
 ### Why let go just before the ball lands?
 

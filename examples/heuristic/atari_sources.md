@@ -84,6 +84,18 @@ internals. I’ve stopped doing that. I should have disclosed those influences a
   six-ply search. **Word Zapper** suggested
   [using the pause after shooting O to catch M](atari.md#am-i-spelling-the-right-word).
   We measured the aim, letter spacing and pause in new games.
+- **Breakout and Pong** had been part of the earlier investigation
+  using internals. Here you can
+  [measure what LEFT does](atari.md#why-is-the-paddle-still-moving).
+  We fitted paddle models from new games before reading the previous
+  players. Across 24 fits in Breakout, the median center, gain and
+  lag coefficient round to 107.1, 5.75 and 0.49. The travel limit
+  rounds to 16.58 frames of input. Pong's final gain (−5.78),
+  lag (0.70) and shot offset (7.5) are choices we tried in play.
+  We kept the original approach of trying short button sequences
+  before contact. We also checked the Breakout ball model. A fast
+  ball typically crosses 16 pixels horizontally and 27 vertically
+  over eight game frames.
 
 The [pull request](https://github.com/sail-sg/envpool/pull/462)
 tracks which scores we've checked again with the new players.

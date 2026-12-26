@@ -967,16 +967,14 @@ class AtariHeuristicTest(parameterized.TestCase):
     def test_both_walls(self, player: Breakout) -> None:
         """Collect the last brick even when it pays at the deadline."""
         if player.raw:
-            lives = []
+            lives = set()
 
             def watch(info: InfoDict) -> None:
                 if info["reward"][0]:
-                    lives.append(int(info["lives"][0]))
+                    lives.add(int(info["lives"][0]))
 
             runs = play_for(player, 26000, watch)
-            self.assertGreaterEqual(
-                min(lives, default=0), 5 if player.continuous else 4
-            )
+            self.assertEqual(lives, {5})
         else:
 
             def cleared(run: Episode, _: np.ndarray, last: np.ndarray) -> None:
@@ -986,18 +984,18 @@ class AtariHeuristicTest(parameterized.TestCase):
                 self.assertTrue(lit[7] and lit[152], run)
                 self.assertLessEqual(lit[8:152].sum(), 2, run)
 
-            # With discrete controls the 27-frame wait finishes first.
-            # The old player stalled at 424 and 407 after waits of 16
-            # and 1. After that 1-frame wait we now get +4 on step 7334.
+            # The old player stalled after waits of 16 and 1 frames.
+            # On the 27-frame wait the discrete player now earns +7
+            # from the final brick exactly at the deadline.
             runs = check_heuristic(
                 player,
-                (92, 80, 48),
-                max_episode_steps=7334,
+                (48, 80, 92),
+                max_episode_steps=7574,
                 check_render=cleared,
             )
             if not player.continuous:
                 self.assertEqual(
-                    runs.pop(), Episode(48, 864, 7334, "time_limit")
+                    runs.pop(), Episode(92, 864, 7574, "time_limit")
                 )
         for run in runs:
             self.assertEqual((run.score, run.outcome), (864, "empty_wall"), run)

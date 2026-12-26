@@ -131,7 +131,7 @@ class Pong(_Paddle):
 
     task = "Pong-v5"
     actions = HORIZONTAL_FIRE
-    center, gain, decay = 103.3, -5.76, 0.707
+    center, gain, decay = 103.3, -5.78, 0.70
     edge = 7.5
     limits = (32.0, 198.0)
 
@@ -171,7 +171,7 @@ class Breakout(_Paddle):
 
     task = "Breakout-v5"
     actions = HORIZONTAL
-    center, gain, decay = 107.0, 5.72, 0.5
+    center, gain, decay = 107.1, 5.75, 0.49
     limits = (16.0, 152.0)
 
     safe = 7
@@ -280,10 +280,16 @@ class Breakout(_Paddle):
         side = -1 if left + 9 * left_tries <= right + 9 * right_tries else 1
         tries = left_tries if side < 0 else right_tries
         tried[sector, side] = tries + 1
-        # Try five contacts a quarter pixel apart. If no brick falls,
-        # try the next strip of the paddle, working back across center.
-        strip, cut = divmod(tries + 2, 5)
-        self._offset = 2 - 1.25 * strip + 0.25 * cut
+        # Holding a button for four frames can keep missing the same brick.
+        # After two cycles of six returns, switch to an odd period and
+        # catch the ball four pixels off center.
+        if not (self.raw or self.continuous) and self._rallies >= 12:
+            self._nudge = 1 if self._rallies % 7 >= 3 else -1
+            self._offset = 4
+        else:
+            # Try five contacts a quarter pixel apart, then change strips.
+            strip, cut = divmod(tries + 2, 5)
+            self._offset = 2 - 1.25 * strip + 0.25 * cut
         return side
 
     def _outcome(self, obs: np.ndarray, reward: float, terminated: bool) -> str:
@@ -317,6 +323,11 @@ class Breakout(_Paddle):
 
         t = step * self.skip
         if ball is None:
+            # The dial can reach a rail while the ball is still above
+            # our search window. Start back before it comes down.
+            if self._nudge * self._dial >= _DIAL_LIMIT:
+                self._nudge = 0
+                self._target = 80
             return self._aim(step, serve=True)
         x, y = ball
         _, dy = self._velocity(x, y, t)
