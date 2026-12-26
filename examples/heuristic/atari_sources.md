@@ -115,6 +115,23 @@ tracks which scores we've checked again with the new players.
   count painted tops were finished. Neither influenced the moves or
   the grading.
 
+- In **Ms. Pac-Man**, try following the dots at the end of
+  [maze five](atari.md#how-do-i-know-i-cleared-the-maze).
+  We compared the cyan sightings to color photos. Some turned out
+  to be our own mouth or a flashing ghost. Looking for the stripe
+  under the eyes kept all four real sightings in the four games I
+  checked. It can still miss ghosts in a crowd or wrongly predict
+  that we’ll get past one in a narrow street.
+- For **Earthworld** I started again from the opening room. We
+  traded objects and checked the halls for new messages, including
+  [two that earn zero reward](atari.md#why-do-seven-earthworld-clues-pay-five-points).
+  After reading seven clues, we visited the halls again and again,
+  moving objects each time. For every four objects, we saw each
+  way of assigning them to three consecutive rooms. There could
+  be other objects in those rooms. We learned from `27 2` that
+  what you've read can matter too. We didn't find an eighth page
+  and the ending remains open.
+
 ## Earlier use of game internals
 
 | Game | What I used them for |

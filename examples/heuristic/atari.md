@@ -37,17 +37,24 @@ I’m still looking for the ending.
 
 ## How do I know I cleared the maze?
 
-Look below the maze, on the right. In this run the last dot earned
-**+10**. Four seconds later, the next dot also earned **+10**.
+Look below Ms. Pac-Man, to the right. In the first photo, eating
+the last dot brings her to **4,300**. In the third, she’s back at
+the starting line. Did she lose a life?
 
-![Last dot in the cherry round, empty maze flashing, then first dot in
-the strawberry round. Close-ups show the fruit in color and as seen
-by the policy.](two-mazes.png)
+![At decision 1,364 the last dot pays ten points. At 1,368 the walls
+flash. At 1,433 the next dot brings her to 4,310. The fruit icon below
+the maze has changed from cherries to a strawberry.](two-mazes.png)
 
-Dying and eating another dot in the same maze would leave the cherries
-there. That's why the test looks for several paid dots with **each**
-icon. These pictures are from the default player at seed 0 on Linux
-x86-64. You can run the same test.
+If she’d respawned on the same maze, you’d still see cherries. The
+discrete gray test plays this opening (two NOOPs). It looks for
+repeated +10 rewards with each of six fruit icons. Can she still
+have four lives when you see the fifth icon?
+
+You can see what makes the difference on maze five. At frame 24,324
+after reset, a dot shows through the cyan ghost’s eyes. Look just below
+them. There’s enough of the ghost’s solid stripe left to recognize
+it even in gray. We lose a life either way here. When I took out that
+check, we spent another life getting the last dot.
 
 ```bash
 bazel test //envpool/atari:heuristic_test --test_filter='*next_round*'
@@ -66,15 +73,17 @@ player. Each gets another 108,000 game frames unless the game
 ends first. Try the one-frame opening in
 [Replay the same opening](#replay-the-same-opening), then vary
 the wait. In Enduro the sign of the difference changes with it.
+The Ms. Pac-Man and Q*bert pairs below were measured at
+`c9202e26` and `962048c8`. Their players have since improved.
 
 | Game | Return at wait 1, gray → RGB | Paired change over waits 1–30, mean ± population SD | RGB higher / tied / lower |
 | --- | ---: | ---: | ---: |
 | Breakout | 864 → 864 | 0 ± 0 | 0 / 30 / 0 |
 | [Enduro](#can-you-score-enduro-from-the-finish-photo) | 2,383 → 2,375 | −1.2 ± 15.7 | 13 / 0 / 17 |
 | Montezuma’s Revenge | 367,800 → 411,800 | +24,500 ± 19,287 | 28 / 0 / 2 |
-| Ms. Pac-Man | Rechecking | | |
+| Ms. Pac-Man | 29,561 → 100,891 | +42,992 ± 24,576 | 30 / 0 / 0 |
 | Pong | 21 → 21 | 0 ± 0 | 0 / 30 / 0 |
-| Q*bert | 124,200 → 153,750 | +24,335 ± 17,981 | 23 / 7 / 0 |
+| Q*bert | 133,850 → 173,800 | +32,394 ± 23,647 | 23 / 7 / 0 |
 | [Seaquest](#would-you-surface-here-in-seaquest) | 626,040 → 779,960 | +147,289 ± 23,750 | 30 / 0 / 0 |
 | [Space Invaders](#when-should-you-hold-fire-in-space-invaders) | 70,625 → 71,890 | +1,560 ± 417 | 30 / 0 / 0 |
 
@@ -387,7 +396,7 @@ the paint reward on the seed-0 opening, I got to the same time with
 python examples/heuristic Qbert-v5 --seed 0 --raw --episodes 1
 ```
 
-In this game you can count 34 boards and 153,750 points. The player
+In this game you can count **41 boards and 189,600 points**. The player
 uses short routes to paint the bottom rows of the early boards.
 Watch the peak the second time the player appears there. How much
 of the head is still visible one decision later? It’s enough to tell
@@ -397,7 +406,19 @@ whether to wait half a hop at a crossing.
 With RGB the player sees the summit arrival frame, uses two
 neighboring pictures to pick up flickering enemies, and holds the
 button between decisions. After that opening it decides every four
-frames. It can still get cornered by the snake.
+frames.
+
+On board 39, would you jump down the left side? The landing looks
+clear. Watch the cube two rows below you. If the enemy has just
+climbed onto it, it can be on your landing when you get there.
+Jump back toward the summit. We used to get caught here with
+173,800 points.
+
+Count the spare heads on the TV. In one of our Raw games at 62,750
+points you can still see a head under the score. The `lives` field
+in both EnvPool and Gymnasium reads **−1** and the game goes on.
+We report the unmodified return and check each completed pyramid
+on screen.
 
 See [what went into this player](atari_sources.md#what-can-i-check-on-the-screen).
 
@@ -1495,10 +1516,16 @@ don’t establish a ceiling.
 python -m examples.heuristic Earthworld-v5 --episodes 1 --atari-steps 4000
 ```
 
-Watch the middle of the screen as you leave a room. The rainbow page
-usually shows two numbers. On the fifth point you'll recognize two
-objects from your inventory there. I missed the next two pages at
-first because I was saving a photo only when I scored.
+Watch the middle of the screen as you leave a room. On the sixth
+rainbow page, can you recognize the two objects you carried earlier?
+
+![Seven clues in order. The return stays at three on the fourth page
+and at five on the seventh. Both pictures on page six match items in
+the earlier inventory.](rainbow-clues.png)
+
+These are pictures from the test’s zero-wait game. The left column
+shows the ink on a light background. I missed `5 3` and `27 2` at
+first because I only saved a picture when I scored.
 
 You can try those two puzzles right at the start. Use the shelves to
 identify the pieces. Count from 0 across the top row. On the third
@@ -1518,9 +1545,10 @@ compares two views of each current to see how far the rafts will
 move while it's in the air.
 
 The test recognizes the pictures from the pockets and the numbers
-from earlier clues in the same game. Try omitting the player's final
-trade. You'll still get five points, and the test will tell you it
-saw only six pages.
+from earlier clues in the same game. In the zero-wait test you can
+read `27 2` at decision 2,549 (2 minutes 50 seconds). An earlier
+route already had five points too. It took another 41 seconds to
+reach that clue.
 
 The [source notes](atari_sources.md) document a previous player that
 used a walkthrough. I started over from the opening room. This route
