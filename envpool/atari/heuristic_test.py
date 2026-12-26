@@ -26,6 +26,8 @@ import envpool.atari.registration  # noqa: F401
 from envpool.atari._card_table import Play, table
 from envpool.atari._elevator_action import floor_number
 from envpool.atari._entombed import DIGITS
+from envpool.atari._haunted import _FONT as HAUNTED_FONT
+from envpool.atari._haunted import _hand as held_item
 from envpool.atari._klax import quota
 from envpool.atari._road import RaceResult
 from envpool.atari._up_n_down import remaining_flags
@@ -811,14 +813,17 @@ class _SevenChips(Blackjack):
         return min(chips, 7)
 
 
-class _Arrivals:
-    """Count entries after seeing the target absent. Ignore obscured views."""
+class _LevelVisits:
+    """Count distinct visits to a landmark and lives lost along the way."""
 
     def __init__(self) -> None:
         self.count = 0
         self._outside = False
+        self.losses = self._lives = 0
 
-    def observe(self, inside: bool | None) -> None:
+    def observe(self, inside: bool | None, lives: int) -> None:
+        self.losses += max(0, self._lives - lives)
+        self._lives = lives
         if inside is not None:
             if inside and self._outside:
                 self.count += 1
@@ -983,6 +988,11 @@ class AtariHeuristicTest(parameterized.TestCase):
                 self.assertTrue(lit[7] and lit[152], run)
                 self.assertLessEqual(lit[8:152].sum(), 2, run)
 
+            def at_deadline(step: GymnasiumStepReturn) -> None:
+                _, reward, _, truncated, _ = step
+                if truncated.any():
+                    np.testing.assert_array_equal(reward[truncated], 7)
+
             # The old player stalled after waits of 16 and 1 frames.
             # On the 27-frame wait the discrete player now earns +7
             # from the final brick exactly at the deadline.
@@ -991,6 +1001,7 @@ class AtariHeuristicTest(parameterized.TestCase):
                 (48, 80, 92),
                 max_episode_steps=7574,
                 check_render=cleared,
+                record_step=at_deadline,
             )
             if not player.continuous:
                 self.assertEqual(
@@ -1096,6 +1107,7 @@ class AtariHeuristicTest(parameterized.TestCase):
     @parameterized.named_parameters(_players((Skiing,)))
     def test_slalom(self, player: Skiing) -> None:
         """Time the whole descent, including the part skied during reset."""
+        starts: set[bool] = set()
 
         def judge(run: Episode, first: np.ndarray, last: np.ndarray) -> None:
             gates, start = player.read_result(first)
@@ -1106,15 +1118,19 @@ class AtariHeuristicTest(parameterized.TestCase):
             self.assertLessEqual(run.steps, 492, str(run))
             # If we caught the first pole in time to turn entirely
             # during acceleration, require the faster finish.
-            self.assertLessEqual(
-                finish, 3270 if start <= 30 else 3272, str(run)
-            )
+            early = start <= 30
+            starts.add(early)
+            self.assertLessEqual(finish, 3270 if early else 3272, str(run))
             # In the first half second the clock prints 0, 2, 3, 5,
             # 7, 8, ... ALE has already charged the next tick.
             already_paid = start + (1 if start % 5 == 2 else 2)
             self.assertEqual(run.score, already_paid - finish, str(run))
 
-        check_heuristic(player, (31, 1590), extra_resets=1, check_render=judge)
+        # The repeated reset waits 24 frames. The fresh one waits just one.
+        check_heuristic(
+            player, (6198, 1590), extra_resets=1, check_render=judge
+        )
+        self.assertEqual(starts, {False, True})
 
     @parameterized.named_parameters(_players((Earthworld,), noop_max=0))
     def test_read_seven_clues(self, player: Earthworld) -> None:
@@ -1210,7 +1226,16 @@ class AtariHeuristicTest(parameterized.TestCase):
         ("third_ride", CrazyClimber(), 38615, 28_000, _airlifted, 3, 160_000),
         # With a 22-frame wait we used to lose a plane on the way to
         # the fourth bridge. Count crossings of bridges two and four.
-        ("fourth_bridge", Riverraid(), 9015, 3300, _on_light_bank, 2, 5000),
+        (
+            "fourth_bridge",
+            Riverraid(),
+            9015,
+            3300,
+            _on_light_bank,
+            2,
+            5000,
+            True,
+        ),
         ("second_race", UpNDown(), 12438, 33_000, _second_race, 1, 60_000),
     )
     def test_later_levels(
@@ -1221,16 +1246,21 @@ class AtariHeuristicTest(parameterized.TestCase):
         visible: Callable[[np.ndarray], bool | None],
         count: int,
         score: int,
+        no_losses: bool = False,
     ) -> None:
         """Play one opening through to a later level."""
-        arrivals = _Arrivals()
+        arrivals = _LevelVisits()
         (run,) = play_for(
             player,
             frames,
-            lambda info: arrivals.observe(visible(info["screen"])),
+            lambda info: arrivals.observe(
+                visible(info["screen"]), int(info["lives"][0])
+            ),
             seed=seed,
         )
         self.assertEqual(arrivals.count, count, run)
+        if no_losses:
+            self.assertEqual(arrivals.losses, 0, run)
         self.assertGreaterEqual(run.score, score)
         self.assertEqual(run.outcome, "time_limit", run)
 
@@ -1309,7 +1339,6 @@ class AtariHeuristicTest(parameterized.TestCase):
             (VideoPinball, _flipper_save, 2000, 200),
             # Ten kills worth 21 points in each of the first four waves.
             (Assault, _split_aliens, 840, 1024),
-            # After 16 opening no-ops, we used to fall one cannon short.
             (StarGunner, _second_swarm, 4000, 900),
             (Defender, _over_city, 7000, 480),
             (ChopperCommand, _next_wave, 2500, 1100),
@@ -1334,7 +1363,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             (Crossbow, _escorted_pair, 4900, 780),
             # With a seven-frame wait, we used to die on floor nine at
             # step 2408, long after we'd picked up the first file.
-            (ElevatorAction, _file_on_19, 5000, 2420, (31660, 6518)),
+            (ElevatorAction, _file_on_19, 5500, 2420, (6198, 6518), True),
             # With the old plane detector we missed the second bridge
             # on the latter opening and lost a plane.
             (Riverraid, _on_light_bank, 2500, 420, (15393, 8347), True),
@@ -1363,11 +1392,13 @@ class AtariHeuristicTest(parameterized.TestCase):
             (Krull, _back_at_the_wedding, 4700, 1620, (1002, 6518)),
             # Three opening NOOPs (15393) used to strand us on the blue floor.
             (Venture, _cleared_blue_floor, 3900, 2700, (31660, 15393)),
-            # No-FIRE wait 8 left an egg. Default wait 26 lost its first race.
-            (Alien, _collected_bonus, 2700, 1020, (37813, 19793)),
+            # After the extra reset, 4609 waits 8 frames on both platforms.
+            # Without FIRE we left an egg here. At 26 we lost the first race.
+            (Alien, _collected_bonus, 2700, 1020, (4609, 19793)),
             # After ten NOOPs we miss the first pickup. The passenger's
             # beacon reappears on the map when we move the cursor away.
             (Solaris, _picked_up_survivor, 8000, 2048, (31660, 38255)),
+            # After 16 opening no-ops, we used to fall one cannon short.
             # At wait 28 the old player earns a fifth cannon, then loses
             # one in wave four (step 865). Seed 957 on its first reset
             # gives us this shot. Keep all our cannons through step 900.
@@ -1395,20 +1426,17 @@ class AtariHeuristicTest(parameterized.TestCase):
         no_losses: bool = False,
     ) -> None:
         """See the landmark appear in each scored game."""
-        visits = [_Arrivals() for _ in range(len(seeds) + 1)]
-        lives = np.zeros(len(visits), dtype=int) if no_losses else None
+        visits = [_LevelVisits() for _ in range(len(seeds) + 1)]
 
         def watch(step: GymnasiumStepReturn) -> None:
             obs, *_, info = step
-            ids = info["env_id"]
-            if lives is not None:
-                current = info["lives"]
-                if np.any(current < lives[ids]):
-                    self.fail(f"Lives dropped from {lives[ids]} to {current}")
-                lives[ids] = current
-            for frame, slot in zip(obs, ids, strict=True):
-                if not visits[slot].count:
-                    visits[slot].observe(visible(frame))
+            for frame, slot, lives in zip(
+                obs, info["env_id"], info["lives"], strict=True
+            ):
+                visit = visits[slot]
+                visit.observe(
+                    None if visit.count else visible(frame), int(lives)
+                )
 
         runs = check_heuristic(
             player,
@@ -1421,6 +1449,9 @@ class AtariHeuristicTest(parameterized.TestCase):
             [slot for slot, visit in enumerate(visits) if not visit.count],
             f"{visible.__name__} missing in {runs}",
         )
+        if no_losses:
+            for visit in visits:
+                self.assertEqual(visit.losses, 0, runs)
         target = score[player.continuous] if isinstance(score, tuple) else score
         for run in runs:
             if steps is None:
@@ -1637,7 +1668,31 @@ class AtariHeuristicTest(parameterized.TestCase):
                 game.reset(slot)
                 for _ in range(48 // player.skip):
                     game.step(np.array([0], np.int32), slot)
-            runs = rollout(player, seeds, game.reset(), game.step)
+            floors = [""] * len(seeds)
+
+            def watch(
+                action: np.ndarray, ids: np.ndarray
+            ) -> GymnasiumStepReturn:
+                transition = game.step(action, ids)
+                obs, *_, info = transition
+                for f, i in zip(obs, info["env_id"], strict=True):
+                    # The low three bits identify the fragments in hand.
+                    # At each pickup read the floor from the native display.
+                    if (held_item(f[-1]) & 7).bit_count() > len(floors[i]):
+                        view = game.render(env_ids=np.array([i]))
+                        assert view is not None
+                        ink = view[0, :, :, 1] > 150
+                        floors[i] += read_display(
+                            ink, 166, 59, extra=HAUNTED_FONT
+                        )
+                return transition
+
+            advance = game.step if player.continuous else watch
+            runs = rollout(player, seeds, game.reset(), advance)
+            if not player.continuous:
+                self.assertEqual(floors[0], "111")
+                self.assertCountEqual(floors[1], "234")
+
             last = game.render(env_ids=np.arange(len(runs)))
             assert last is not None
             # FIRE reset pays for the first match, before the display changes.
@@ -1890,7 +1945,7 @@ class AtariHeuristicTest(parameterized.TestCase):
         # Wait 4 lost its last car when we fired without aiming.
         # Wait 27 wins, starts again and earns a fourth mission payout
         # on the last step. This catches getting stuck on the title screen.
-        check_heuristic(
+        won, resumed = check_heuristic(
             player,
             (12438, 36517),
             max_episode_steps=5203,
@@ -1900,7 +1955,13 @@ class AtariHeuristicTest(parameterized.TestCase):
         for score, stages in zip(first, seas, strict=True):
             self.assertEqual(stages[:3], missions)
             self.assertGreaterEqual(score, 21_000)
+        # The first episode ends on the rescue payout. In the second,
+        # the title screen takes back the original score. Check that
+        # the new mission's 5,000 points count toward the return.
+        self.assertEqual((won.score, won.outcome), (first[1], "game_over"), won)
         self.assertEqual(seas[2][:4], [*missions, 64])
+        self.assertEqual(resumed.outcome, "time_limit", resumed)
+        self.assertGreaterEqual(resumed.score, 5000, resumed)
 
     @parameterized.named_parameters(_players((Qbert,), include_raw=True))
     def test_last_cube(self, player: Qbert) -> None:
