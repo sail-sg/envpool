@@ -1174,15 +1174,23 @@ default reset, the mean is **261.67 ± 4.99**.
 | Word Zapper | 3 | Correctly spells all three words from memory |
 | 3D Tic-Tac-Toe | +1 | Completes a line of four X's before the computer |
 
-In Basic Math, reset presses FIRE and submits a blank answer to the first
-of ten problems. Turning off `use_fire_reset` lets the same policy answer
-all ten.
+Why does Basic Math score one point less by default? Watch the first
+sum. Reset presses FIRE with the answer still blank. Turn off
+`use_fire_reset` to play all ten. Try entering a wrong tens digit,
+then let the policy finish that sum. It reads the underline to find
+the cursor and corrects both digits before submitting.
 
 In Human Cannonball the policy reads the muzzle speed, aims a high arc
 and adjusts the cannon one or ten degrees at a time. It wins 7–0 when
 FIRE is the first input after reset. With any preceding no-ops, reset
 fires the opening shot at 43 mph and 30°. It flies past the tank, and
 the policy hits all seven remaining shots for 7–1.
+
+To check the arc, note the speed and elevation at FIRE. For example,
+at 32 mph we hit at 62°, and at 39 mph we hit at 73°. The tank has
+width, so several angles can work. The
+[manual](https://1970sgaming.info/media/documents/atari-2600-human-cannonball-manual.pdf#page=3)
+explains how to read the controls and score.
 
 In 3D Tic-Tac-Toe, try letting the computer play for 30 frames before
 taking over. We used to fill the board and draw. Now the player builds
@@ -1230,12 +1238,16 @@ collision detector. The current controller's model was remeasured
 from pictures. It also predicts 34, but I haven't ruled out a faster
 route that takes a hit.
 
-In Boxing, pause on the white fighter's first upper jab. With the
-default reset and 17 opening NOOPs, four decisions later the black
-boxer has bounced down to meet the lower glove. We steer toward
-a spot just below where he was when the upper glove went out.
-Following his new position on every step cost us the 100–0
-knockout on all 61 starts.
+Pause Boxing when the score goes up, then step back one decision.
+On opening waits 0–7, we counted 400 scoring punches. In 392 of
+those *preceding* images, the fighters' outer edges were 13–14
+columns apart. By the time the score changed, the most common width
+was 12. The player starts punching within 14 columns.
+
+The [Boxing manual](https://www.atariage.com/manual_html_page.php?SoftwareLabelID=45)
+and [game description](https://www.gamesdatabase.org/game/atari-2600/boxing)
+we read suggest cornering the opponent and alternating punches. We
+measured when to move and punch in our own games.
 
 In Surround, drawing a line from wall to wall puts the players
 on separate sides. We take one more step into the opponent's

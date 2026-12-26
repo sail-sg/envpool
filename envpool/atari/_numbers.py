@@ -90,23 +90,22 @@ class BasicMath(Atari):
     def move(self, obs: np.ndarray, step: int) -> int:
         """Submit only when the answer line is active and the sum is correct."""
         f = obs[-1]
-        cursor = np.flatnonzero(f[63] > 76)
-        if not cursor.size:
+        # The blinking underline disappears during grading.
+        # From a blank digit, UP gives 0 and DOWN gives 9.
+        tens_active = f[63, 30] > 70
+        if not tens_active and f[63, 38] <= 70:
             return NOOP
         a, b, units, tens = self._digits.read(f)
         if a < 0 or b < 0:
             return NOOP
         hi, lo = divmod(a + b, 10)
         if units != lo:
-            left = 64
-        elif tens != hi and (hi or tens > 0):
-            left = 48
-        else:
-            return FIRE
-        wanted = round(left * 0.525)
-        if abs(cursor[0] - wanted) < 3:
-            return UP
-        return LEFT if cursor[0] > wanted else RIGHT
+            if tens_active:
+                return RIGHT
+            return UP if lo < 5 else DOWN
+        if max(tens, 0) != hi:
+            return UP if tens_active else LEFT
+        return FIRE
 
 
 class HumanCannonball(Atari):
@@ -121,9 +120,8 @@ class HumanCannonball(Atari):
 
     @staticmethod
     def _angle(mph: int) -> int:
-        # Fit parabolas to the flights we see on screen. To reach
-        # the lip of the tank on descent, the high arc across
-        # 28–44 mph gives a median mph² sin(2θ) of 840.
+        # At a fixed range, mph² sin(2θ) is roughly constant.
+        # Choose the high arc so we descend into the tank.
         return round(90 - math.degrees(math.asin(min(1, 840 / mph**2))) / 2)
 
     def _reset(self) -> None:

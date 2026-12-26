@@ -45,15 +45,14 @@ class Boxing(Atari):
         left = int(x.min())
         # Our span grows from 6–7 to 9–10 pixels when we punch.
         extended = int(x.max()) - left >= 9
+        # Just before a scoring punch, our centers differ by about four rows.
         if extended and not self._extended:
-            offset = 3.5 if y[x.argmax()] < us else -3.5
+            offset = 4 if y[x.argmax()] < us else -4
             self._target = them + offset
         self._extended = extended
-        aim = self._target
-        if aim is None:
-            aim = them + (9 if them <= us else -9)
-        dy = aim - us
-        stride = direction(1, dy if abs(dy) >= 1.5 else 0)
-        if not extended and u.max() - left <= 16:
+        # Start low, then alternate height as each glove comes forward.
+        stride = direction(1, 1 if self._target is None else self._target - us)
+        # In that same picture the outer edges are 13–14 columns apart.
+        if not extended and u.max() - left <= 14:
             return with_fire(stride)
         return stride
