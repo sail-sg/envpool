@@ -413,10 +413,21 @@ class MsPacman(Atari):
             np.append(h, self._heading),
         )
         edge = int(edges[-1])
+        targets = self._dots
+        count = targets.sum()
+        finishing = not spares and count <= (4 if self.raw else 6)
+        if finishing and not self.raw and used[-1] > 0:
+            behind, ahead = maze.dest[maze.reverse[edge]], maze.dest[edge]
+            if targets[behind] and targets[ahead] and not _POWER[behind]:
+                # Her sprite can hide a dot she just ate. Don't count
+                # its points again for turning around. Recheck next turn.
+                targets = targets.copy()
+                targets[behind] = False
+                count -= 1
         paths, fresh, t = maze.routes(edge, used[-1])
         tiles = maze.dest[paths]
         rows = np.arange(len(tiles))[:, None]
-        dots = self._dots[tiles] & fresh
+        dots = targets[tiles] & fresh
         pill = dots & _POWER[tiles]
         # Each dot we stop to eat gives a chasing ghost time to close.
         encounter_time = t + dots.cumsum(1) - dots
@@ -524,9 +535,8 @@ class MsPacman(Atari):
             pellets = (5 if self.raw else 8) if banana else 1
             merit += pellets * (meet * alive * _DISCOUNT).max(1)
         merit += ((dots + 2.0 * pill) * alive) @ _DISCOUNT
-        count = self._dots.sum()
         if count:
-            remaining = np.tile(self._dots, (len(paths), 1))
+            remaining = np.tile(targets, (len(paths), 1))
             remaining[rows, tiles] = False
             # Save a pill if the dots it protects are still uneaten.
             # A shortcut through a power pill can leave us stranded
@@ -534,15 +544,17 @@ class MsPacman(Atari):
             # to the pills we'd still have.
             cost = _exposure(maze)
             left = remaining[:, _PILLS] @ _BITS
-            now = self._dots[_PILLS] @ _BITS
-            before = cost[now] @ self._dots
+            now = targets[_PILLS] @ _BITS
+            before = cost[now] @ targets
             after = (cost[left] * remaining).sum(1)
             merit += 0.65 * (before - after) * alive[:, -1]
             closest = np.where(remaining, maze.dist[tiles[:, -1]], _INF).min(1)
-            urgency = self.finish if self.raw or spares else 0.0
+            # With just one dot left there may be no pickup within
+            # the planning horizon. Head for the closest approach.
+            urgency = self.finish if self.raw or spares or count == 1 else 0.0
             bonus = 100 if self.raw else 105
             partial = -urgency * closest
-            if not spares and count <= 4:
+            if finishing:
                 # On our last life we can hesitate if the final dots
                 # are too far apart to clear in one plan. Give each
                 # dot we survive to eat a share of the clear bonus.

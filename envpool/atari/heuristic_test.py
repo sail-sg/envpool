@@ -1041,16 +1041,16 @@ class AtariHeuristicTest(parameterized.TestCase):
         lives_on_arrival: list[int] = []
         lives = 0
         maze = isinstance(policy, MsPacman)
-        six_mazes = maze and not (policy.raw or policy.continuous)
+        late_mazes = maze and not (policy.raw or policy.continuous)
         if maze and policy.raw:
             # The ghost covers a corridor after five NOOPs. We used to
             # lose a life before eating even one dot on this start.
             policy.env_options = dict(policy.env_options, noop_max=30)
             seed, score, frames = 29115, 11500, 6800
-        elif six_mazes:
+        elif late_mazes:
             # Two NOOPs and no FIRE. If we miss the cyan ghost on
             # maze five, we spend a second life getting the last dot.
-            seed, score, screens, frames = 18271, 4300, 6, 28_000
+            seed, score, screens, frames = 18271, 4300, 7, 44_400
 
         def watch(info: InfoDict) -> None:
             nonlocal before_second, lives
@@ -1072,16 +1072,17 @@ class AtariHeuristicTest(parameterized.TestCase):
             # Points from maze two can hide a missed 1,600-point ghost
             # on maze one.
             self.assertGreaterEqual(before_second, score, episode)
-            if six_mazes:
+            if late_mazes:
                 # Keep all our lives through the first four mazes,
                 # including the extra life we earned at 10,000.
                 self.assertEqual(lives_on_arrival[4], 4, episode)
-                self.assertGreaterEqual(lives, 3, episode)
+                self.assertGreaterEqual(lives_on_arrival[5], 3, episode)
+                # The icon stops changing at the first banana. Eat
+                # 150 dots on maze seven, 150 on eight and keep going.
+                self.assertGreater(max(boards.values()), 300, episode)
             else:
                 self.assertEqual(lives, 3 + (episode.score >= 10_000), episode)
-            if not policy.continuous:
-                self.assertGreaterEqual(episode.score, 10_000)
-        self.assertGreaterEqual(episode.score, score)
+        self.assertGreaterEqual(episode.score, 50_000 if late_mazes else score)
         self.assertEqual(episode.outcome, "time_limit", episode)
 
     @parameterized.named_parameters(_players((Seaquest,), include_raw=True))
