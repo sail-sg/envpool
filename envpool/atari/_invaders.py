@@ -352,9 +352,13 @@ class SpaceInvaders(Atari):
                 age = _first(hits) // _RISE
                 lanes = (hits >> (age * _RISE)) & _ROAD
                 r = (2 * age + f.y - 23) // 9  # row being hit, from the bottom
-                # Prefer earlier hits and lower invaders, but leave
-                # seven alive until the saucer appears (tick 417).
-                cost = k + 2.5 * (r - _first(f.live) // 8) if n else float(k)
+                # Prefer lower rows. With four frames per move, finish
+                # the last seven invaders in whichever order is fastest.
+                cost = float(k)
+                if n and (self.raw or n > 7):
+                    weight = 2.5 if self.raw else 3.5
+                    cost += weight * (r - _first(f.live) // 8)
+                # Leave seven alive until the saucer appears.
                 if n == 7 and k < _SPAWN:
                     cost += 120
                 aims = lanes
@@ -383,8 +387,12 @@ class SpaceInvaders(Atari):
 
     def _act(self, blocked: list[int], t: int, move_first: int) -> int:
         goal, fire, hit, row = self._aim(blocked, t, move_first)
+        # A four-frame hold is harder to reverse. If several moves can
+        # make the same shot, leave room to dodge on either side.
+        center = 1 if self._x < (_LOW + _HIGH) // 2 else -1
+        order = (self._last, 1, -1, 0) if self.raw else (center, 0, -center)
         d = next(
-            (d for d in (self._last, 1, -1, 0) if goal & (_STARTS[d] * _LANES)),
+            (d for d in order if goal & (_STARTS[d] * _LANES)),
             0,
         )
         shoot = fire < t + self._hold

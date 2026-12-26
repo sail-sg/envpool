@@ -10,6 +10,31 @@ internals. I’ve stopped doing that. I should have disclosed those influences a
 
 ## What can I check on the screen?
 
+- In **Enduro**, pick a car in the distance. Mark both road edges at
+  the car's height and watch it approach. Expressing its position as
+  a fraction of the road width keeps it in the same lane through a
+  bend. Comparing turns with and without traffic helps distinguish
+  steering from a collision. Keep watching when the car leaves the
+  front view. Losing track of a car alongside you can turn a lane
+  change into a crash.
+
+  Some of the numbers in the driver are costs, e.g. how much to
+  penalize getting close to a car. I tuned those in the
+  [rewrite](https://github.com/sail-sg/envpool/commit/5da655a2)
+  on six openings. I don't have a measurement or a per-generation
+  log to justify each decimal place. Changing a cost from 4.3891
+  to 4.4 first changed a steer after 11,144 game frames (gray,
+  seed 34951). When I revisited the tuning, one candidate improved
+  both return and distance on the 23-frame default opening in gray.
+  On the same opening in RGB it failed to qualify and ended at 1,968.
+- In **Space Invaders**, pause when all six rows are visible. Pick
+  a column and copy each alien's silhouette in both poses. Where
+  would an eight-pixel rocket overlap it? That recovered all twelve
+  masks used to predict hits. In a new game the model timed 283
+  scoring hits correctly. March timing is measurable too. Projecting
+  the silhouettes onto their next predicted positions gave the right
+  column on 25,775 of 25,990 readings. A reversal or a disappearing
+  alien can leave the estimate a few pixels off.
 - In **Boxing**, follow the gloves back to the ropes. The left
   and right ropes occupy columns 14–16 and 67–69 of the 84-pixel
   picture. The mat has brightness 132. Halfway from there to the

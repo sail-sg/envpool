@@ -70,10 +70,10 @@ bazel test //envpool/atari:heuristic_test --test_filter='*next_round*'
 
 ## Does changing the input help?
 
-[Use this revision](https://github.com/sail-sg/envpool/tree/3bbb3a712244100471733ca7f8b45e0eac44f280)
-to play the versions that made the table below. If you want to try
-a newer strategy, the [current score table](https://github.com/sail-sg/envpool/pull/462)
-gives you the revision to run.
+For Enduro and Space Invaders, use the drivers in this checkout.
+The other rows below use [these versions](https://github.com/sail-sg/envpool/tree/3bbb3a712244100471733ca7f8b45e0eac44f280).
+See the [current scores](https://github.com/sail-sg/envpool/pull/462)
+if you'd like to try a newer strategy.
 
 To separate the effect of the opening, we also replayed the default
 startup actions before handing control to the RGB player. Each pair
@@ -83,11 +83,11 @@ starts in the same game state.
 |---|---:|---:|---:|---|
 | Pong | +21 | +21 | +21 | Won 21–0 |
 | Breakout | 864 | 864 | 864 | Cleared both walls |
-| [Enduro](#can-you-score-enduro-from-the-finish-photo) | 2,373.10 ± 17.20 | 2,340.23 ± 30.01 | 2,341 | Day nine, trophy on the dashboard |
+| [Enduro](#can-you-score-enduro-from-the-finish-photo) | 2,373.10 ± 17.20 | 2,371.90 ± 14.55 | 2,376 | Day nine, trophy on the dashboard |
 | Qbert | 23,283 ± 334 | 32,050 | 32,050 | Painted seven pyramids |
 | Ms. Pac-Man | 5,516 ± 1,001 | 12,401 ± 6,756 | 12,531 | Cleared two mazes |
 | Seaquest | 42,812 ± 29,726 | 243,570 | 243,570 | Returned 156 divers in 26 full loads |
-| Space Invaders | 68,874 ± 1,454 | 71,903 ± 13 | 71,890 | Cleared 87 waves and hit 84 saucers without losing a life |
+| [Space Invaders](#when-should-you-hold-fire-in-space-invaders) | 70,342.17 ± 418.28 | 71,902.50 ± 12.50 | 71,890 | Cleared 87 waves and hit 84 saucers without losing a life |
 | Montezuma’s Revenge | 401,670 ± 8,625 | 426,867 ± 7,902 | 416,300 | Cleared 25 pyramids and finished with six lives |
 
 We tried **every opening the default reset can deal on a fresh console**
@@ -197,36 +197,63 @@ often as they occur on reset.
 
 ## Can you score Enduro from the finish photo?
 
-Between these two photos from the **same race**, we got **+2,015**
-in ALE. How many more cars did we pass toward our quotas?
-To repeat the race and the 31-start comparison below, use
-[the drivers that took the photos](https://github.com/sail-sg/envpool/tree/87a105a0623a9c54d246b73cd9df7b85dc89ba7c).
+How many more cars did we pass between these photos? Try reading
+the two dashboards before looking at the ALE return.
 
-![At frame 108,000 we're on day 9 with 215 cars left. At frame
-119,809 we're starting day 10 with 300 left.](two-finishes.png)
+![At frame 108,000 we're on day 9 with 224 cars left. At frame
+119,809 it's day 10 with 300 left.](two-finishes.png)
 
-Try `Enduro.read_result(photo)` on a 210 × 160 RGB render.
-Read the inverted wheel as tenths of a kilometer. Several wheels
-are turning at once on the right (1,789.9 rolling over to 1,790.0).
+The [rules](https://atariage.com/manual_html_page.php?SoftwareLabelID=163)
+ask for 200 passes on the first day and 300 on each subsequent day.
+On the left, we've made `200 + 8 × 300 − 224` net passes. On the
+right, we're starting a new day and the counter is back to 300.
+Read the inverted wheel on the odometer as tenths of a kilometer.
 
 | | Left, benchmark finish | Right | Change |
 |---|---:|---:|---:|
-| Day | 9 | 10 | +1 |
-| Odometer (km) | 1,597.9 | 1,789.9 | +192.0 |
-| Net passes toward quotas | 2,385 | 2,600 | **+215** |
-| ALE return | 2,385 | 4,400 | +2,015 |
+| Odometer (km) | 1,732.8 | 1,924.9 | +192.1 |
+| Net passes shown | 2,376 | 2,600 | +224 |
+| Net passes earned | 2,376 | 2,601 | **+225** |
+| ALE return | 2,376 | 4,401 | +2,025 |
 
-The [rules](https://atariage.com/manual_html_page.php?SoftwareLabelID=163)
-ask for 200 passes on day one, then 300 a day. On the left we've made
-`200 + 8 × 300 − 215`. Allow one game frame for a pass to show on
-the dashboard. In ALE 0.12.1 we got that extra 1,800 at day 20 too.
-To compare with [MuZero](https://arxiv.org/pdf/1911.08265#page=17),
-stop at game over or 30 minutes (left) and average returns over starts.
+Watch the last two payments. At frame 119,808, ALE 0.12.1 pays
+1,800 as we finish day nine. One frame later it pays 1 for
+passing a car. The photo on the right still shows 300 to go.
+On the next frame you'll see 299.
 
-**Who won the race?** At 30 minutes both the gray and RGB drivers
-have a trophy and reach day nine on all 31 openings. Gray has the
-higher return on 23. The manual scores the race in days and kilometers.
-By those rules RGB wins all 31, by 54 km on average.
+<details>
+<summary>Take the photos and check the rewards</summary>
+
+This continues the zero-wait RGB game past the 30-minute benchmark.
+The photos above are from Linux x86-64.
+
+```python
+from contextlib import closing
+
+import envpool
+from envpool.atari.heuristic import Enduro
+
+p = Enduro(raw=True)
+options = p.options_with_limit(119810) | {"render_mode": "rgb_array"}
+with closing(envpool.make_gymnasium(p.task, seed=0, **options)) as env:
+    obs, _ = env.reset()
+    score = 0
+    for frame in range(1, 119811):
+        obs, reward, end, limit, _ = env.step(p(obs, frame - 1))
+        score += int(reward[0])
+        if frame == 108000 or frame >= 119808:
+            print(frame, int(reward[0]), score, p.read_result(env.render()[0]))
+        if end[0] or limit[0]:
+            break
+```
+
+</details>
+
+**Who won the race?** Stop at frame 108,000 on each of the 31 NOOP
+starts. Both drivers always have a trophy and reach day nine. Gray
+gets the higher return on 16 starts, RGB on 15. The manual scores
+the race in days and kilometers. By those rules RGB wins all 31,
+by 98 km on average.
 
 **Can I park when I see the flags?** Try it on seed 0 (default, Linux).
 At 2 min 30 s after reset (9,000 game frames), read your distance.
@@ -262,14 +289,11 @@ It can still crash. On snow, for instance, a car can disappear from
 the grayscale observation as the bright road takes its place between
 the two frames used in max-pooling.
 
-This replaces a driver I developed with help from game internals.
-I built this one from ordinary play, including steering experiments
-and a search over such choices as passing clearance and speed on ice.
-On six default starts the last confirmed gain was at generation 174
-of 274. On all 30, the implementation here averages about 9 points
-below MuZero and 42 below the old driver. The RGB player currently
-uses the same parameters and steers at the same rate. It hasn't had
-a separate 100-generation search.
+I rebuilt an earlier driver that I'd tuned with game internals.
+See the [source notes](atari_sources.md#what-can-i-check-on-the-screen)
+for what I measured in play. On the 31 NOOP starts, both drivers'
+mean returns are still below the roughly 2,382 reported by
+[MuZero](https://arxiv.org/pdf/1911.08265#page=17).
 
 ## When should you hold fire in Space Invaders?
 
@@ -289,14 +313,17 @@ where every rocket it could fire would be on each march of the fleet.
 Three bits per screen position say which first moves (left, right or
 neither) can get a rocket there while still dodging the falling bombs.
 
-On the same starts as [the previous player](https://github.com/sail-sg/envpool/blob/501c93ec/envpool/atari/_invaders.py),
-the mean went from 3,818 to 68,874 in gray and 41,925 to 71,903 in RGB.
-The score improved on every start and we kept all three lives.
-We tried changing when to fire and which invaders to leave for last.
-I couldn't recover the log to check how many distinct changes we tried.
-One way we might still clear the fleet faster is to fire at point-blank
-range. The gray player avoids these shots because holding FIRE could
-launch a second rocket before we see where the first went.
+Try the same shot in gray, where a move lasts four frames.
+If you can land it from two places, take a step toward the
+center. That leaves room on either side for dodging the next
+bomb. While you're working the fleet down to seven, aim low.
+Once the saucer is out, take the earliest hit on any row.
+
+At a default opening wait of three, that change earned 69,655
+in gray. [Previously](https://github.com/sail-sg/envpool/blob/c469d36d/envpool/atari/_invaders.py)
+we got 66,240. It gained at least 515 on every opening, using
+either clock and either controller. RGB still cleared more
+waves (87 vs. 85–86). All four players kept all three lives.
 
 ## Which paddle controller finishes sooner?
 
