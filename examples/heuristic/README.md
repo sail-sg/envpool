@@ -1,8 +1,8 @@
 # Rule-based policies
 
-Run `python examples/heuristic` for a quick demo, from balancing CartPole
-to walking a Humanoid. `--list` also shows the Atari games you can play.
-For Atari, use a wheel built from this revision or a newer release.
+With EnvPool 1.4.0 or newer, run `python examples/heuristic` for a quick
+demo. It prints the scores and outcomes for tasks like CartPole and
+Humanoid. Use `--list` to see all the tasks, including 104 Atari games.
 
 ```sh
 python examples/heuristic --list

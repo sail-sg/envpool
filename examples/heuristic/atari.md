@@ -8,7 +8,7 @@ How did I find the moves? The [development sources](atari_sources.md)
 include the hints I encountered, what they influenced, and what I
 could reproduce by playing from a new game.
 
-Try either version with a wheel built from this branch.
+Try both inputs with EnvPool 1.4.0 or newer.
 
 ```sh
 python examples/heuristic --raw --list

@@ -29,9 +29,10 @@ interpolation. The policy sees the four most recent images in order. See
 `issue #14 <https://github.com/sail-sg/envpool/issues/14>`_
 for the history of these settings.
 
-EnvPool resizes the full ALE screen. For example, you can still see the
-bottom exit in Adventure at 84 × 84. If you leave the render dimensions
-unset, ``render()`` gives you the native RGB frame, 250 × 160 for Adventure.
+You can see Adventure's bottom exit in the default 84 × 84 observation
+starting with EnvPool 1.4.0. We resize the full ALE screen. To get the
+native RGB frame from ``render()`` (250 × 160 for Adventure), leave
+the render dimensions unset.
 
 .. note::
 
