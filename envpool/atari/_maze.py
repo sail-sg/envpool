@@ -539,17 +539,15 @@ class MsPacman(Atari):
             after = (cost[left] * remaining).sum(1)
             merit += 0.65 * (before - after) * alive[:, -1]
             closest = np.where(remaining, maze.dist[tiles[:, -1]], _INF).min(1)
-            urgency = self.finish if self.raw or spares else 0
-            merit += np.where(
-                closest == _INF,
-                alive[:, -1] * (100 if self.raw else 105),
-                -urgency * closest,
-            )
-            if self.raw and not spares and count <= 4:
-                # Sometimes we can eat two of the last few dots but
-                # the third is just out of reach of the planner. Give
-                # each dot a share of the value of surviving.
-                merit += (self.risk / count) * (alive[:, -1] * dots.sum(1))
+            urgency = self.finish if self.raw or spares else 0.0
+            bonus = 100 if self.raw else 105
+            partial = -urgency * closest
+            if not spares and count <= 4:
+                # On our last life we can hesitate if the final dots
+                # are too far apart to clear in one plan. Give each
+                # dot we survive to eat a share of the clear bonus.
+                partial += (bonus / count) * (dots * alive).sum(1)
+            merit += np.where(closest == _INF, bonus * alive[:, -1], partial)
         if not self.raw:
             # After requesting a turn we may still be facing the
             # old way. Favor following through if the street is safe.
