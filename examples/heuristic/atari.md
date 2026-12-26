@@ -47,7 +47,7 @@ the maze has changed from cherries to a strawberry.](two-mazes.png)
 
 If she’d respawned on the same maze, you’d still see cherries. The
 discrete gray test plays this opening (two NOOPs). It looks for
-repeated +10 rewards with each of six fruit icons. Can she still
+repeated +10 rewards with each of seven fruit icons. Can she still
 have four lives when you see the fifth icon?
 
 You can see what makes the difference on maze five. At frame 24,324
@@ -55,6 +55,23 @@ after reset, a dot shows through the cyan ghost’s eyes. Look just below
 them. There’s enough of the ghost’s solid stripe left to recognize
 it even in gray. We lose a life either way here. When I took out that
 check, we spent another life getting the last dot.
+
+On maze eight you're down to your last life. Pause after 10,833
+decisions. There's a bright spot in the circle. Is it a dot?
+
+![Ms. Pac-Man faces left. In the earlier gray observation you can
+see the dot. Now she's covering it. The circle goes dark when she
+leaves.](one-dot.png)
+
+It already paid ten. When she’s between two of the last few dots,
+the player leaves the one behind her out of the plan for this turn.
+She goes left. Count it again and she turns back. She still gets
+the dot on the left, 24 TV frames later. Watch the red ghost coming
+down. It catches her with one dot left at the top.
+
+How would you know she reached maze nine? The banana icon stays put.
+Count the +10 payouts with a banana on screen. Mazes seven and eight
+have 150 dots each. By the end of the test we’ve counted 322.
 
 ```bash
 bazel test //envpool/atari:heuristic_test --test_filter='*next_round*'
@@ -73,17 +90,15 @@ player. Each gets another 108,000 game frames unless the game
 ends first. Try the one-frame opening in
 [Replay the same opening](#replay-the-same-opening), then vary
 the wait. In Enduro the sign of the difference changes with it.
-The Ms. Pac-Man and Q*bert pairs below were measured at
-`c9202e26` and `962048c8`. Their players have since improved.
 
 | Game | Return at wait 1, gray → RGB | Paired change over waits 1–30, mean ± population SD | RGB higher / tied / lower |
 | --- | ---: | ---: | ---: |
 | Breakout | 864 → 864 | 0 ± 0 | 0 / 30 / 0 |
 | [Enduro](#can-you-score-enduro-from-the-finish-photo) | 2,383 → 2,375 | −1.2 ± 15.7 | 13 / 0 / 17 |
 | Montezuma’s Revenge | 367,800 → 411,800 | +24,500 ± 19,287 | 28 / 0 / 2 |
-| Ms. Pac-Man | 29,561 → 100,891 | +42,992 ± 24,576 | 30 / 0 / 0 |
+| Ms. Pac-Man | 47,871 → 136,351 | +66,631 ± 17,078 | 30 / 0 / 0 |
 | Pong | 21 → 21 | 0 ± 0 | 0 / 30 / 0 |
-| Q*bert | 133,850 → 173,800 | +32,394 ± 23,647 | 23 / 7 / 0 |
+| Q*bert | 133,850 → 189,600 | +44,508 ± 29,029 | 23 / 7 / 0 |
 | [Seaquest](#would-you-surface-here-in-seaquest) | 626,040 → 779,960 | +147,289 ± 23,750 | 30 / 0 / 0 |
 | [Space Invaders](#when-should-you-hold-fire-in-space-invaders) | 70,625 → 71,890 | +1,560 ± 417 | 30 / 0 / 0 |
 

@@ -1293,7 +1293,7 @@ class AtariHeuristicTest(parameterized.TestCase):
         _players((SpaceInvaders,), include_raw=True)
     )
     def test_victory_shot(self, player: SpaceInvaders) -> None:
-        """Hit the saucer after clearing the first wave without shields."""
+        """Hit the saucer after wave four, the first with no shields."""
         kills = 0
         bonus = False
 
