@@ -57,32 +57,43 @@ class TicTacToe3d(JoystickSequence):
     actions = (NOOP, FIRE, *EIGHT_WAY)
 
     def _choose(self, ours: np.ndarray, theirs: np.ndarray) -> int:
+        def counts(lines: np.ndarray) -> np.ndarray:
+            return np.bincount(lines.ravel(), minlength=64)
+
         x = ours[_LINES].sum(1)
         o = theirs[_LINES].sum(1)
-        eligible = ~(ours | theirs)
-        value = np.zeros(64)
+        empty = ~(ours | theirs)
         finishes, forks = [], []
+        setups, singles = [], []
+        open_lines = np.zeros(64, dtype=int)
         for us, them in ((x, o), (o, x)):
             live = them == 0
-            three = _LINES[(us == 3) & live]
-            finishes.append(np.bincount(three.ravel(), minlength=64) > 0)
-            pair = (us == 2) & live
-            crossings = np.bincount(_LINES[pair].ravel(), minlength=64)
-            forks.append(crossings >= 2)
+            finishes.append(counts(_LINES[live & (us == 3)]))
+            pairs = counts(_LINES[live & (us == 2)])
+            forks.append(pairs >= 2)
 
-            # Favor lines that cross another open pair at a square
-            # that will still be empty after our move.
-            links = (crossings[_LINES] - pair[:, None]) * eligible[_LINES]
-            future = links.sum(1, keepdims=True) - links
-            weight = 4**us * live
-            points = weight[:, None] * (1 + 16 * future)
-            value += np.bincount(_LINES.ravel(), points.ravel())
+            # A line with one mark can grow into a second pair
+            # meeting an existing pair on an empty square.
+            one = _LINES[live & (us == 1)]
+            links = empty & (pairs > 0)
+            junction = links[one]
+            other = junction.sum(1, keepdims=True) > junction
+            setups.append(counts(one[other]))
+            singles.append(counts(one))
+            open_lines += counts(_LINES[live])
 
-        # Win, block, fork or prevent a fork, in that order.
-        for goal in (*finishes, *forks):
-            if np.any(goal & eligible):
-                eligible &= goal
-        return int(np.where(eligible, value, -1.0).argmax())
+        # Win, fork or prepare a fork. At each stage, stop the
+        # opponent doing the same. For quieter moves, block their
+        # growing lines first, then extend ours.
+        for count in (
+            *finishes,
+            *forks,
+            *setups,
+            *reversed(singles),
+            open_lines,
+        ):
+            empty &= count == count[empty].max()
+        return int(np.flatnonzero(empty)[0])
 
     @staticmethod
     def shows_four_x(frame: np.ndarray) -> bool:

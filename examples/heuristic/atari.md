@@ -1165,7 +1165,7 @@ default reset, the mean is **261.67 ± 4.99**.
 |---|---:|---|
 | Basic Math | 9 | Answers every problem it gets to play |
 | Human Cannonball | 7 | Hits every shot it gets to aim |
-| Freeway | 34 | Gets the chicken across 34 times without a collision |
+| Freeway | 34 | Completes 34 trips with no visible knockback |
 | Boxing | +100 | Scores a 100–0 knockout in under 16 seconds |
 | Surround | +10 | Wins all ten rounds |
 | Othello | +64 | Ends with a white disc on every square |
@@ -1192,16 +1192,23 @@ width, so several angles can work. The
 [manual](https://1970sgaming.info/media/documents/atari-2600-human-cannonball-manual.pdf#page=3)
 explains how to read the controls and score.
 
-In 3D Tic-Tac-Toe, try letting the computer play for 30 frames before
-taking over. We used to fill the board and draw. Now the player builds
-toward an empty square where two lines meet. When it plays there it
-can threaten two finishes at once.
+In 3D Tic-Tac-Toe, look for two open lines that cross on an
+empty square. If we have two Xs on one line and one on the other,
+where should we play? Add a second X to the weaker line. Leave the
+intersection **empty**. If both lines are still open on our next
+turn, playing there threatens two finishes at once.
 
-Check both the return and who won. With the previous player, after
-a 28-frame wait you can watch four Xs flash together on the top board
-while ALE 0.12.1 returns −1. With the current player we get +1 and
-four flashing Xs on each of the 31 no-op and 30 default starts with
-either stick. Even the longest of those games took under 18 seconds.
+Why check the board *and* the return? Try a 28-frame no-op opening
+with [this older player](https://github.com/sail-sg/envpool/blob/f22d2f105476bd930fcd1076db83424b673ffdc0/envpool/atari/_board.py).
+Watch the second row of the top board. While the cursor blinks, it
+alternates between `X·XX` and `XXXX`. At game over (frame 1,203),
+all four disappear and ALE 0.12.1 returns −1.
+
+On the same start with the new player, look one row up. At frame 883, we get
+`XXXX` and +1. We checked both on the **last frame** of all 122
+games (31 no-op and 30 default openings per stick). With a 30-frame
+no-op opening, the old player drew. The longest game now takes 19.6
+seconds, including the opening.
 
 In Freeway the chicken makes it across 34 times in every opening.
 The counter goes up once per trip. The player looks for the chicken
@@ -1233,10 +1240,16 @@ lane to measure its speed. From the top lane to the bottom, cars
 move one pixel every 5, 4, 3, 2, 1, 1, 2, 3, 4 and 5 frames. The
 first five go left.
 
-Our earlier argument against a 35th crossing used ALE's internal
-collision detector. The current controller's model was remeasured
-from pictures. It also predicts 34, but I haven't ruled out a faster
-route that takes a hit.
+Did the bird get hit? Start counting when its feet first leave
+the curb. Allow it one pixel per frame of up or down input. Check
+the predictions against the beak as it reappears between cars, and
+see if it scores on time. They held for all 4,148 crossings. Try
+holding UP on a zero-wait start. It scores 21 times. Only five trips
+go as predicted, and you can see the chicken get knocked back.
+
+My earlier argument against a 35th point used ALE's internal
+collision detector. The model you can measure above also predicts
+34. I haven't ruled out a faster route that takes a hit.
 
 Pause Boxing when the score goes up, then step back one decision.
 On opening waits 0–7, we counted 400 scoring punches. In 392 of

@@ -19,6 +19,17 @@ internals. I’ve stopped doing that. I should have disclosed those influences a
   position at even speeds to within two TV pixels RMS. Aiming for
   the center of the rim gave 840 for speed² × sin(2θ). I haven't
   traced the old value of 810.
+- In **Freeway**, walk up for 47 TV frames from a zero-wait start.
+  Take [cutouts](atari.md#other-games) of the bird at frames 3 and
+  6. Which one should you use when its top is at row `y`? The first
+  if `(y + 2) % 8 < 4`. Of eight possible offsets, `+2` was the only
+  one that fit all 47 pictures. Slide these cutouts across a car
+  cutout. Marking a position unsafe wherever the ink overlaps
+  reproduced the existing traffic model for all ten lanes. We
+  kept the crossing search shared with Alien.
+- In **3D Tic-Tac-Toe**, we read the boards in new games and tried
+  players that rank open lines in different orders. That led to the
+  [fork setup and cursor example](atari.md#other-games).
 - Try watching **Word Zapper** without firing. All 26 letters
   scroll past. Using glyphs from that game we read STAR,
   FLAME and METEOR on the three winning cards in another game.
