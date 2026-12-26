@@ -568,6 +568,16 @@ class Qbert(Atari):
             return NOOP
         return self._plan(step, height, set(np.flatnonzero(active).tolist()))
 
+    def _falling_toward(self, cube: int, dest: int) -> bool:
+        # Extend the line between two downhill sightings. Allow two
+        # samples of overlap or flicker as the sprite changes cubes.
+        return any(
+            above < cube < dest
+            and (_X[above] < _X[cube]) == (_X[cube] < _X[dest])
+            and abs(self._seen[above] - self._since[cube]) <= 2
+            for above in _MOVES[cube].values()
+        )
+
     def _plan(self, step: int, height: np.ndarray, enemies: set[int]) -> int:
         remaining: _Paths = ()
         r = self._pos
@@ -688,7 +698,9 @@ class Qbert(Atari):
                     crossing
                     and not self._sides
                     and any(
-                        height[k] < 5 or step - self._since[k] < 8
+                        height[k] < 5
+                        or step - self._since[k] < 8
+                        or self._falling_toward(k, dest)
                         for k in close
                     )
                 )
