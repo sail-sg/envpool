@@ -568,15 +568,18 @@ class Qbert(Atari):
             return NOOP
         return self._plan(step, height, set(np.flatnonzero(active).tolist()))
 
-    def _falling_toward(self, cube: int, dest: int) -> bool:
-        # Extend the line between two downhill sightings. Allow two
-        # samples of overlap or flicker as the sprite changes cubes.
-        return any(
-            above < cube < dest
-            and (_X[above] < _X[cube]) == (_X[cube] < _X[dest])
-            and abs(self._seen[above] - self._since[cube]) <= 2
-            for above in _MOVES[cube].values()
-        )
+    def _incoming(self, cube: int, dest: int) -> bool:
+        # Link two sightings up to two samples apart. Watch both
+        # exits above a climber. For a falling enemy, check whether
+        # another hop along the same diagonal would land on dest.
+        for back, prev in _MOVES[cube].items():
+            if abs(self._seen[prev] - self._since[cube]) > 2:
+                continue
+            if prev > cube > dest:
+                return True
+            if prev < cube < dest and _MOVES[dest].get(back) == cube:
+                return True
+        return False
 
     def _plan(self, step: int, height: np.ndarray, enemies: set[int]) -> int:
         remaining: _Paths = ()
@@ -694,13 +697,16 @@ class Qbert(Atari):
             # A corner has only one exit, so allow another hop there.
             if last and r and self._held and self._held >= limit:
                 row, col = _GRID[dest]
+                climbing = crossing and any(
+                    k > dest and self._incoming(k, dest) for k in close
+                )
                 arriving = (
                     crossing
                     and not self._sides
                     and any(
                         height[k] < 5
                         or step - self._since[k] < 8
-                        or self._falling_toward(k, dest)
+                        or self._incoming(k, dest)
                         for k in close
                     )
                 )
@@ -711,17 +717,18 @@ class Qbert(Atari):
                 )
                 if crossing and corner:
                     limit += 8
-                elif arriving or crowded:
-                    # Duck down and come back. Prefer the deepest free
-                    # exit, breaking ties to the right. Read the colours
-                    # again on landing before resuming the sweep.
+                elif climbing or arriving or crowded:
+                    # Back away from a climber. Otherwise take the
+                    # deepest free exit, breaking ties to the right.
+                    # To find the opposite button, look for the one
+                    # that would take us from dest back to r.
                     exits = [
-                        (i, a)
+                        (climbing and _MOVES[dest].get(a) == r, i, a)
                         for a, i in _MOVES[r].items()
                         if i != dest and i not in enemies
                     ]
                     if exits:
-                        dest, action = max(exits)
+                        _, dest, action = max(exits)
                         remaining = tuple((r, *path) for path in self._choices)
             if (blocked or crossing) and self._held < limit:
                 self._held += 1

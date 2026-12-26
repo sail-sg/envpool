@@ -1977,7 +1977,9 @@ class AtariHeuristicTest(parameterized.TestCase):
         self.assertEqual(resumed.outcome, "time_limit", resumed)
         self.assertGreaterEqual(resumed.score, 5000, resumed)
 
-    @parameterized.named_parameters(_players((Qbert,), include_raw=True))
+    @parameterized.named_parameters(
+        _players((Qbert,), noop_max=0, include_raw=True)
+    )
     def test_last_cube(self, player: Qbert) -> None:
         """Finish each board with a landing that unifies all 21 tops."""
         row, col = np.tril_indices(6)
@@ -2003,20 +2005,25 @@ class AtariHeuristicTest(parameterized.TestCase):
                     self.assertEqual((before, after), (20, 21), boards + 1)
                     boards += 1
 
-        if player.raw:
-            frames, count, score, seed = 6_800, 5, 18_500, 32140143
+        end, seed = "time_limit", 15393
+        if player.raw and player.continuous:
+            # Seeing a flickering enemy takes two RGB frames.
+            frames, count, score = 18_800, 12, 48_600
+        elif player.raw:
+            frames, count, score = 6_200, 5, 18_500
         elif player.continuous:
-            # On this opening two sightings line up downhill with the
-            # cube we were about to jump to.
-            frames, count, score, seed = 76_000, 34, 153_000, 32140143
+            # Wait in the corner for our only exit to clear. Later,
+            # duck under an enemy falling down our diagonal.
+            frames, count, score = 76_000, 34, 153_000
         else:
-            # Two opening NOOPs. On board 25 we have to wait in the
-            # corner for the enemy to clear our only exit.
-            frames, count, score, seed = 50_400, 25, 109_000, 32140108
+            # With no spare lives on board 39, we meet a climber.
+            # Jump back up the pyramid to get out of its way.
+            frames, count, score = 108_000, 41, 189_000
+            end = "game_over"
         (episode,) = play_for(player, frames, watch, seed=seed)
         self.assertGreaterEqual(boards, count, episode)
         self.assertGreaterEqual(episode.score, score, episode)
-        self.assertEqual(episode.outcome, "time_limit", episode)
+        self.assertEqual(episode.outcome, end, episode)
 
     def test_break_the_bank(self) -> None:
         """Place the bet that used to get stuck six chips from winning."""
