@@ -60,6 +60,12 @@ environment handles. Taxi decodes the observation and follows the fixed
 roads on the default map. To compare another controller accepting the same
 inputs, use `agent.evaluate(seeds, policy)`.
 
+If your player keeps state, pass the `StatefulHeuristic` instance directly.
+This gives each game its own player. A plain function sees a batch of the
+active games. Which game is in row zero can change as they finish.
+To log actions without wrapping the player, use [`rollout`](../../envpool/heuristic.py).
+Its `advance` callback receives both the actions and the game IDs.
+
 ## Controllers
 
 All use NumPy and fixed rules with no model files or training dependencies.
