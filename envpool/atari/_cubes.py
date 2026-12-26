@@ -497,18 +497,18 @@ class Qbert(Atari):
             self._new_board(step)
         palette = _shade(self._board)
         values = {color: d for d, color in enumerate(palette)}
-        # On a late picture use the spare lives to spot interruptions.
-        # Avoid reading them in flight on a disc or during the tally.
-        if self._lag < 3:
-            lives = _lives(frame)
-            if (
-                self._lives == lives + 1
-                and self._jump
-                and not self._ride
-                and step - self._start > 40
-            ):
-                self._stun = step + 32
-            self._lives = lives
+        # Count the spare heads before committing to a risky jump.
+        # On a late picture a missing head can also signal an interruption.
+        lives = _lives(frame)
+        if (
+            self._lag < 3
+            and self._lives == lives + 1
+            and self._jump
+            and not self._ride
+            and step - self._start > 40
+        ):
+            self._stun = step + 32
+        self._lives = lives
         scan = frame[_SCAN_Y, _SCAN_X]
         height = (scan > 24).sum(axis=1)
         # A green visitor can be caught. On a pooled frame, check
@@ -573,6 +573,7 @@ class Qbert(Atari):
         r = self._pos
         if self._choices and not self._choices[0]:
             self._choices = self._sides.pop() if self._sides else ()
+        last = not self._lives and bool(self._choices)
         if self._choices:
             # Both sweeps can start with a short out-and-back. On the
             # first return, take the other wing if its entrance is clear.
@@ -594,6 +595,20 @@ class Qbert(Atari):
                 self._choices, self._needs, enemies, self._priority
             )
             action = next((a for a, i in _MOVES[r].items() if i == t), None)
+            # On the last life, abandon a blocked return leg if our
+            # current cube is finished and a disc can take us home.
+            # The finish search will see what we still owe on this side.
+            if (
+                last
+                and not self._sides
+                and r in self._spare
+                and not self._needs[r]
+                and self._held >= 2
+                and t in enemies
+            ):
+                remaining = ()
+                self._held = 0
+                action = None
             if action is None:
                 action = _DISC[r]
         else:
@@ -646,12 +661,13 @@ class Qbert(Atari):
                 limit = 8 if self._priority >= 2 else 12
             # Give a tall arrival time to leave if the paint lags.
             # At a bottom corner this is our only way out.
+            corner = len(_MOVES[r]) == 1
             if (
                 dest in enemies
                 and height[dest] >= 5
                 and step - self._since[dest] < 5
             ):
-                if self._board >= 16 and r in (15, 20) and self._held >= limit:
+                if self._board >= 16 and corner and self._held >= limit:
                     if step - self._since[dest] <= 2:
                         self._trapped = True
                     return NOOP
@@ -664,6 +680,37 @@ class Qbert(Atari):
             # on a sample boundary. Give crossings another half jump.
             if self._lag % 2 == 0 and crossing and dest not in enemies:
                 limit += 4
+            # No spare heads and still blocked after the usual wait.
+            # A corner has only one exit, so allow another hop there.
+            if last and r and self._held and self._held >= limit:
+                row, col = _GRID[dest]
+                arriving = (
+                    crossing
+                    and not self._sides
+                    and any(
+                        height[k] < 5 or step - self._since[k] < 8
+                        for k in close
+                    )
+                )
+                # A crossing can turn into an occupied centre tile
+                # while we wait out the extra half jump.
+                crowded = (
+                    dest in enemies and self._held > limit and 0 < col < row
+                )
+                if crossing and corner:
+                    limit += 8
+                elif arriving or crowded:
+                    # Duck down and come back. Prefer the deepest free
+                    # exit, breaking ties to the right. Read the colours
+                    # again on landing before resuming the sweep.
+                    exits = [
+                        (i, a)
+                        for a, i in _MOVES[r].items()
+                        if i != dest and i not in enemies
+                    ]
+                    if exits:
+                        dest, action = max(exits)
+                        remaining = tuple((r, *path) for path in self._choices)
             if (blocked or crossing) and self._held < limit:
                 self._held += 1
                 return NOOP

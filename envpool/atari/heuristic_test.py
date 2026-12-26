@@ -1989,15 +1989,21 @@ class AtariHeuristicTest(parameterized.TestCase):
                     self.assertEqual((before, after), (20, 21), boards + 1)
                     boards += 1
 
-        # On the three-frame opening, jumping straight across at the
-        # disc used to cost a life on board 20 and end the game on 22.
+        # After two opening NOOPs we reach the far corner of board
+        # 25 with no lives to spare. We used to leave just as an
+        # enemy was about to land on our only exit.
         late = not (player.raw or player.continuous)
         (episode,) = play_for(
-            player, 47_000 if late else 6_800, watch, seed=32140143
+            player,
+            52_000 if late else 6_800,
+            watch,
+            seed=32140108 if late else 32140143,
         )
-        self.assertGreaterEqual(boards, 23 if late else 5, episode)
-        self.assertGreaterEqual(episode.score, 100_000 if late else 18_500)
-        self.assertEqual(episode.outcome, "time_limit", episode)
+        self.assertGreaterEqual(boards, 25 if late else 5, episode)
+        self.assertGreaterEqual(episode.score, 109_000 if late else 18_500)
+        self.assertEqual(
+            episode.outcome, "game_over" if late else "time_limit", episode
+        )
 
     def test_break_the_bank(self) -> None:
         """Place the bet that used to get stuck six chips from winning."""
