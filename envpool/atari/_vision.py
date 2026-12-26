@@ -347,12 +347,17 @@ class SpriteLocator:
             diff = self.stamps - self.stamps[:, [chosen[-1]]]
             np.minimum(nearest, np.mean(diff**2, axis=0), out=nearest)
             chosen.append(int(nearest.argmax()))
-        self.tops = None if tops is None else np.unique(tops)
-        self.scan = None
-        if self.tops is not None:
-            if np.any((self.tops < 0) | (self.tops + photos.shape[1] > height)):
+        self.scan = self.allowed = None
+        if tops is not None:
+            tops = np.asarray(tops)
+            if np.any((tops < 0) | (tops > height - photos.shape[1])):
                 raise ValueError("Keep the entire photo on screen.")
-            self.scan = (self.tops * 84 + height - 1) // height
+            self.allowed = np.zeros(height, bool)
+            self.allowed[tops] = True
+            # Probe each observation row once, even when several TV
+            # rows map to it. Check the permitted TV rows at the match.
+            y = np.flatnonzero(self.allowed)
+            self.scan = np.unique((y * 84 + height - 1) // height)
         self.probes = [
             (
                 slice(y, y + 85 - h) if self.scan is None else self.scan + y,
@@ -408,13 +413,16 @@ class SpriteLocator:
         top, dy = divmod(self.height * y[site] + self.dy[row], 84)
         left, dx = divmod(160 * x[site] + self.dx[col], 84)
         fits = (dy == 0) & (dx == 0)
-        if self.tops is not None:
-            fits &= top == self.tops[j[site]]
+        if self.allowed is not None:
+            fits &= (top >= 0) & self.allowed[top]
         aligned = np.flatnonzero(fits)
         start = (84 * y + x)[site[aligned]]
         observed = image.ravel()[start[:, None] + self.offsets]
         error = np.abs(observed - self.stamps[stamp[aligned]])
         hit = aligned[np.all(error <= _ROUNDING, axis=1)]
+        if self.allowed is not None and hit.size > 1:
+            # Report these in native row order.
+            hit = hit[top[hit].argsort(kind="stable")]
         return top[hit], left[hit], pose[hit]
 
 
