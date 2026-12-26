@@ -904,13 +904,15 @@ class AtariHeuristicTest(parameterized.TestCase):
         games = check_heuristic(policy, seeds, check_render=judge)
         self.assertEqual([game.score for game in games[:3]], [24] * 3)
 
-    @parameterized.parameters((854, 0), (855, 1))
-    def test_first_point(self, steps: int, score: int) -> None:
-        """Count the point won on the last step of a timed Pong demo."""
-        self.assertEqual(
-            Pong(raw=True).evaluate([0], max_episode_steps=steps),
-            [Episode(0, score, steps, "time_limit")],
-        )
+    def test_first_point(self) -> None:
+        """Reuse a callable player. Give it one more step to win the point."""
+        pong = Pong(raw=True)
+        for steps, score in ((854, 0), (855, 1)):
+            with self.subTest(steps=steps):
+                runs = pong.evaluate(
+                    [0], policy=pong.__call__, max_episode_steps=steps
+                )
+                self.assertEqual(runs, [Episode(0, score, steps, "time_limit")])
 
     @parameterized.named_parameters(_players((Superman,)))
     def test_file_at_the_planet(self, player: Superman) -> None:
