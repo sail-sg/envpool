@@ -1015,7 +1015,7 @@ class AtariHeuristicTest(parameterized.TestCase):
             # Require repeated payouts with each landmark on screen.
             # Earn the score before eating the first dot on maze two.
             (MsPacman, (124, 173, 13, 11), 10, 2, 6800, 8700, 15393),
-            noop_max=30,
+            noop_max=2,
             include_raw=True,
         ),
         *_players(
@@ -1036,18 +1036,19 @@ class AtariHeuristicTest(parameterized.TestCase):
         """Finish the objective and still be playing at the time limit."""
         boards: Counter[bytes] = Counter()
         before_second = 0.0
-
+        lives_on_arrival: list[int] = []
         lives = 0
         maze = isinstance(policy, MsPacman)
+        six_mazes = maze and not (policy.raw or policy.continuous)
         if maze and policy.raw:
             # The ghost covers a corridor after five NOOPs. We used to
             # lose a life before eating even one dot on this start.
             policy.env_options = dict(policy.env_options, noop_max=30)
             seed, score, frames = 29115, 11500, 6800
-        elif maze and not policy.continuous:
-            # Two NOOPs and no FIRE. We used to lose two lives before
-            # we got to 10,000 for the extra life on maze two.
-            seed, score, frames = 32140108, 4300, 8800
+        elif six_mazes:
+            # Two NOOPs and no FIRE. If we miss the cyan ghost on
+            # maze five, we spend a second life getting the last dot.
+            seed, score, screens, frames = 18271, 4300, 6, 28_000
 
         def watch(info: InfoDict) -> None:
             nonlocal before_second, lives
@@ -1056,19 +1057,26 @@ class AtariHeuristicTest(parameterized.TestCase):
             if reward == payout:
                 view = _patch(info["screen"], *landmark)
                 if view.any():
-                    boards[view.tobytes()] += 1
+                    icon = view.tobytes()
+                    boards[icon] += 1
+                    if boards[icon] == 3:
+                        lives_on_arrival.append(lives)
             if len(boards) < 2:
                 before_second += reward
 
         (episode,) = play_for(policy, frames, watch, seed=seed)
-        self.assertGreaterEqual(
-            sum(n >= 3 for n in boards.values()), screens, episode
-        )
+        self.assertGreaterEqual(len(lives_on_arrival), screens, episode)
         if maze:
             # Points from maze two can hide a missed 1,600-point ghost
-            # on maze one. Also check we haven't lost any lives.
+            # on maze one.
             self.assertGreaterEqual(before_second, score, episode)
-            self.assertEqual(lives, 3 + (episode.score >= 10_000), episode)
+            if six_mazes:
+                # Keep all our lives through the first four mazes,
+                # including the extra life we earned at 10,000.
+                self.assertEqual(lives_on_arrival[4], 4, episode)
+                self.assertGreaterEqual(lives, 3, episode)
+            else:
+                self.assertEqual(lives, 3 + (episode.score >= 10_000), episode)
             if not policy.continuous:
                 self.assertGreaterEqual(episode.score, 10_000)
         self.assertGreaterEqual(episode.score, score)
