@@ -259,7 +259,8 @@ class MontezumaRevenge(JoystickSequence):
         # A diagonal jump covers about 20 pixels. When heading away
         # from the center, walk up to a nearby jewel to avoid landing
         # too far out for the next one. Check the feet before takeoff.
-        near, edge, center = (5, 18, 77) if self.raw else (6, 17, 80)
+        near, center = (5, 77) if self.raw else (7, 80)
+        previous = None
         scale = 1 if self.raw else 84 / 160
         # The floor drops just after 620 frames. Release the stick while
         # falling so we land on the next ladder without starting a move.
@@ -287,11 +288,23 @@ class MontezumaRevenge(JoystickSequence):
                 yield NOOP
                 continue
             x = (player.min() + player.max()) / 2 if self.raw else player.mean()
-            dx = (gems.mean() - x) / scale
-            outward = (x - center * scale) * dx > 0
-            if abs(dx) <= near:
+            goal = gems.mean()
+            dx = (goal - x) / scale
+            offset = x - center * scale
+            edge = 20 if not self.raw and abs(offset) > 32 * scale else 18
+            # Near the limit of a vertical jump, a pooled image can
+            # put the same jewel just out of reach. Step closer next time.
+            missed = not self.raw and goal == previous and abs(dx) > 5
+            previous = None
+            if abs(dx) <= near and not missed:
+                previous = goal
                 yield FIRE
-            elif dx < -23 or dx > 22 or (outward and abs(dx) < edge):
+            elif (
+                missed
+                or dx < -23
+                or dx > 22
+                or (offset * dx > 0 and abs(dx) < edge)
+            ):
                 yield RIGHT if dx > 0 else LEFT
             else:
                 yield RF if dx > 0 else LF

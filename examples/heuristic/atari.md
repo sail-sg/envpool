@@ -67,16 +67,16 @@ ends first. Try the one-frame opening in
 [Replay the same opening](#replay-the-same-opening), then vary
 the wait. In Enduro the sign of the difference changes with it.
 
-| Game | Return at wait 1, gray → RGB | Paired change over waits 1–30, mean ± sample SD | RGB higher / tied / lower |
+| Game | Return at wait 1, gray → RGB | Paired change over waits 1–30, mean ± population SD | RGB higher / tied / lower |
 | --- | ---: | ---: | ---: |
 | Breakout | 864 → 864 | 0 ± 0 | 0 / 30 / 0 |
-| [Enduro](#can-you-score-enduro-from-the-finish-photo) | 2,383 → 2,375 | −1.2 ± 16.0 | 13 / 0 / 17 |
-| Montezuma’s Revenge | 389,800 → 411,800 | +27,333 ± 14,334 | 28 / 0 / 2 |
+| [Enduro](#can-you-score-enduro-from-the-finish-photo) | 2,383 → 2,375 | −1.2 ± 15.7 | 13 / 0 / 17 |
+| Montezuma’s Revenge | 367,800 → 411,800 | +24,500 ± 19,287 | 28 / 0 / 2 |
 | Ms. Pac-Man | Rechecking | | |
 | Pong | 21 → 21 | 0 ± 0 | 0 / 30 / 0 |
-| Q*bert | Rechecking | | |
-| [Seaquest](#would-you-surface-here-in-seaquest) | Rechecking | | |
-| [Space Invaders](#when-should-you-hold-fire-in-space-invaders) | 70,625 → 71,890 | +1,560 ± 424 | 30 / 0 / 0 |
+| Q*bert | 124,200 → 153,750 | +24,335 ± 17,981 | 23 / 7 / 0 |
+| [Seaquest](#would-you-surface-here-in-seaquest) | 626,040 → 779,960 | +147,289 ± 23,750 | 30 / 0 / 0 |
+| [Space Invaders](#when-should-you-hold-fire-in-space-invaders) | 70,625 → 71,890 | +1,560 ± 417 | 30 / 0 / 0 |
 
 Each completed row gives the same result on the discrete and
 continuous sticks, evaluated separately. These pairs compare
@@ -432,7 +432,10 @@ The final 500 comes from starting floor 25.
 
 Notice when the player stops short of a wall. A diagonal jump
 covers about 20 pixels. If that would overshoot the jewel, the
-player walks underneath it and jumps straight up.
+player walks underneath it and jumps straight up. Sometimes it
+comes back down and the same jewel is still there. In the smaller
+gray image it can be hard to see that you're a pixel short. Take a
+step toward it before you jump again.
 
 Watch the spare hats too. The first key in a pyramid can itself
 earn an extra life. In one trial, picking it up took the score
