@@ -330,6 +330,20 @@ each task, scenario and action mode (e.g. Ant-v5). Include unversioned
 tasks. When adding a newer version, move the example, tuning, score
 assertions and video to that version.
 
+For Atari, cover every game with DQN preprocessing on NoFrameskip.
+Limit the additional players that act on each raw RGB frame to
+[the eight games in the comparison](examples/heuristic/atari.md#does-changing-the-input-help).
+When practical, evaluate all opening waits remotely, including zero.
+Waits that differ by a multiple of four can look identical at reset
+yet change a timing cue later. If one exposes a bug, use it in
+the regular regression test. Match the opening buttons and count
+resets per slot. The same seed can give different waits across
+platforms, even on an earlier reset. If you're grading a flipper
+save, check that the ball reaches the flipper. Try the old player
+on the same start to confirm it still fails. When matching a
+paper's time limit,
+[check what the clock reads at reset](examples/heuristic/atari.md#replay-the-same-opening).
+
 Keep per-ID resets and tests for older versions' distinct dynamics,
 observations, rewards, end flags and rendering. To check an older version,
 you can drive both EnvPool and the oracle with the current policy without
@@ -350,6 +364,20 @@ environment, seed, slot ID, oracle or hidden state to a policy. Use `info`
 only for routing in the shared evaluator. Keep task-specific measurements
 and oracle checks in the family tests.
 
+Derive the strategy from your own games. If you need a map, explore and
+draw it yourself. Limit external research to task rules and score references.
+If you encounter a solution or a hint, record the source at the time.
+In the PR, say what it gave away and which decisions it influenced,
+even if you later work them out yourself. Include hints from neighboring
+tests. When you replace a player, measure its scores anew.
+
+You can build your own model, for example by measuring how far a player
+moves after each action. Check its predictions against observations, rewards
+and public outcomes such as lives remaining. Don't use environment source
+code, ROM disassembly or internal state, even offline to choose starting
+parameters. This includes internal state exposed through `info`, such
+as Atari RAM. Its use in simulator alignment tests is covered above.
+
 Where feasible, use the same episode for determinism, alignment and scoring.
 Run seeds `[a, a, b, c, ...]`, check the two copies of `a` step by step,
 and replay its actions in the oracle from a synchronized start. Count each
@@ -359,6 +387,18 @@ exact returns when the task rules imply them. Keep pool recreation, seed
 variation and render checks. Use additional seeds or short, deliberate
 action sequences for branches the policy or a single oracle trajectory misses.
 Remove redundant rollouts only after identifying what each covered.
+Try grading an obvious mistake on the same start. In
+[Enduro](examples/heuristic/atari.md#can-you-score-enduro-from-the-finish-photo)
+you can score higher by parking whenever you see the flags and finish
+456 km behind. Check the odometer too. See when the board updates.
+A pass appears one game frame after you earn it, so count a last-frame pass.
+Check what reaches the observation, too. A pooled digit can retain
+strokes from the previous score. The [Pitfall II example](examples/heuristic/atari.md#did-i-get-the-last-10000-in-pitfall-ii)
+uses a digit seen earlier in the episode to check the winning frame.
+Watch for progress even when the reward is zero. Saving only scoring
+frames missed [two of seven Earthworld clues](examples/heuristic/atari.md#why-do-seven-earthworld-clues-pay-five-points).
+If a counter wraps, report both the unmodified episode return and
+actual progress verified on screen (e.g. sections cleared in Entombed).
 
 1. **Set the target.** Aim for the best attainable score under the default
    settings and reset distribution while meeting the task's objectives and
@@ -368,8 +408,12 @@ Remove redundant rollouts only after identifying what each covered.
    If neither is available, derive a measurable goal from the task's rules.
    Beating a weak baseline or passing a CI threshold is insufficient.
 2. **Iterate to convergence.** Refine both the rules and their parameters.
-   Compare candidates on the same development seeds and confirm gains across
-   starts. Stop early only if the policy demonstrably attains the optimum.
+   Compare candidates on the same development seeds. When a change fixes a
+   failed start, also try it on a start the previous policy handled well.
+   Count each comparable full episode once, including ones you
+   already played while screening candidates. Keep scores from
+   mid-game practice separate. Confirm gains across starts. Stop early only if the policy demonstrably
+   attains the optimum.
    Otherwise require at least 100 consecutive iterations without a confirmed
    gain for each task and mode. Count each rule revision or search generation
    once. Replaying an unchanged policy does not count. Reset the count
@@ -381,13 +425,18 @@ Remove redundant rollouts only after identifying what each covered.
    starts when possible. In the PR, report the seeds, mean and spread of
    returns, task outcomes, target source and remaining gap. Give the evidence
    of optimality or the number of iterations since the last gain. Run searches
-   and large evaluations remotely, outside CI.
+   and large evaluations remotely, outside CI. Say when fresh seeds
+   repeat starts or deals you've already seen during tuning.
 4. **Test and show each solution.** Run the same policy in the regular family
    tests. Assert both a score threshold and the actual task outcome on a small
-   reproducible batch. Base thresholds on measured performance and variation
-   across supported platforms. Share a real rollout video for each task and
-   action mode with the reviewer. If the task has no renderer, visualize the
-   recorded trajectory. Keep videos out of the repository and wheels.
+   reproducible batch. Base thresholds on measured variation across supported platforms.
+   To shorten a score test, look for an earlier success that the previous
+   player misses on the same starts. Keep the checks that need a full episode.
+   Time the example too. `make release-test2` runs it on every wheel. For a
+   long game, the wheel smoke test can use a shorter time limit if the example
+   prints it alongside the score. Share a real rollout video for each task
+   and action mode with the reviewer. If the task has no renderer, visualize
+   the recorded trajectory. Keep videos out of the repository and wheels.
 
 ## Validation Commands
 

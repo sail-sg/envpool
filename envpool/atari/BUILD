@@ -28,18 +28,6 @@ copy_to_directory(
     strip_prefix = "ROM/",
 )
 
-genrule(
-    name = "gen_pretrain_weight",
-    srcs = [
-        "@pretrain_weight//:pth",
-    ],
-    outs = [
-        "policy-pong.pth",
-        "policy-breakout.pth",
-    ],
-    cmd = "cp -r $(SRCS) $(@D)",
-)
-
 py_library(
     name = "atari",
     srcs = ["__init__.py"],
@@ -70,8 +58,9 @@ cc_test(
     srcs = ["atari_env_test.cc"],
     deps = [
         ":atari_env",
-        "//envpool/core:logging",
+        "@ale//:ale_interface",
         "@com_google_googletest//:gtest_main",
+        "@opencv",
     ],
 )
 
@@ -98,6 +87,36 @@ py_library(
     imports = ["../.."],
     deps = [
         "//envpool:registration",
+    ],
+)
+
+py_library(
+    name = "heuristic",
+    srcs = ["heuristic.py"] + glob(
+        ["_*.py"],
+        exclude = ["__init__.py"],
+    ),
+    deps = [
+        "//envpool:heuristic",
+        requirement("numpy"),
+    ],
+)
+
+py_test(
+    name = "heuristic_test",
+    size = "enormous",
+    srcs = ["heuristic_test.py"],
+    imports = ["../.."],
+    deps = [
+        ":atari",
+        ":atari_registration",
+        ":heuristic",
+        "//envpool:heuristic",
+        "//envpool:heuristic_test_utils",
+        "//envpool:registration",
+        "//envpool/python:protocol",
+        requirement("absl-py"),
+        requirement("numpy"),
     ],
 )
 
@@ -141,22 +160,5 @@ py_test(
         requirement("dm-env"),
         requirement("absl-py"),
         requirement("opencv-python-headless"),
-    ],
-)
-
-py_test(
-    name = "atari_pretrain_test",
-    size = "enormous",
-    srcs = ["atari_pretrain_test.py"],
-    data = [
-        ":gen_pretrain_weight",
-    ],
-    imports = ["../.."],
-    deps = [
-        ":atari",
-        ":atari_registration",
-        requirement("numpy"),
-        requirement("absl-py"),
-        "@mjl//torch",
     ],
 )

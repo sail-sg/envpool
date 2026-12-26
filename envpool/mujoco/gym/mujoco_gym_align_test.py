@@ -98,7 +98,8 @@ class _MujocoGymAlignTest(absltest.TestCase):
     ) -> None:
         velocity_sum = np.zeros(count + 1)
 
-        def record_velocity(info: InfoDict) -> None:
+        def record_velocity(step: GymnasiumStepReturn) -> None:
+            info = step[-1]
             velocity_sum[info["env_id"]] += info["x_velocity"]
 
         with self.subTest(task=policy.task):
@@ -107,7 +108,7 @@ class _MujocoGymAlignTest(absltest.TestCase):
                 count,
                 self._reset_oracle,
                 self._check_step,
-                record_info=record_velocity if speed else None,
+                record_step=record_velocity if speed else None,
             )
             lengths = [e.steps for e in episodes]
             limit = gym.spec(policy.task).max_episode_steps

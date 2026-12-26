@@ -20,10 +20,31 @@ test suite is on the right.
 Env Wrappers
 ------------
 
-Currently it includes these wrappers: ``random-noops`` / ``fire-reset`` /
-``episodic-life`` / ``frame-skip`` / ``action-repeat`` / ``image-resize`` /
-``reward-clip``. The wrapper execution order is the same as
-`OpenAI Baselines <https://github.com/openai/baselines/blob/master/baselines/common/atari_wrappers.py>`_.
+By default, reset runs 1–30 startup frames. If FIRE is available, the
+last startup action is FIRE. Each step repeats your action for up to
+four game frames. For each pixel, EnvPool keeps the brighter value
+from the last two grayscale frames. If the game ends early, it uses
+the final frame alone. It resizes the result to 84 × 84 using area
+interpolation. The policy sees the four most recent images in order. See
+`issue #14 <https://github.com/sail-sg/envpool/issues/14>`_
+for the history of these settings.
+
+You can see Adventure's bottom exit in the default 84 × 84 observation
+starting with EnvPool 1.4.0. We resize the full ALE screen. To get the
+native RGB frame from ``render()`` (250 × 160 for Adventure), leave
+the render dimensions unset.
+
+.. note::
+
+    A policy trained on EnvPool 1.3.0 has only seen the top 210 rows.
+    This affects the 13 taller games marked under `Available Tasks`_.
+    Observation shapes are unchanged, but even objects within those
+    rows will appear at different heights in a resized image.
+
+    To replay a policy trained on the old default observations, set
+    ``img_width=160`` and ``img_height`` to the listed native height.
+    Take ``obs[..., :210, :]`` and resize each plane to 84 × 84 with
+    ``cv2.INTER_AREA``. The frames are already pooled and stacked.
 
 
 Options
@@ -41,7 +62,7 @@ Options
 * ``max_episode_steps (int)``: the maximum number of steps for one episode,
   default to ``27000``, which corresponds to 108000 frames or roughly 30
   minutes of game-play (`Hessel et al. 2018, Table 3
-  <https://arxiv.org/pdf/1710.02298.pdf>`_) because of the 4 skipped frames;
+  <https://arxiv.org/pdf/1710.02298.pdf>`_) at four frames per step;
 * ``img_height (int)``: the desired observation image height, default to
   ``84``;
 * ``img_width (int)``: the desired observation image width, default to ``84``;
@@ -119,16 +140,49 @@ actions before stepping any game in the batch.
     env.step(np.array([[0.7, 0.0, 1.0]], dtype=np.float32))
 
 
+Playing from raw frames
+-----------------------
+
+To match ALE's ``MontezumaRevengeNoFrameskip-v4`` in EnvPool, use the
+existing ID and request one full-color frame per step.
+
+.. code-block:: python
+
+    import envpool
+
+    env = envpool.make_gymnasium(
+        "MontezumaRevenge-v5",
+        frame_skip=1,
+        stack_num=1,
+        gray_scale=False,
+        img_height=210,
+        img_width=160,
+        noop_max=0,
+        use_fire_reset=False,
+        max_episode_steps=108000,
+    )
+    obs, _ = env.reset()
+    assert obs.shape == (1, 3, 210, 160)
+    env.close()
+
+Alongside Montezuma's Revenge, seven games ship a heuristic for these
+settings. Try ``Pong-v5``, ``Breakout-v5``, ``Enduro-v5``, ``Qbert-v5``,
+``MsPacman-v5``, ``Seaquest-v5`` or ``SpaceInvaders-v5``.
+You choose the very first action. The step limit keeps the same 30 minutes
+of game time at one frame per step.
+
+`See how this affects scores and level progress
+<https://github.com/sail-sg/envpool/blob/main/examples/heuristic/atari.md>`_.
+To run the RGB player, try
+``python examples/heuristic MontezumaRevenge-v5 --raw --episodes 1``.
+
 Available Tasks
 ---------------
 
-**Note: Our Atari environments ALE settings follow gym's** ``*NoFrameSkip-v4``
-(with openai/baselines wrapper) **instead of** ``*-v5`` by default, see the
-related discussions at
-`Issue #14 <https://github.com/sail-sg/envpool/issues/14>`_.
+Unless marked, the native screen has 210 rows.
 
-* ``Adventure-v5``
-* ``AirRaid-v5``
+* ``Adventure-v5`` (250 rows)
+* ``AirRaid-v5`` (250 rows)
 * ``Alien-v5``
 * ``Amidar-v5``
 * ``Assault-v5``
@@ -146,7 +200,7 @@ related discussions at
 * ``Bowling-v5``
 * ``Boxing-v5``
 * ``Breakout-v5``
-* ``Carnival-v5``
+* ``Carnival-v5`` (214 rows)
 * ``Casino-v5``
 * ``Centipede-v5``
 * ``ChopperCommand-v5``
@@ -176,41 +230,41 @@ related discussions at
 * ``HumanCannonball-v5``
 * ``IceHockey-v5``
 * ``Jamesbond-v5``
-* ``JourneyEscape-v5``
+* ``JourneyEscape-v5`` (230 rows)
 * ``Kaboom-v5``
 * ``Kangaroo-v5``
-* ``KeystoneKapers-v5``
-* ``KingKong-v5``
-* ``Klax-v5``
+* ``KeystoneKapers-v5`` (250 rows)
+* ``KingKong-v5`` (250 rows)
+* ``Klax-v5`` (250 rows)
 * ``Koolaid-v5``
 * ``Krull-v5``
 * ``KungFuMaster-v5``
-* ``LaserGates-v5``
+* ``LaserGates-v5`` (250 rows)
 * ``LostLuggage-v5``
 * ``MarioBros-v5``
 * ``MiniatureGolf-v5``
 * ``MontezumaRevenge-v5``
-* ``MrDo-v5``
+* ``MrDo-v5`` (250 rows)
 * ``MsPacman-v5``
 * ``NameThisGame-v5``
 * ``Othello-v5``
-* ``Pacman-v5``
+* ``Pacman-v5`` (250 rows)
 * ``Phoenix-v5``
 * ``Pitfall-v5``
 * ``Pitfall2-v5``
 * ``Pong-v5``
-* ``Pooyan-v5``
+* ``Pooyan-v5`` (220 rows)
 * ``PrivateEye-v5``
 * ``Qbert-v5``
 * ``Riverraid-v5``
 * ``RoadRunner-v5``
 * ``Robotank-v5``
 * ``Seaquest-v5``
-* ``SirLancelot-v5``
+* ``SirLancelot-v5`` (250 rows)
 * ``Skiing-v5``
 * ``Solaris-v5``
 * ``SpaceInvaders-v5``
-* ``SpaceWar-v5``
+* ``SpaceWar-v5`` (250 rows)
 * ``StarGunner-v5``
 * ``Superman-v5``
 * ``Surround-v5``

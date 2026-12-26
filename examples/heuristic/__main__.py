@@ -16,6 +16,7 @@
 
 import argparse
 from collections import Counter
+from collections.abc import Iterator
 
 import numpy as np
 
@@ -33,6 +34,7 @@ from envpool.classic_control.heuristic import (
     MountainCarContinuous,
     Pendulum,
 )
+from envpool.heuristic import Heuristic
 from envpool.mujoco.gym import heuristic as mujoco
 from envpool.toy_text.heuristic import (
     Blackjack,
@@ -45,7 +47,7 @@ from envpool.toy_text.heuristic import (
     Taxi,
 )
 
-TASKS = {
+TASKS: dict[str, Heuristic] = {
     policy.task: policy
     for policy in (
         Acrobot(),
@@ -81,24 +83,106 @@ TASKS = {
 }
 
 
+def positive_int(value: str) -> int:
+    """Parse an episode or step count."""
+    count = int(value)
+    if count <= 0:
+        raise argparse.ArgumentTypeError("must be positive")
+    return count
+
+
+def select_policies(
+    parser: argparse.ArgumentParser, args: argparse.Namespace
+) -> Iterator[Heuristic]:
+    """Choose a game, the quick demo or a whole Atari suite."""
+    atari_only = any((args.atari, args.raw, args.continuous, args.atari_steps))
+    if not atari_only:
+        if args.task in TASKS:
+            yield TASKS[args.task]
+            return
+        if not args.task:
+            yield from TASKS.values()
+            if not args.list:
+                return
+
+    from envpool.atari.heuristic import GAMES
+    from envpool.registration import registry
+
+    games = {
+        game.task: game for game in GAMES if not args.raw or game.supports_raw
+    }
+    if args.task:
+        selected = [args.task]
+    elif args.list or args.raw:
+        selected = list(games)
+    else:
+        selected = [
+            name
+            for name, (family, _, _) in registry.specs.items()
+            if family == "envpool.atari"
+        ]
+        if not selected:
+            parser.error("No Atari games are registered")
+    missing = [name for name in selected if name not in games]
+    if missing:
+        parser.error(
+            f"No policy for {', '.join(missing)} with these options. See --list."
+        )
+    for name in selected:
+        yield games[name](continuous=args.continuous, raw=args.raw)
+
+
 def main() -> None:
     """Report returns, lengths and outcomes across consecutive seeds."""
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("task", nargs="?", choices=list(TASKS))
-    parser.add_argument("--episodes", type=int, default=4)
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog="Run without arguments for a quick demo. Try Pong-v5 --episodes 1 for a match.",
+    )
+    parser.add_argument("task", nargs="?", help="A registered task ID")
+    parser.add_argument(
+        "--atari", action="store_true", help="Play every registered Atari game"
+    )
+    parser.add_argument(
+        "--raw",
+        action="store_true",
+        help="Use a Raw Atari player (one RGB screen per frame, eight games)",
+    )
+    parser.add_argument(
+        "--continuous",
+        action="store_true",
+        help="Use the continuous Atari joystick",
+    )
+    parser.add_argument(
+        "--list", action="store_true", help="List the matching task IDs"
+    )
+    parser.add_argument(
+        "--atari-steps",
+        type=positive_int,
+        metavar="N",
+        help="Play up to N steps in each Atari game (one frame per step with --raw)",
+    )
+    parser.add_argument("--episodes", type=positive_int, default=4)
     parser.add_argument("--seed", type=int, default=0)
     args = parser.parse_args()
-    if args.episodes <= 0:
-        parser.error("--episodes must be positive")
+    policies = select_policies(parser, args)
+    if args.list:
+        print(*(policy.task for policy in policies), sep="\n")
+        return
     seeds = range(args.seed, args.seed + args.episodes)
-    for task in [args.task] if args.task else TASKS:
-        runs = TASKS[task].evaluate(seeds)
+    limit = {}
+    label = ""
+    if args.atari_steps is not None:
+        limit["max_episode_steps"] = args.atari_steps
+        label = f" (limit {args.atari_steps} steps)"
+    for policy in policies:
+        runs = policy.evaluate(seeds, **limit)
         scores = [e.score for e in runs]
         outcomes = Counter(e.outcome for e in runs)
         counts = " ".join(f"{k}={v}" for k, v in outcomes.items())
         print(
-            f"{task} mean={np.mean(scores):.2f} sd={np.std(scores):.2f}"
-            f" steps={np.mean([e.steps for e in runs]):.1f} {counts}"
+            f"{policy.task}{label} mean={np.mean(scores):.2f} sd={np.std(scores):.2f}"
+            f" steps={np.mean([e.steps for e in runs]):.1f} {counts}",
+            flush=True,
         )
 
 

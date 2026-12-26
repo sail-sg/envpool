@@ -147,16 +147,12 @@ class Atari : public TimeLimitEnv<EnvSpec<AtariEnvFns<kContinuous>>>,
   static constexpr bool kCheckFiniteActions = kContinuous;
 
  protected:
-  const int kRawHeight = 210;
-  const int kRawWidth = 160;
-  const int kRawSize = kRawWidth * kRawHeight;
   std::unique_ptr<ale::ALEInterface> env_;
   ale::ActionVect action_set_;
   int elapsed_step_, stack_num_, frame_skip_;
   bool fire_reset_{false}, reward_clip_, zero_discount_on_life_loss_;
   bool gray_scale_, episodic_life_, use_inter_area_resize_;
   int lives_{0};
-  FrameSpec raw_spec_, resize_spec_, transpose_spec_;
   std::deque<Array> stack_buf_;
   std::vector<Array> maxpool_buf_;
   Array resize_img_;
@@ -175,13 +171,6 @@ class Atari : public TimeLimitEnv<EnvSpec<AtariEnvFns<kContinuous>>>,
         gray_scale_(spec.config["gray_scale"_]),
         episodic_life_(spec.config["episodic_life"_]),
         use_inter_area_resize_(spec.config["use_inter_area_resize"_]),
-        raw_spec_({kRawHeight, kRawWidth, gray_scale_ ? 1 : 3}),
-        resize_spec_({spec.config["img_height"_], spec.config["img_width"_],
-                      gray_scale_ ? 1 : 3}),
-        transpose_spec_({gray_scale_ ? 1 : 3, spec.config["img_height"_],
-                         spec.config["img_width"_]}),
-        resize_img_(resize_spec_),
-        render_img_(FrameSpec({kRawHeight, kRawWidth, 3})),
         dist_noop_(spec.config["noop_max"_] == 0 ? 0 : 1,
                    spec.config["noop_max"_]) {
     env_->setFloat("repeat_action_probability",
@@ -194,12 +183,20 @@ class Atari : public TimeLimitEnv<EnvSpec<AtariEnvFns<kContinuous>>>,
     fire_reset_ = spec.config["use_fire_reset"_] &&
                   std::find(action_set_.begin(), action_set_.end(),
                             ale::PLAYER_A_FIRE) != action_set_.end();
-    // init buf
+    const int rows = env_->getScreen().height();
+    const int cols = env_->getScreen().width();
+    render_img_ = Array(FrameSpec({rows, cols, 3}));
+    const int channels = gray_scale_ ? 1 : 3;
+    FrameSpec raw({rows, cols, channels});
     for (int i = 0; i < 2; ++i) {
-      maxpool_buf_.emplace_back(raw_spec_);
+      maxpool_buf_.emplace_back(raw);
     }
+    const int height = spec.config["img_height"_];
+    const int width = spec.config["img_width"_];
+    resize_img_ = Array(FrameSpec({height, width, channels}));
+    FrameSpec plane({channels, height, width});
     for (int i = 0; i < stack_num_; ++i) {
-      stack_buf_.emplace_back(transpose_spec_);
+      stack_buf_.emplace_back(plane);
     }
   }
 
@@ -258,16 +255,17 @@ class Atari : public TimeLimitEnv<EnvSpec<AtariEnvFns<kContinuous>>>,
   }
 
   std::pair<int, int> RenderSize(int width, int height) const override {
-    return {width > 0 ? width : kRawWidth, height > 0 ? height : kRawHeight};
+    return {width > 0 ? width : render_img_.Shape(1),
+            height > 0 ? height : render_img_.Shape(0)};
   }
 
   void Render(int width, int height, int /*camera_id*/,
               unsigned char* rgb) override {
-    ReadScreen(render_img_, false);
     Array output(FrameSpec({height, width, 3}), reinterpret_cast<char*>(rgb));
-    if (width == kRawWidth && height == kRawHeight) {
-      output.Assign(render_img_);
+    if (output.Shape() == render_img_.Shape()) {
+      ReadScreen(output, false);
     } else {
+      ReadScreen(render_img_, false);
       Resize(render_img_, &output, use_inter_area_resize_);
     }
   }
@@ -277,10 +275,11 @@ class Atari : public TimeLimitEnv<EnvSpec<AtariEnvFns<kContinuous>>>,
     auto* pixels = static_cast<uint8_t*>(frame.Data());
     auto* screen = env_->getScreen().getArray();
     auto& palette = env_->theOSystem->colourPalette();
+    const auto size = frame.Shape(0) * frame.Shape(1);
     if (grayscale) {
-      palette.applyPaletteGrayscale(pixels, screen, kRawSize);
+      palette.applyPaletteGrayscale(pixels, screen, size);
     } else {
-      palette.applyPaletteRGB(pixels, screen, kRawSize);
+      palette.applyPaletteRGB(pixels, screen, size);
     }
   }
 

@@ -1,14 +1,38 @@
 # Rule-based policies
 
-From the repository root, run all policies or select one by task ID. Use a
-wheel built from this revision or a newer release. The original PyPI 1.3.0
-wheel predates these policies.
+With EnvPool 1.4.0 or newer, run `python examples/heuristic` for a quick
+demo. It prints the scores and outcomes for tasks like CartPole and
+Humanoid. Use `--list` to see all the tasks, including 104 Atari games.
 
 ```sh
-python examples/heuristic
+python examples/heuristic --list
+python examples/heuristic Pong-v5 --raw --continuous --episodes 1
 python examples/heuristic BipedalWalkerHardcore-v3 --seed 12 --episodes 8
 python examples/heuristic HumanoidStandup-v5 --seed 0 --episodes 8
 ```
+
+To see Pong's first point in Raw, try
+
+```sh
+python examples/heuristic Pong-v5 --raw --atari-steps 855 --episodes 1
+```
+
+You should see a return of 1 and `time_limit=1`. Stop one step earlier
+and it's 0. Drop `--atari-steps 855` to play the match.
+
+To try every registered Atari game, run
+
+```sh
+python examples/heuristic --atari --episodes 1 --atari-steps 900
+```
+
+This is what each wheel runs. You'll see the time limit next to each
+score. If a player is missing, you'll get the game ID up front. Drop
+`--atari-steps 900` for full games, which took 18 to 23 minutes on the
+CI runners. Add `--continuous` to try the analog stick, or
+`--raw` for the [eight Raw players](atari.md#does-changing-the-input-help).
+Other families still play complete episodes in the wheel smoke test. The
+[score tests](../../envpool/atari/heuristic_test.py) set their own budgets.
 
 The [example](__main__.py) and the regular family tests import the same
 classes. To use one directly, pass a batch of observations and the zero-based
@@ -36,12 +60,26 @@ environment handles. Taxi decodes the observation and follows the fixed
 roads on the default map. To compare another controller accepting the same
 inputs, use `agent.evaluate(seeds, policy)`.
 
+If your player keeps state, pass the `StatefulHeuristic` instance directly.
+This gives each game its own player. A plain function sees a batch of the
+active games. Which game is in row zero can change as they finish.
+To log actions without wrapping the player, use [`rollout`](../../envpool/heuristic.py).
+Its `advance` callback receives both the actions and the game IDs.
+
 ## Controllers
 
 All use NumPy and fixed rules with no model files or training dependencies.
 They target the default settings of the latest registered version of each
 task. Distinct scenarios and action modes have their own solutions.
 
+- [Atari](../../envpool/atari/heuristic.py) tracks sprites from pixels.
+  Pong predicts wall bounces. Breakout also picks a rebound angle to
+  reach the remaining bricks. Both account for the lag between turning
+  the paddle and seeing it move. Basic Math and Human Cannonball read
+  seven-segment digits. Bowling watches the ball to time later throws.
+  In Montezuma’s Revenge, watch the player switch to a vertical jump
+  when a diagonal one would overshoot a jewel.
+  Eight games also play from single RGB frames. Use `--raw --list` to see them.
 - [Classic Control](../../envpool/classic_control/heuristic.py) balances
   CartPole, pumps the elbow to raise Acrobot and uses swing energy to
   brake Pendulum near upright. Discrete MountainCar reverses early for a
@@ -63,12 +101,22 @@ task. Distinct scenarios and action modes have their own solutions.
 ## Regression tests
 
 The [shared test](../../envpool/heuristic_test_utils.py) scores a batch
-with seeds `[0, 0, 1, …]` and counts seed 0 once. Its two copies must
+with seeds `[a, a, b, …]` and counts `a` once. Its two copies must
 agree on actions and transitions through the first step after reset.
-Seed 1 replays in `dm_env` with an eight-step time limit. The tests keep
+Seed `b` replays in `dm_env` with an eight-step time limit. The tests keep
 per-ID reset checks and additional action sequences for failure paths and
 controls that a successful policy rarely uses.
 
+- [Atari](../../envpool/atari/heuristic_test.py) checks the final return,
+  outcome and length of games like Bowling. For games with repeating
+  levels, CI checks a milestone and its score. For example, the driver
+  in [Enduro](atari.md#can-you-score-enduro-from-the-finish-photo)
+  must pass 200 cars. Then we check the odometer to see if it's
+  still racing once overtakes stop earning rewards. For Pitfall,
+  see if [you can spot where a player loses a single point](atari.md#can-you-still-get-114000).
+  The test reads the scoreboard at each payout. A
+  [native test](../../envpool/atari/atari_env_test.cc) checks raw RGB
+  and the gray stack against one trajectory in ALE.
 - [Classic Control](../../envpool/classic_control/classic_control_test.py)
   checks terminal heights, episode lengths, exact scores where applicable
   and the last 50 steps of balance in Pendulum-v1. Gymnasium replays seed 0.
@@ -105,8 +153,16 @@ controls that a successful policy rarely uses.
 
 ## Evaluation
 
-Each return is the undiscounted episode sum. All rows include every start
-in a consecutive range of seeds. Scores and outcomes can vary by platform.
+Each return is the undiscounted episode sum. Seed ranges are inclusive.
+Scores and outcomes can vary by platform.
+
+### Atari
+
+Where did the first 34,500 points come from in Montezuma’s Revenge?
+[Count them as you go.](atari.md#does-every-pyramid-pay-10000)
+To clear both walls of Breakout on the first
+ball, try the continuous stick and RGB images.
+[Compare scores and finish photos for the two settings.](atari.md)
 
 ### Gymnasium MuJoCo
 

@@ -16,125 +16,115 @@
 
 #include <gtest/gtest.h>
 
-#include <algorithm>
-#include <random>
+#include <cstdlib>
+#include <ctime>
 #include <string>
 #include <vector>
 
-#include "absl/log/check.h"
-#include "absl/log/log.h"
+#include "ale_interface.hpp"
+#include "opencv2/imgproc.hpp"
 
 using AtariState = atari::AtariEnv::State;
 using AtariAction = atari::AtariEnv::Action;
 
-TEST(AtariEnvTest, GrayScaleMaxPoolOrder) {
-  const int n = 256;
-  std::array<uint8_t, n * n> arr;      // grayscale -> maxpool
-  std::array<uint8_t, n * n> arr_ref;  // maxpool -> grayscale
-  std::array<uint8_t, n * n> ptr0;
-  std::array<uint8_t, n * n> ptr1;
-  for (int i = 0; i < n; ++i) {
-    for (int j = 0; j < n; ++j) {
-      ptr0[i * n + j] = i;
-      ptr1[i * n + j] = j;
-    }
-  }
-  TArray col0(Spec<uint8_t>({n, n, 3}));
-  TArray col1(Spec<uint8_t>({n, n, 3}));
-  TArray result(Spec<uint8_t>({n, n, 1}));
-  auto* col0_ptr = static_cast<uint8_t*>(col0.Data());
-  auto* col1_ptr = static_cast<uint8_t*>(col1.Data());
-  auto* result_ptr = static_cast<uint8_t*>(result.Data());
-  ale::ALEInterface env;
-  atari::LoadRom(&env, atari::AtariEnvSpec::kDefaultConfig);
-  // color mapping from pixel_t to RGB
-  env.theOSystem->colourPalette().applyPaletteRGB(col0_ptr, ptr0.data(), n * n);
-  env.theOSystem->colourPalette().applyPaletteRGB(col1_ptr, ptr1.data(), n * n);
-  // maxpool RGB
-  for (int i = 0; i < n * n * 3; ++i) {
-    col0_ptr[i] = std::max(col0_ptr[i], col1_ptr[i]);
-  }
-  // gray scale
-  GrayScale(col0, &result);
-  std::memcpy(arr.data(), result_ptr, sizeof arr);
-  // ref
-  env.theOSystem->colourPalette().applyPaletteGrayscale(col0_ptr, ptr0.data(),
-                                                        n * n);
-  env.theOSystem->colourPalette().applyPaletteGrayscale(col1_ptr, ptr1.data(),
-                                                        n * n);
-  // maxpool
-  for (int i = 0; i < n * n; ++i) {
-    arr_ref[i] = std::max(col0_ptr[i], col1_ptr[i]);
-  }
-  // calc diff
-  int diff_count = 0;
-  int total_count = 0;
-  int diff_sum = 0;
-  for (int i = 0; i < n; i += 2) {
-    for (int j = 0; j < n; j += 2) {
-      int k = i * n + j;
-      ++total_count;
-      if (arr[k] != arr_ref[k]) {
-        ++diff_count;
-        if (arr[k] > arr_ref[k]) {
-          diff_sum += arr[k] - arr_ref[k];
-        } else {
-          diff_sum += arr_ref[k] - arr[k];
-        }
-      }
-    }
-  }
-  LOG(INFO) << diff_count << "/" << total_count;
-  LOG(INFO) << "Mean diff " << 1.0 * diff_sum / total_count;
-}
+// One ALE trajectory, observed both ways. Seaquest's yellow submarine
+// moving over blue water distinguishes max-pooling before and after the
+// grayscale conversion.
+void CheckObservations(const std::string& task, int frames) {
+  SCOPED_TRACE(task);
+  auto conf = atari::AtariEnvSpec::kDefaultConfig;
+  conf["task"_] = task;
+  conf["full_action_space"_] = true;
+  conf["noop_max"_] = 0;
+  conf["use_fire_reset"_] = false;
 
-TEST(AtariEnvTest, Seed) {
-  std::srand(std::time(nullptr));
-  auto config = atari::AtariEnvSpec::kDefaultConfig;
-  std::size_t batch = 4;
-  config["num_envs"_] = batch;
-  config["batch_size"_] = batch;
-  config["seed"_] = 0;
-  int total_iter = 10000;
-  atari::AtariEnvSpec spec(config);
-  atari::AtariEnvPool envpool0(spec);
-  atari::AtariEnvPool envpool1(spec);
-  TArray all_env_ids(Spec<int>({static_cast<int>(batch)}));
-  for (std::size_t i = 0; i < batch; ++i) {
-    all_env_ids[i] = i;
-  }
-  envpool0.Reset(all_env_ids);
-  envpool1.Reset(all_env_ids);
+  ale::ALEInterface game;
+  game.setFloat("repeat_action_probability", 0);
+  game.setInt("random_seed", conf["seed"_]);
+  atari::LoadRom(&game, conf);
+  game.reset_game();
+  cv::Size size(game.getScreen().width(), game.getScreen().height());
+
+  atari::AtariEnvPool stacked{atari::AtariEnvSpec(conf)};
+  conf["stack_num"_] = conf["frame_skip"_] = 1;
+  conf["img_width"_] = size.width;
+  conf["img_height"_] = size.height;
+  conf["gray_scale"_] = false;
+  atari::AtariEnvPool raw{atari::AtariEnvSpec(conf)};
+
+  TArray id(Spec<int>({1}));
+  id[0] = 0;
+  stacked.Reset(id);
+  raw.Reset(id);
+
+  auto check = [](const AtariState& state, int reward,
+                  const std::vector<cv::Mat>& planes) {
+    const auto& obs = state["obs"_];
+    cv::Mat expected;
+    cv::vconcat(planes, expected);
+    ASSERT_EQ(obs.size, expected.total());
+    cv::Mat actual(expected.size(), CV_8U, obs.Data());
+    ASSERT_EQ(cv::countNonZero(actual != expected), 0);
+    EXPECT_EQ(static_cast<float>(state["reward"_][0]), reward);
+  };
 
   AtariAction action;
-  for (int i = 0; i < total_iter; ++i) {
-    AtariState state0(envpool0.Recv());
-    AtariState state1(envpool1.Recv());
-    EXPECT_EQ(state0["obs"_].Shape(),
-              std::vector<std::size_t>({batch, 4, 84, 84}));
-    EXPECT_EQ(state1["obs"_].Shape(),
-              std::vector<std::size_t>({batch, 4, 84, 84}));
-    uint8_t* data0 = static_cast<uint8_t*>(state0["obs"_].Data());
-    uint8_t* data1 = static_cast<uint8_t*>(state1["obs"_].Data());
-    int index = 0;
-    for (std::size_t j = 0; j < batch * 4; ++j) {
-      // ensure there's no black screen in each frame
-      int sum = 0;
-      for (int k = 0; k < 84 * 84; ++k) {
-        EXPECT_EQ(data0[index], data1[index]);
-        sum += data0[index++];
+  action["env_id"_] = action["players.env_id"_] = id;
+  action["action"_] = TArray(Spec<int>({1}));
+  auto button = ale::PLAYER_A_DOWNFIRE;
+  int sum = 0;
+  std::vector<unsigned char> rgb;
+  std::vector<unsigned char> gray;
+  std::vector<unsigned char> previous;
+  std::vector<cv::Mat> channels;
+  std::vector<cv::Mat> stack;
+  for (int f = 0; f <= frames; ++f) {
+    SCOPED_TRACE(f);
+    int reward = 0;
+    if (f != 0) {
+      if (f % 4 == 1) {
+        // Dive to the shipping lane, then fire at the approaching sharks.
+        if (f == 193) {
+          button = ale::PLAYER_A_LEFTFIRE;
+        }
+        action["action"_][0] = static_cast<int>(button);
+        stacked.Send(action);
       }
-      EXPECT_NE(sum, 0) << i << " " << j;
+      raw.Send(action);
+      reward = game.act(button);
+      sum += reward;
     }
-    action["env_id"_] = state0["info:env_id"_];
-    action["players.env_id"_] = state0["info:env_id"_];
-    action["action"_] = TArray(Spec<int>({static_cast<int>(batch)}));
-    for (std::size_t j = 0; j < batch; ++j) {
-      action["action"_][j] = std::rand() % 6;
+    game.getScreenRGB(rgb);
+    cv::split(cv::Mat(size, CV_8UC3, rgb.data()), channels);
+    ASSERT_NO_FATAL_FAILURE(check(AtariState(raw.Recv()), reward, channels));
+
+    if (f % 4 == 3) {
+      game.getScreenGrayscale(previous);
     }
-    envpool0.Send(action);
-    envpool1.Send(action);
+    if (f % 4 == 0) {
+      game.getScreenGrayscale(gray);
+      cv::Mat screen(size, CV_8U, gray.data());
+      if (f != 0) {
+        cv::max(screen, cv::Mat(size, CV_8U, previous.data()), screen);
+      }
+      cv::Mat plane;
+      cv::resize(screen, plane, {84, 84}, 0, 0, cv::INTER_AREA);
+      if (f == 0) {
+        stack.assign(4, plane);
+      } else {
+        stack.erase(stack.begin());
+        stack.push_back(plane);
+      }
+      ASSERT_NO_FATAL_FAILURE(check(AtariState(stacked.Recv()), sum, stack));
+      sum = 0;
+    }
   }
+}
+
+TEST(AtariEnvTest, RawAndStackedObservations) {
+  CheckObservations("seaquest", 512);
+  // Walk to the bottom of Adventure's 250-line screen and leave the room.
+  CheckObservations("adventure", 24);
 }
 
 TEST(AtariEnvTest, MaxEpisodeSteps) {
