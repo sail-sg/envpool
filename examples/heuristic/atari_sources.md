@@ -112,6 +112,18 @@ tracks which scores we've checked again with the new players.
 
 ## Puzzles and routes
 
+- **Montezuma’s Revenge.** Our earlier example and tests gave away
+  the shortcut that spends a life for the first key, the sword
+  against the spider and the first three prize totals. I used
+  those hints to choose what to try. After completing a route
+  with a torch, I saw that our previous player had gone through
+  in the dark, carried a sword across the bridge and picked up
+  jewels at a different rate in the treasury. That prompted
+  experiments with the shorter route and with jumps closer to
+  the center. I measured the run-ups at the skulls, the bridge
+  crossings and the reach of a jump in new games.
+  [Replay the route and count the jewels.](atari.md#does-every-pyramid-pay-10000)
+
 | Game | What the source gave away | What I tried in play |
 | --- | --- | --- |
 | Earthworld | The previous player used a published solution to decide where to put the objects. See the [original disclosure](https://github.com/sail-sg/envpool/blob/c81d104a/examples/heuristic/atari_sources.md) for the sources. | I discarded that route. Walking from the first room, I drew the exits, numbered the objects by shelf position and tried new placements. Omitting a piece and changing the order let me check the [two pages that pay zero](atari.md#why-do-seven-earthworld-clues-pay-five-points). |

@@ -71,8 +71,8 @@ task. Distinct scenarios and action modes have their own solutions.
   reach the remaining bricks. Both account for the lag between turning
   the paddle and seeing it move. Basic Math and Human Cannonball read
   seven-segment digits. Bowling watches the ball to time later throws.
-  Montezuma's Revenge navigates by the player's feet, using the brim of
-  his hat to time the two snake jumps.
+  In Montezuma’s Revenge, watch the player switch to a vertical jump
+  when a diagonal one would overshoot a jewel.
   Eight games also play from single RGB frames. Use `--raw --list` to see them.
 - [Classic Control](../../envpool/classic_control/heuristic.py) balances
   CartPole, pumps the elbow to raise Acrobot and uses swing energy to
@@ -152,8 +152,9 @@ Scores and outcomes can vary by platform.
 
 ### Atari
 
-In Montezuma's Revenge, the raw player cleared one more pyramid in
-all 30 paired games. To clear both walls of Breakout on the first
+Where did the first 34,500 points come from in Montezuma’s Revenge?
+[Count them as you go.](atari.md#does-every-pyramid-pay-10000)
+To clear both walls of Breakout on the first
 ball, try the continuous stick and RGB images.
 [Compare scores and finish photos for the two settings.](atari.md)
 

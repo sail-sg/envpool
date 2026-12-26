@@ -8,16 +8,6 @@ How did I find the moves? The [development sources](atari_sources.md)
 include the hints I encountered, what they influenced, and what I
 could reproduce by playing from a new game.
 
-In the last minute of one game of Montezuma's Revenge, the default
-player took the lead in the 24th treasury. The player on raw frames
-was already in the 25th pyramid. It used the sword on a spider,
-regained the lead and finished 12,100 points ahead. Both games
-started in the same state.
-
-That extra pyramid held up in all 30 pairs. Both players use a
-shortcut that costs a life at the first key. They start with six
-lives and finish with six or seven.
-
 Try either version with a wheel built from this branch.
 
 ```sh
@@ -65,82 +55,35 @@ bazel test //envpool/atari:heuristic_test --test_filter='*next_round*'
 
 ## Does changing the input help?
 
-For Enduro and Space Invaders, use the drivers in this checkout.
-The other rows below use [these versions](https://github.com/sail-sg/envpool/tree/3bbb3a712244100471733ca7f8b45e0eac44f280).
-See the [current scores](https://github.com/sail-sg/envpool/pull/462)
-if you'd like to try a newer strategy.
+In Breakout both players score 864. Try the continuous stick and
+[watch how soon they finish](#which-paddle-controller-finishes-sooner).
+In Montezuma’s Revenge both clear 24 pyramids. Count the gems
+in [the last treasury](#does-every-pyramid-pay-10000) for a
+better idea of what the extra points buy.
 
-To separate the effect of the opening, we also replayed the default
-startup actions before handing control to the RGB player. Each pair
-starts in the same game state.
+Here I give the RGB player the same startup buttons as the gray
+player. Each gets another 108,000 game frames unless the game
+ends first. Try the one-frame opening in
+[Replay the same opening](#replay-the-same-opening), then vary
+the wait. In Enduro the sign of the difference changes with it.
 
-| Game | Default | RGB, same starts | RGB, zero startup frames | What the bare game achieved |
-|---|---:|---:|---:|---|
-| Pong | +21 | +21 | +21 | Won 21–0 |
-| Breakout | 864 | 864 | 864 | Cleared both walls |
-| [Enduro](#can-you-score-enduro-from-the-finish-photo) | 2,373.10 ± 17.20 | 2,371.90 ± 14.55 | 2,376 | Day nine, trophy on the dashboard |
-| Qbert | 23,283 ± 334 | 32,050 | 32,050 | Painted seven pyramids |
-| Ms. Pac-Man | 5,516 ± 1,001 | 12,401 ± 6,756 | 12,531 | Cleared two mazes |
-| Seaquest | 42,812 ± 29,726 | 243,570 | 243,570 | Returned 156 divers in 26 full loads |
-| [Space Invaders](#when-should-you-hold-fire-in-space-invaders) | 70,342.17 ± 418.28 | 71,902.50 ± 12.50 | 71,890 | Cleared 87 waves and hit 84 saucers without losing a life |
-| Montezuma’s Revenge | 401,670 ± 8,625 | 426,867 ± 7,902 | 416,300 | Cleared 25 pyramids and finished with six lives |
+| Game | Return at wait 1, gray → RGB | Paired change over waits 1–30, mean ± sample SD | RGB higher / tied / lower |
+| --- | ---: | ---: | ---: |
+| Breakout | 864 → 864 | 0 ± 0 | 0 / 30 / 0 |
+| [Enduro](#can-you-score-enduro-from-the-finish-photo) | 2,383 → 2,375 | −1.2 ± 16.0 | 13 / 0 / 17 |
+| Montezuma’s Revenge | 389,800 → 411,800 | +27,333 ± 14,334 | 28 / 0 / 2 |
+| Ms. Pac-Man | Rechecking | | |
+| Pong | 21 → 21 | 0 ± 0 | 0 / 30 / 0 |
+| Q*bert | Rechecking | | |
+| [Seaquest](#would-you-surface-here-in-seaquest) | Rechecking | | |
+| [Space Invaders](#when-should-you-hold-fire-in-space-invaders) | 70,625 → 71,890 | +1,560 ± 424 | 30 / 0 / 0 |
 
-We tried **every opening the default reset can deal on a fresh console**
-(1–30 startup frames). The last frame presses FIRE when the action
-set includes it. The first two columns show the mean ± population
-standard deviation over those 30 openings, including losses. We omit
-± when every return was the same. The third column is
-a single deterministic start on a fresh console. Resetting a console
-you've been playing can give you other starts.
-
-Discrete and continuous controls reached the same scores and milestones
-on every opening. In total, that's 976 full games in native EnvPool
-on Linux x86-64. An independent ALE 0.12.1 matched every transition.
-
-Raw beat the default score on every matched opening in four games.
-In Ms. Pac-Man raw sometimes cleared six mazes, but got through
-the first only 22 times. The gray player cleared it all 30 times.
-
-These results measure color, resolution, time between actions and the
-player tuned for each setting together. To compare the two players
-from the same opening, make a fresh environment for each.
-
-```python
-from contextlib import closing
-
-import envpool
-from envpool.atari.heuristic import MontezumaRevenge
-from envpool.heuristic import rollout
-
-seed = 8_910_627  # The game described at the top, on Linux x86-64.
-for raw in (False, True):
-    player = MontezumaRevenge(raw=raw)
-    options = dict(player.env_options, noop_max=30, use_fire_reset=True)
-    env = envpool.make_gymnasium(player.task, seed=seed, **options)
-    with closing(env):
-        print(rollout(player, [seed], env.reset(), env.step)[0])
-```
-
-A seed can pick a different opening on a different C++ standard library.
-The two players will still get the same opening on your machine.
-
-Pong and Breakout attain their score ceilings. Published returns with a
-30-minute budget give us stronger targets for the other games.
-[The MuZero preprint's no-op evaluation](https://arxiv.org/pdf/1911.08265#page=17)
-includes about 2,382 in Enduro, 243,401 in Ms. Pac-Man and 74,335 in
-Space Invaders. The [original Nature evaluation data](https://static-content.springer.com/esm/art%3A10.1038%2Fs41586-020-03051-4/MediaObjects/41586_2020_3051_MOESM2_ESM.zip)
-include a higher peak mean of 75,995 in Space Invaders. In the
-[Agent57 results](https://proceedings.mlr.press/v119/badia20a/badia20a-supp.pdf#page=16),
-R2D2 (Bandit) scores about 788,781 in Qbert and 999,999 in Seaquest.
-Observation histories, action sets and reset procedures differ across
-these evaluations. Treat them as targets. The paired comparisons in
-our table use the same emulator, time limit and openings.
-
-Ms. Pac-Man's on-screen score can differ by one point from the
-[ALE return](https://github.com/Farama-Foundation/Arcade-Learning-Environment/blob/v0.12.1/src/ale/games/supported/MsPacman.cpp#L42-L46).
-In the bare game, eating a ghost at 9,990 brings the score to 10,390
-and earns an extra life. The game remembers the award with a bit in
-the ones digit. ALE reads that digit too and returns 401 for the bite.
+Each completed row gives the same result on the discrete and
+continuous sticks, evaluated separately. These pairs compare
+two strategies, including how often they see and use a new frame.
+For published targets on each game and the comparison with
+0–30 **no-op** starts, see [the score tables](https://github.com/sail-sg/envpool/pull/462).
+Check the openings and clocks there before comparing scores.
 
 ## Would you surface here in Seaquest?
 
@@ -420,24 +363,47 @@ Watch it coast to 67, 64, 63, 62. See how the distance to rest roughly
 halves each frame? This supports the model. I haven't traced the
 original source of every constant in this older controller.
 
-## How does the raw player fit in one more pyramid?
+## Does every pyramid pay 10,000?
 
-The trip to the first key takes you all the way down to the bottom
-of the room and partway back up. To get back to the door, we jump
-through the key and off the shelf. The game puts us back at the
-top with the key. There are enough bonus lives to repeat this on
-every pyramid. Neither player's stock ever fell below five.
+Watch the score as you leave the third treasury. Each gem paid
+1,000. Returning to the entrance pays nothing. On each of the
+first two floors, that transition earned 10,000 on its own.
 
-As each player leaves its 24th treasury, raw is ahead by an average
-of 11,833 points. It also leaves 49 to 73 seconds earlier on every
-opening. By the end of the half hour, it's cleared another pyramid
-and the average lead has grown to 25,197 points.
+```sh
+python examples/heuristic MontezumaRevenge-v5 --raw --seed 2031 --episodes 1
+```
 
-After the third pyramid the layout repeats. In CI the player must
-clear all three layouts in 14,400 frames and score at least 62,000.
-We check the side prizes separately so a lucky haul in the treasury
-can't hide a missed jewel in the dark room. We also check each lost
-life against the shortcut and make sure the player earns lives back.
+Here’s how to check the 429,800 return. In the lit treasury, count
+the jewels that disappear. To count a floor, look for a jewel there
+and then the entrance ladder. A fall with a key can also put you
+back on the ladder.
+
+| Floor | Earned before the treasury | Jewels inside | Bonus | Total on return |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 9,500 | 15 | 10,000 | 34,500 |
+| 2 | 3,200 | 12 | 10,000 | 59,700 |
+| 3 | 4,300 | 12 | 0 | 76,000 |
+| 24 | 4,300 | 11 | 0 | 429,300 |
+
+The 9,500 on the way in includes five jewels, three keys (100
+each), three doors (300 each), a sword (100), a spider (3,000)
+and an amulet (200). Most floors repeat the keys, doors, sword
+and spider for 4,300. At 29:25 in a 60 fps recording, the
+eleventh jewel of floor 24 has paid out and the entrance is blue.
+The final 500 comes from starting floor 25.
+
+Notice when the player stops short of a wall. A diagonal jump
+covers about 20 pixels. If that would overshoot the jewel, the
+player walks underneath it and jumps straight up.
+
+Watch the spare hats too. The first key in a pyramid can itself
+earn an extra life. In one trial, picking it up took the score
+from 109,900 to 110,000. The fall cost a life as usual. To
+notice both changes, the player checks the hats before and
+after each button press. Missing the fall can send all the
+subsequent ladder and door moves to the wrong part of the room.
+
+See [which hints influenced the route](atari_sources.md#puzzles-and-routes).
 
 ## How do you get through Adventure's blue maze?
 

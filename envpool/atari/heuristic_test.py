@@ -1693,11 +1693,18 @@ class AtariHeuristicTest(parameterized.TestCase):
         self.assertEqual((run.score, run.outcome), (3, "game_over"), run)
 
     @parameterized.named_parameters(
-        _players((MontezumaRevenge,), include_raw=True)
+        _players((MontezumaRevenge,), noop_max=0, include_raw=True)
     )
     def test_pyramids(self, player: MontezumaRevenge) -> None:
         """Earn back the lives spent on shortcuts and collect the side prizes."""
+        # Cover a manual gray start and the other RGB flicker phase.
+        # Both continuous sticks retain their default openings.
+        if player.raw and not player.continuous:
+            player.env_options = dict(
+                player.env_options, noop_max=1, use_fire_reset=True
+            )
         lives = initial_lives = points = 0
+        bonuses: list[int] = []
         entrance: np.ndarray | None = None
         vault = False
         clears: list[int] = []
@@ -1716,6 +1723,8 @@ class AtariHeuristicTest(parameterized.TestCase):
             # In the treasury the whole room is lit as we fall.
             if pay >= 1000 and _patch(obs, 10, 88, 140, 102).any(axis=0).all():
                 vault = True
+            if pay == 10000:
+                bonuses.append(len(clears) + 1)
             if not vault:
                 points += pay
             elif home:
@@ -1735,7 +1744,7 @@ class AtariHeuristicTest(parameterized.TestCase):
                 falls.add(len(clears))
             lives = current
 
-        (episode,) = play_for(player, 14400, visit)
+        (episode,) = play_for(player, 15600, visit)
         # Check the route separately from the variable treasury haul.
         doors = 3 * (100 + 300)  # Three keys and three doors.
         sword = 100 + 3000  # Pick it up and use it to kill a guard.
@@ -1743,12 +1752,13 @@ class AtariHeuristicTest(parameterized.TestCase):
         self.assertEqual(
             clears,
             [
-                doors + sword + 3 * jewel + amulet,  # Three jewels in the dark.
-                doors + jewel + amulet,
+                doors + sword + 5 * jewel + amulet,
+                doors + 2 * jewel,
                 doors + sword,
             ],
             episode,
         )
+        self.assertEqual(bonuses, [1, 2])
         self.assertGreaterEqual(lives, initial_lives)
         self.assertGreaterEqual(episode.score, 62000)
         self.assertEqual(episode.outcome, "time_limit")
