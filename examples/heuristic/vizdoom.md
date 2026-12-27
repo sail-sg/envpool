@@ -37,6 +37,10 @@ gain 1 for a kill. On 20 of the kills the player waited long enough to
 lose the entire point. It missed 20 other shots and never fired on
 seven starts.
 
+For example, try `--seed 22`. You'll hit the monster and get about
+1.80 from EnvPool. Replaying those actions in the original scenario
+gives **−0.768**. The kill took 442 decisions.
+
 EnvPool pays separately for a kill, damage, ammo and other events. To
 verify the kills we replayed the actions in ViZDoom 1.3.3 and checked
 the scenario rewards, the screen at every decision and how each game

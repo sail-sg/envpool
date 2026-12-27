@@ -24,8 +24,9 @@ import numpy as np
 from absl.testing import absltest, parameterized
 
 import envpool.vizdoom.registration  # noqa: F401
-from envpool.heuristic import Heuristic
+from envpool.heuristic import Episode, Heuristic
 from envpool.heuristic_test_utils import check_heuristic
+from envpool.python.protocol import GymnasiumStepReturn
 from envpool.python.seed_test_utils import (
     check_seeded_rollouts,
     registered_task_ids,
@@ -103,32 +104,52 @@ class _VizdoomEnvPoolBasicTest(parameterized.TestCase):
                 **kwargs,
             )
 
-    @parameterized.named_parameters(
-        ("basic", doom.Basic, (56, 57, 9), 9),
-        ("grayscale", doom.SimplerBasic, (25, 57, 9, 131), 9),
-        ("rocket", doom.RocketBasic, (25, 57, 9), 12),
-        ("moving_target", doom.PredictPosition, (22, 25, 31), 240),
-    )
-    def test_first_shot(
-        self, player: type[Heuristic], seeds: tuple[int, ...], deadline: int
-    ) -> None:
-        """Hit both sides of the range, including shots that need follow-through."""
+    def _first_shot(
+        self, player: type[Heuristic], seeds: tuple[int, ...]
+    ) -> list[Episode]:
         # Include the duplicated seed when counting shots.
         triggers = np.zeros(len(seeds) + 1, int)
 
         def count(action: np.ndarray, ids: np.ndarray) -> None:
             triggers[ids] += action[:, 2] != 0
 
+        def check_kill(transition: GymnasiumStepReturn) -> None:
+            _, _, ended, _, info = transition
+            # A miss in PredictPosition can also end the episode.
+            np.testing.assert_array_equal(info["KILLCOUNT"][ended], 1)
+
         with _temporary_workdir():
-            episodes = check_heuristic(player(), seeds, record_action=count)
+            episodes = check_heuristic(
+                player(), seeds, record_action=count, record_step=check_kill
+            )
 
         np.testing.assert_array_equal(triggers, 1)
         for episode in episodes:
             self.assertEqual(episode.outcome, "ended", episode)
-            # The kill pays 1. A miss in PredictPosition can also end
-            # the game, and a hit's reward can precede the last frame.
             self.assertGreater(episode.score, 1, episode)
+        return episodes
+
+    @parameterized.named_parameters(
+        ("basic", doom.Basic, (56, 57, 9), 9),
+        ("grayscale", doom.SimplerBasic, (25, 57, 9, 131), 9),
+        ("rocket", doom.RocketBasic, (25, 57, 9), 12),
+    )
+    def test_first_shot(
+        self, player: type[Heuristic], seeds: tuple[int, ...], deadline: int
+    ) -> None:
+        for episode in self._first_shot(player, seeds):
             self.assertLessEqual(episode.steps, deadline, episode)
+
+    def test_predict_position(self) -> None:
+        """Hit early on both sides of the range. Also score a late shot."""
+        episodes = self._first_shot(doom.PredictPosition, (25, 31, 22))
+        for episode in episodes[:2]:
+            self.assertLessEqual(episode.steps, 75, episode)
+        # The original scenario pays 1 and charges .001 per tic waited.
+        # Charge all four tics even if the final action ended early.
+        # Include seed 22, where waiting costs more than the kill.
+        scores = [1 - 0.004 * episode.steps for episode in episodes]
+        self.assertGreaterEqual(np.mean(scores), 0.25, episodes)
 
     def test_invalid_scenario_mode_reports_initialization_error(self) -> None:
         """Failed startup must report the engine error without crashing cleanup."""

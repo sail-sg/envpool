@@ -121,6 +121,7 @@ py_test(
         ":vizdoom_registration",
         "//envpool:heuristic",
         "//envpool:heuristic_test_utils",
+        "//envpool/python:protocol",
         "//envpool/python:seed_test_utils",
         requirement("numpy"),
         requirement("absl-py"),
