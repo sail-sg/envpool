@@ -43,7 +43,18 @@ training map.
 Setting it to `false` after enabling automap made
 `game.is_automap_buffer_enabled()` return `False`, even though
 `load_config()` returned `True`. To rotate, call
-`game.set_automap_rotate(True)` before joining.
+`game.set_automap_rotate(True)`.
+
+You can also switch the floor view in the middle of a run.
+
+```python
+game.set_automap_render_textures(True)
+```
+
+Try this while standing still. Where the plain map shows outlines on
+a brown background, you'll see the room's actual floor tiles. Set
+it back to `False` for easier reading of the lines. We tried both
+directions twice as the contestant in a live match.
 
 ## Which settings help?
 

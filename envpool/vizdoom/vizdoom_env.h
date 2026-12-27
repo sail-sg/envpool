@@ -129,7 +129,8 @@ class VizdoomEnvFns {
     dg.loadConfig(conf["cfg_path"_]);
     const auto buttons = dg.getAvailableButtons();
     if (!conf["use_combined_action"_]) {
-      std::vector<double> low(buttons.size()), high(buttons.size(), 1.0);
+      std::vector<double> low(buttons.size());
+      std::vector<double> high(buttons.size(), 1.0);
       for (std::size_t i = 0; i < buttons.size(); ++i) {
         if (isDeltaButton(buttons[i])) {
           const double limit = dg.getButtonMaxValue(buttons[i]);
