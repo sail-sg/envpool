@@ -77,8 +77,28 @@ clear. Score every failure as 300 seconds. Start each player in a
 fresh process with no map name, seed, reward, `info`, end flags or
 referee clock in its input.
 
-For faster experiments there's also a synchronous race in
-`VizdoomCustom-v1`. The player hosts a co-op game alone. This still
-charges time for each death and respawn, but the engine version,
-spawn point and time available to think can differ from the 2018
-judge. Label these development times separately.
+### Does a zero mean an instant finish?
+
+We built a room with an exit switch straight ahead and joined the
+published host. The spectator's clock went from tic 41 to **0** as
+we exited. Dying first took us to tic 321, then again to 0 on exit.
+The host read that final zero for both scores. On new training map
+028 we saw the same jump at the end of a solo run. Timeouts worked
+differently. The clock stayed at the limit.
+
+So for these speedruns, keep the last live reading, as in
+[ViZDoom's own 1.1.6 timing example](https://github.com/Farama-Foundation/ViZDoom/blob/c6ae517e255ea8ff6c27972b6df9edaabcda65bd/examples/python/cig_singleplayer_host.py#L74-L91).
+Log it on both spectator and player, take the later of the two and
+divide by 35. Keep the host's original final reading too. If there's
+any doubt that the player exited before the limit, verify the replay
+before counting a clear. Don't infer the timekeeping used in the
+private finals from this public setup.
+
+### Faster experiments
+
+There are also two ways to play synchronously in a solo co-op game.
+The 1.1.6 starter kit can run the contestant cfg.
+`VizdoomCustom-v1` in EnvPool 1.4.0 runs the screen-only player.
+Both still charge for deaths and respawns. Spawn point, tick timing
+and time available to think can differ from a match. Label these
+development times separately.

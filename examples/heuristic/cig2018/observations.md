@@ -22,7 +22,7 @@ Neither configuration requests absolute position. Don't forward label
 metadata to a player. It includes world coordinates.
 
 These are client configs. In EnvPool 1.4.0, enabling depth in a cfg
-still gives `VizdoomCustom-v1` a screen-only observation. The other
+still gives `VizdoomCustom-v1` a screen-only Gymnasium observation. The other
 16 scenarios keep their default observations. No player reads `info`.
 
 ## Which settings help?
@@ -62,6 +62,35 @@ RGB formats. It has a sound toggle, but its observation API has no
 audio buffer, full-world object list or sector geometry like newer
 versions. It does provide metadata for labeled objects when labels
 are available.
+
+## How accurately can you measure a distance?
+
+Let the green spawn effect fade. It can hide even a wall from the
+depth camera. At eye level, if the byte reads 26, the wall is
+about 200 units ahead.
+
+We estimated forward distance from the depth byte as
+`13.58 + 7.14 × byte`, using frontal views at 640 × 360. We then
+turned 45° and tried the estimate across the image. For distances up
+to 1,280 units, the median absolute error was 2.0 units and the
+95th percentile was 5.2 (1,763 rays). A gate a bit wider than the
+player can be worth investigating even if the width is uncertain.
+
+Treat 191 as "far". We got that same reading anywhere from 1,380 to
+1,800 units. It would put phantom walls on a floor plan.
+
+## Does the automap reveal the way to the exit?
+
+Try placing a barrel in the next room, just behind a solid wall.
+In a local one-player game, `WHOLE` draws walls you haven't seen.
+`OBJECTS_WITH_SIZE` even marks the hidden barrel.
+
+Join the public referee and hold still in the same spot. In this
+scene **both modes produce exactly the normal exploration map**.
+Neither shows the next room or either barrel, even the one in
+plain sight. You can still rotate the map and draw floor textures.
+Test these settings as a contestant. Practicing offline can give
+a player information it won't get in the match.
 
 <details>
 <summary>How to reproduce the sensor check</summary>
