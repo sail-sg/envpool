@@ -45,7 +45,38 @@ line with `game.load_config("public-buffers.cfg")`. Once you've
 spawned, check `game.get_state().depth_buffer`. On the starter kit's
 host, it's `None` even with [that config](public-buffers.cfg) loaded.
 
-## Which settings help?
+## How does it pick a door without a map?
+
+At 9.06 s on training map 142, the player sees three arches.
+How can we tell it saw the tiny exit sign on the right?
+
+We can run it on a recording. Its only inputs are the 640 × 360
+first-person image and the decision number. It estimates how far
+it moved by tracking the brickwork between frames. When it sees two exit signs framing a passage, it aims between
+them. It tries pressing Use between pairs of white lamps.
+
+![A red exit sign under the rightmost arch. With the sign visible,
+the player strafes right and turns 12.5 degrees toward the arch.
+Erase 75 red pixels and it stops strafing and faces almost straight
+ahead.](which_arch.webp)
+
+We changed one frame and checked its next action. All of the
+pixels we changed fall between the player's rangefinder samples.
+In both cases it estimated the same pose and distances. Editing beside
+the sign instead leaves the original action intact.
+
+The trick with the lamps can backfire. On map 019,
+126.2 s into the game, the player presses Use in front of a monster.
+It doesn't shoot. It saw the white stripes on the monster's armor
+and tried to press a switch between them. It makes the same mistake
+on its next life and times out.
+
+We used map 142 to develop the sign reader. After freezing it,
+we tried it on 20 other training maps, including 019.
+It reached six exits. See the
+[paired results](https://github.com/sail-sg/envpool/pull/463).
+
+## Which settings apply to the extra-input experiments?
 
 | Setting | What it's good for | Works on |
 | --- | --- | --- |
