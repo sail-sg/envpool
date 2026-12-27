@@ -24,7 +24,7 @@ import subprocess
 import tempfile
 from collections import Counter
 from pathlib import Path
-from typing import BinaryIO, Optional
+from typing import BinaryIO
 
 import numpy as np
 import vizdoom as vz
@@ -47,7 +47,7 @@ def play(
     costs = []
     stamps = []
     while not game.is_episode_finished():
-        s = game.get_state()  # type: Optional[vz.GameState]
+        s = game.get_state()
         if s is None:
             if game.is_episode_finished():
                 break
