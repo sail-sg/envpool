@@ -109,18 +109,12 @@ class VizdoomEnvFns {
         "obs"_.Bind(Spec<uint8_t>({conf["stack_num"_] * dg.getScreenChannels(),
                                    conf["img_height"_], conf["img_width"_]},
                                   {0, 255})),
-        "info:AMMO2"_.Bind(variable()),
-        "info:AMMO3"_.Bind(variable()),
-        "info:AMMO4"_.Bind(variable()),
-        "info:AMMO5"_.Bind(variable()),
-        "info:AMMO6"_.Bind(variable()),
-        "info:AMMO7"_.Bind(variable()),
-        "info:ARMOR"_.Bind(variable()),
-        "info:DAMAGECOUNT"_.Bind(variable()),
-        "info:DEATHCOUNT"_.Bind(variable()),
-        "info:FRAGCOUNT"_.Bind(variable()),
-        "info:HEALTH"_.Bind(variable()),
-        "info:HITCOUNT"_.Bind(variable()),
+        "info:AMMO2"_.Bind(variable()), "info:AMMO3"_.Bind(variable()),
+        "info:AMMO4"_.Bind(variable()), "info:AMMO5"_.Bind(variable()),
+        "info:AMMO6"_.Bind(variable()), "info:AMMO7"_.Bind(variable()),
+        "info:ARMOR"_.Bind(variable()), "info:DAMAGECOUNT"_.Bind(variable()),
+        "info:DEATHCOUNT"_.Bind(variable()), "info:FRAGCOUNT"_.Bind(variable()),
+        "info:HEALTH"_.Bind(variable()), "info:HITCOUNT"_.Bind(variable()),
         "info:KILLCOUNT"_.Bind(variable()),
         "info:SELECTED_WEAPON"_.Bind(variable()),
         "info:SELECTED_WEAPON_AMMO"_.Bind(variable()),
@@ -144,9 +138,9 @@ class VizdoomEnvFns {
           low[i] = -high[i];
         }
       }
-      return MakeDict("action"_.Bind(Spec<double>(
-          {-1, static_cast<int>(buttons.size())},
-          {std::move(low), std::move(high)})));
+      const auto n = static_cast<int>(buttons.size());
+      Spec<double> raw({-1, n}, {std::move(low), std::move(high)});
+      return MakeDict("action"_.Bind(std::move(raw)));
     }
     const auto action_set = BuildActionSet(buttons, conf["force_speed"_],
                                            conf["delta_button_config"_]);
