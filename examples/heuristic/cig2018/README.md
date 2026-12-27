@@ -67,6 +67,20 @@ duplicates without claiming that every pair plays differently. We kept
 maps regardless of difficulty. This map processing runs separately from
 gameplay. The player never gets a manifest, seed or WAD.
 
+### Which game data do I need?
+
+For these scores, use [Freedoom Phase 2 v0.13.0](https://github.com/freedoom/freedoom/releases/tag/v0.13.0),
+the same release EnvPool uses. Check with `sha256sum freedoom2.wad`.
+
+```text
+a8772e088847032510d97ba2312406a6998f21cbab44d4ff10696faa9c0ecd4b  freedoom2.wad
+```
+
+The [2018 SDK's installer](https://github.com/Farama-Foundation/ViZDoom/blob/c6ae517e255ea8ff6c27972b6df9edaabcda65bd/scripts/download_freedoom.sh)
+specified 0.11.3. We haven't verified the private finals' game data.
+Our times are for the new maps and game data, played with the
+archived 2018 server and clients.
+
 ## Timing the run
 
 Use the [2018 single-player host](https://github.com/crowdAI/vizdoom2018-host/blob/6b206aa87a0d69cee5831102f17a47469964ad68/host.py)

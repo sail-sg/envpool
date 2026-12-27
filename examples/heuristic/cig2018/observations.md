@@ -9,7 +9,7 @@ The [single-player rules](https://www.aicrowd.com/challenges/visual-doom-ai-comp
 allowed depth, map and label images. The organizers expected them
 to contain noise. Both archived contestant clients received real
 images from the published host. We haven't verified the settings used
-in the private finals.
+in the private finals. All matches below use [Freedoom 0.13.0](README.md#which-game-data-do-i-need).
 
 ## What should I load?
 
@@ -37,6 +37,21 @@ their default observations. No player receives `info`.
 
 ## Does seeing depth help you win?
 
+![Two decisions from one real-time run. A closed door and an open archway, with depth estimates and the view after each action.](when-to-use.webp)
+
+In the top row, there's a solid surface right where we expect the
+door. Both estimates put it about 50 units away. The player pressed
+Use, the door went up and it picked up the gun behind it.
+
+In the bottom row the map still shows a frame, but depth sees
+right through it. The player kept moving.
+
+Both decisions are from the same **live match on training map 200**.
+Times start at the first observation. We've colored depth by
+distance and bracketed the columns used for the decision.
+
+### What does that save over many maps?
+
 We sent the same player looking for exit lights, with and without
 depth and map lines. It always had the first-person view and the
 instruments in `contestant.cfg`.
@@ -53,7 +68,7 @@ their manifest seeds in synchronous solo play. We shuffled the order.
 All four groups rendered all sensors. We only changed which images
 the player received. It never saw labels or map textures in this
 experiment. To reproduce it with the current overlay, call
-`game.set_automap_render_textures(False)` **before** `init()`. Every failure cost 300 seconds, including respawns.
+`game.set_automap_render_textures(False)` **before** `init()`. Each attempt included respawns. We charged 300 seconds for every failure.
 
 On map 007, giving the player depth and lines together made the
 difference between five timeouts and five clears. Giving it either
@@ -101,8 +116,7 @@ Start the client **with textures on** as in `public-buffers.cfg`.
 Then you can alternate views during play. Call
 `game.set_automap_render_textures(False)` to see wall and exit
 lines in the next observation. Set it to `True` to see the floor
-again. On the first 100 training
-maps, all 100 showed tiles underfoot when we enabled textures
+again. On the first 100 training maps, all 100 showed tiles underfoot when we enabled textures
 *before* init. Waiting until after init didn't work on any of them.
 
 ## Which switch ends the game?
