@@ -22,9 +22,9 @@ import select
 import socket
 import subprocess
 import tempfile
+import typing
 from collections import Counter
 from pathlib import Path
-from typing import BinaryIO
 
 import numpy as np
 import vizdoom as vz
@@ -34,7 +34,7 @@ def play(
     game: vz.DoomGame,
     screen: np.ndarray,
     channel: socket.socket,
-    replies: BinaryIO,
+    replies: typing.BinaryIO,
     synchronous: bool,
 ) -> dict:
     """Hold buttons until the next decision. Never restart the match clock."""
@@ -47,7 +47,7 @@ def play(
     costs = []
     stamps = []
     while not game.is_episode_finished():
-        s = game.get_state()
+        s = game.get_state()  # type: typing.Optional[vz.GameState]
         if s is None:
             if game.is_episode_finished():
                 break
@@ -167,7 +167,7 @@ def race(
     cfg: str,
     memory: mmap.mmap,
     link: socket.socket,
-    replies: BinaryIO,
+    replies: typing.BinaryIO,
 ) -> None:
     """Start one level; deaths and respawns are part of the same episode."""
     screen = np.ndarray((3, 1080, 1920), np.uint8, buffer=memory)  # type: np.ndarray
