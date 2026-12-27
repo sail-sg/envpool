@@ -22,8 +22,9 @@ in-game time across all maps**, including timeouts, while staying above
 both thresholds. Keep every blind result. Changes made in response to
 a blind result need new, independently drawn maps to qualify again.
 
-See [which observations the competition allowed](observations.md)
-and what its published server actually returned.
+**If your server gives you a usable map, depth or labels, keep those
+results separate.** The rules said entrants would get noise. Here's
+[how to reproduce both settings](observations.md#what-should-i-load).
 
 ## What's on the maps?
 
@@ -86,7 +87,10 @@ archived 2018 server and clients.
 **Record which referee you used.** The server recommended in the
 starter kit masks sensors that work in the
 [July 28 grading image](observations.md#which-exact-referee).
-Our speedruns use that grading image's single-player settings.
+For a matched start you can set `+viz_nocheat 1` on the grading
+host. This lets us reuse the game seed and timekeeping. Check
+[the recording](observations.md#how-do-you-know-it-was-the-mask)
+to confirm the mask was set.
 
 Start a fresh host and contestant for each map, with the manifest seed.
 Keep the spectator, respawns, disabled autoaim and real-time 35 Hz clock. A crash or disconnect never counts as a

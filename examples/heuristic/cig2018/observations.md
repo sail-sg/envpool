@@ -1,39 +1,49 @@
 # What could a contestant see in 2018?
 
-**You can request depth. Whether you get it depends on the host.**
-Here are two hosts released before the submission deadline. We
-joined both with the same contestant config.
+**A usable map wasn't part of the advertised task.** The
+[single-player rules](https://www.aicrowd.com/challenges/visual-doom-ai-competition-2018-singleplayer-track-1/challenge_rules)
+let you request the map, depth and label images. They also said
+those images would be noise.
+
+So how did one of our players see the exit switch marked in red?
+We joined both of these hosts with the same contestant config.
 
 | If you used… | Depth and labels | Map | Compass and velocity |
 | --- | --- | --- | --- |
 | [The starter kit's mock server](https://github.com/crowdAI/vizdoom2018-singleplayer-starter-kit/blob/d22a5c619d823d20c7dfad89150d910991856374/README.md#L48-L62) (July 26) | No images | Black | Zero |
 | [The crowdAI grading image](https://hub.docker.com/layers/crowdaidocker/vizdoom2018_host/latest/images/sha256-f23bd11223dc33d9b0a57b80814ff5b7c992fba84cd45423e2400287461b0b0f) in single-player mode (July 28) | Real images | Marks exits | Live readings |
 
-The [single-player rules](https://www.aicrowd.com/challenges/visual-doom-ai-competition-2018-singleplayer-track-1/challenge_rules) allowed all of these, but told contestants
-the three images would be noise. The difference is `viz_nocheat`.
+The difference is `viz_nocheat`.
 [The mock host](https://github.com/crowdAI/vizdoom2018-host/blob/6b206aa87a0d69cee5831102f17a47469964ad68/host.py#L45-L56) sets it in every game. The grading host sets
 it for deathmatch. We don't know what the private finals used.
 
-**Which score can you reproduce?** The speedruns with depth use
-the July 28 host's settings and [Freedoom 0.13.0](README.md#which-game-data-do-i-need).
-For the mock host, I'd still use the wide view and [hit readings](#did-that-last-shot-hit).
-Both work with the mask on.
+Both the 388/400 and 51/80 results use the working map, depth and
+labels. The first entrant also used numeric instruments. Keep both
+results separate from the [95% speedrun target](README.md).
+All runs use [Freedoom 0.13.0](README.md#which-game-data-do-i-need).
 
 ## What should I load?
+
+To race on the first-person screen alone, use this in the 2018
+client before joining. The health and ammo displays on the HUD
+will still be visible.
 
 ```python
 import vizdoom as vzd
 
 game = vzd.DoomGame()
 game.load_config("contestant.cfg")
-game.load_config("public-buffers.cfg")
+game.clear_available_game_variables()
 ```
 
-Load both on the **contestant** side, before joining.
-[The first](contestant.cfg) asks for a wide camera and instrument readings.
-[The second](public-buffers.cfg) requests the three images.
-Once you've spawned, check `game.get_state().depth_buffer`.
-On the starter kit's host, it's `None` even with both configs loaded.
+[contestant.cfg](contestant.cfg) already leaves all three auxiliary
+images off. Clearing the variables is our choice here. The rules
+also allow readings such as [hit counts](#did-that-last-shot-hit).
+
+To repeat the **extra-input experiments** below, replace the last
+line with `game.load_config("public-buffers.cfg")`. Once you've
+spawned, check `game.get_state().depth_buffer`. On the starter kit's
+host, it's `None` even with [that config](public-buffers.cfg) loaded.
 
 ## Which settings help?
 
@@ -48,11 +58,8 @@ On the starter kit's host, it's `None` even with both configs loaded.
 | Ordinary automap | Start with textures on to [check for lava](#can-you-see-whats-at-the-bottom-of-a-pit). During play, call `game.set_automap_render_textures(False)` to see wall and exit lines. | July 28 |
 | Label image | Pick out a silhouette in the dark. | July 28 |
 
-The CIG speedruns use permitted instruments, including readings that
-aren't on the HUD. That's how we timed the 388/400 training result.
-For a pictures-only entrant, call `game.clear_available_game_variables()`
-after loading both configs. Neither run uses absolute position,
-object records or `info`. The other 16 scenarios keep their defaults.
+No player receives absolute position, object records or `info`.
+The other 16 scenarios keep their defaults.
 EnvPool 1.4.0's `VizdoomCustom-v1` returns only the screen, even with
 depth enabled in the cfg.
 
@@ -351,7 +358,8 @@ a player information it won't get in the match.
 
 ## Which exact referee?
 
-To repeat the speedruns, use the July 28 image. If you have an archive
+To repeat the runs with working map and depth, use the July 28
+image. If you have an archive
 from a teammate, these hashes let you check which file you have.
 
 | Artifact | SHA-256 |
