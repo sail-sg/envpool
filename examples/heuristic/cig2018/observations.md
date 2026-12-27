@@ -1,19 +1,25 @@
 # What could a contestant see in 2018?
 
-**For a speedrun, I'd turn on both depth and the ordinary automap.**
-On the map you can spot an [exit switch](#which-switch-ends-the-game)
-from a distance and check for [lava](#can-you-see-whats-at-the-bottom-of-a-pit)
-before dropping into a pit.
+**You can request depth. Whether you get it depends on the host.**
+Here are two hosts released before the submission deadline. We
+joined both with the same contestant config.
 
-The [single-player rules](https://www.aicrowd.com/challenges/visual-doom-ai-competition-2018-singleplayer-track-1/challenge_rules)
-allowed depth, map and label images. The organizers expected them
-to contain noise. Both archived contestant clients received real
-images from the published host. We haven't verified the settings used
-in the private finals. All matches below use [Freedoom 0.13.0](README.md#which-game-data-do-i-need).
+| If you used… | Depth and labels | Map | Compass and velocity |
+| --- | --- | --- | --- |
+| [The starter kit's mock server](https://github.com/crowdAI/vizdoom2018-singleplayer-starter-kit/blob/d22a5c619d823d20c7dfad89150d910991856374/README.md#L48-L62) (July 26) | No images | Black | Zero |
+| [The crowdAI grading image](https://hub.docker.com/layers/crowdaidocker/vizdoom2018_host/latest/images/sha256-f23bd11223dc33d9b0a57b80814ff5b7c992fba84cd45423e2400287461b0b0f) in single-player mode (July 28) | Real images | Marks exits | Live readings |
+
+The [single-player rules](https://www.aicrowd.com/challenges/visual-doom-ai-competition-2018-singleplayer-track-1/challenge_rules) allowed all of these, but told contestants
+the three images would be noise. The difference is `viz_nocheat`.
+[The mock host](https://github.com/crowdAI/vizdoom2018-host/blob/6b206aa87a0d69cee5831102f17a47469964ad68/host.py#L45-L56) sets it in every game. The grading host sets
+it for deathmatch. We don't know what the private finals used.
+
+**Which score can you reproduce?** The speedruns with depth use
+the July 28 host's settings and [Freedoom 0.13.0](README.md#which-game-data-do-i-need).
+For the mock host, I'd still use the wide view and [hit readings](#did-that-last-shot-hit).
+Both work with the mask on.
 
 ## What should I load?
-
-Load these on the 2018 **contestant** side, before joining.
 
 ```python
 import vizdoom as vzd
@@ -23,21 +29,28 @@ game.load_config("contestant.cfg")
 game.load_config("public-buffers.cfg")
 ```
 
-[The first cfg](contestant.cfg) gives you the camera and instrument readings.
-[The second](public-buffers.cfg) adds three images to `game.get_state()`.
+Load both on the **contestant** side, before joining.
+[The first](contestant.cfg) asks for a wide camera and instrument readings.
+[The second](public-buffers.cfg) requests the three images.
+Once you've spawned, check `game.get_state().depth_buffer`.
+On the starter kit's host, it's `None` even with both configs loaded.
 
 ## Which settings help?
 
-| Setting | What you can see |
-| --- | --- |
-| Depth | Tell whether the doorway in front of you is open. If you're turning, [check when the compass updates](#why-does-my-wall-land-in-the-middle-of-a-doorway). |
-| Ordinary automap | Locate exits and [look at the floor before you drop](#can-you-see-whats-at-the-bottom-of-a-pit). Start with textures on. After joining, call `game.set_automap_render_textures(False)` for wall and switch lines. |
-| Labels | Pick out silhouettes, even in the dark. We only pass the label *image* to the player. |
-| 640 × 360 | See about 106° across. At 640 × 480 we measured 90° from the same spot. |
-| Hide the gun and crosshair | See pickups at your feet and small, distant targets. |
-| Game variables | Read heading and velocity to draw your path. You can also read health, armor, weapons, ammo and even [whether your shot hit](#did-that-last-shot-hit). |
+| Setting | What it's good for | Works on |
+| --- | --- | --- |
+| 640 × 360 | See about 106° across. At 640 × 480 we measured 90° from the same spot. | Both hosts |
+| Hide the weapon and crosshair | See pickups at your feet and small, distant targets. | Both |
+| Hit and damage counts | Know if you hit something in the dark. [Add these four through the API](#did-that-last-shot-hit). | Both |
+| Health, armor, ammo, attack readiness | Decide when to shoot or look for supplies. | Both |
+| Heading and velocity | Draw your path from an arbitrary origin. | July 28 |
+| Depth | See whether a doorway is open. When turning, [check when the compass updates](#why-does-my-wall-land-in-the-middle-of-a-doorway). | July 28 |
+| Ordinary automap | Start with textures on to [check for lava](#can-you-see-whats-at-the-bottom-of-a-pit). During play, call `game.set_automap_render_textures(False)` to see wall and exit lines. | July 28 |
+| Label image | Pick out a silhouette in the dark. | July 28 |
 
-No policy receives absolute position or `info`. The other 16 scenarios keep their defaults.
+The CIG speedruns use permitted instruments, including readings that
+aren't on the HUD. No player receives absolute position, object records
+or `info`. The other 16 scenarios keep their defaults.
 EnvPool 1.4.0's `VizdoomCustom-v1` returns only the screen, even with
 depth enabled in the cfg.
 
@@ -98,12 +111,12 @@ Giving the player both images improved its clear count on 17 maps
 and hurt it on three. On map 007 that meant five wins. Either
 image alone left it at five timeouts.
 
-## Did the public server mask depth?
+## How do you know it was the mask?
 
-We joined as contestants, then tried turning on the host's
-anti-cheat setting. Here's what we received.
+To isolate the effect of `viz_nocheat`, we also ran the July 28
+host twice, changing **only that setting**.
 
-| Client observation | Public single-player host | The same host with `+viz_nocheat 1` |
+| Client observation | July 28 single-player host | The same host with `+viz_nocheat 1` |
 | --- | --- | --- |
 | Depth | Near and far barrels have distinct depths | Buffer absent |
 | Labels image | Silhouettes match the objects on screen | Buffer absent |
@@ -111,8 +124,7 @@ anti-cheat setting. Here's what we received.
 | Heading and velocity | Change with turning and walking | Stay zero |
 | Hit and damage counts | Four hits and 55 damage dealt | Same four hits and 55 damage |
 
-The [published server](https://github.com/crowdAI/vizdoom2018-host/blob/6b206aa87a0d69cee5831102f17a47469964ad68/host.py)
-sets `viz_nocheat` only for multiplayer. In 1.1.6 you can't enable the
+In 1.1.6 you can't enable the
 audio, full-world object or sector observations found in newer
 versions.
 
@@ -240,9 +252,14 @@ for counter in (
     game.add_available_game_variable(counter)
 ```
 
-We tried it against the published judge. Four hits dealt 55 damage
+We tried it on the July 28 server. Four hits dealt 55 damage
 and killed two monsters. Standing on a damaging floor through two
 deaths registered ten hits received and 200 damage taken.
+
+We repeated this with the **July 26 script**. We could count six
+hits and 50 damage in one room, even with depth and the compass
+masked. We also saw the ammo counter change and the armor reading
+go up to 200.
 
 Of the 61 variables we tried, only these four needed the workaround.
 The cfg accepted all 36 resolutions and ten pixel formats in both
@@ -272,12 +289,32 @@ Try placing a barrel in the next room, just behind a solid wall.
 In a local one-player game, `WHOLE` draws walls you haven't seen.
 `OBJECTS_WITH_SIZE` even marks the hidden barrel.
 
-Join the public referee and hold still in the same spot. In this
+Join the July 28 referee and hold still in the same spot. In this
 scene **both modes produce exactly the normal exploration map**.
 Neither shows the next room or either barrel, even the one in
 plain sight. You can still rotate the map and draw floor textures.
 Test these settings as a contestant. Practicing offline can give
 a player information it won't get in the match.
+
+## Which exact referee?
+
+To repeat the speedruns, use the July 28 image. If you have an archive
+from a teammate, these hashes let you check which file you have.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| [July 28 image manifest](https://hub.docker.com/layers/crowdaidocker/vizdoom2018_host/latest/images/sha256-f23bd11223dc33d9b0a57b80814ff5b7c992fba84cd45423e2400287461b0b0f) | `f23bd11223dc33d9b0a57b80814ff5b7c992fba84cd45423e2400287461b0b0f` |
+| Its `/home/crowdai/host.py` | `2c076a5ed3ed5bdf62cb73f23d2291249c81d71eea80a1c26d43950cab623a98` |
+| [July 26 mock host's `host.py`](https://github.com/crowdAI/vizdoom2018-host/blob/6b206aa87a0d69cee5831102f17a47469964ad68/host.py#L45-L56) | `ecfc1428d198d45f8ccb9a685e0112eb5c4d7e229d409ba3a13e7b54c67fff01` |
+
+The July 28 Python file is in a 3,383-byte Docker layer with digest
+`sha256:36986c0d3f797c24d3b09e9510c55f4a3b07094d1365201a269f117664728729`.
+
+We checked by running both original scripts, joining them as contestants
+and comparing the replay headers with the images we actually received.
+For the July 28 script we saved the crowdAI reporting events to a local
+file. We tried both its default `PLAYER` mode and `ASYNC_PLAYER`.
+Both gave us depth.
 
 <details>
 <summary>How to reproduce the sensor check</summary>

@@ -83,10 +83,13 @@ archived 2018 server and clients.
 
 ## Timing the run
 
-Use the [2018 single-player host](https://github.com/crowdAI/vizdoom2018-host/blob/6b206aa87a0d69cee5831102f17a47469964ad68/host.py)
-to qualify a player. Time each map from a fresh host and contestant,
-with the manifest seed. Keep the spectator, respawns, disabled autoaim
-and real-time 35 Hz clock. A crash or disconnect never counts as a
+**Record which referee you used.** The server recommended in the
+starter kit masks sensors that work in the
+[July 28 grading image](observations.md#which-exact-referee).
+Our speedruns use that grading image's single-player settings.
+
+Start a fresh host and contestant for each map, with the manifest seed.
+Keep the spectator, respawns, disabled autoaim and real-time 35 Hz clock. A crash or disconnect never counts as a
 clear. Score every failure as 300 seconds. Start each player in a
 fresh process with no map name, seed, reward, `info`, end flags or
 referee clock in its input.
@@ -94,7 +97,7 @@ referee clock in its input.
 ### Does a zero mean an instant finish?
 
 We built a room with an exit switch straight ahead and joined the
-published host. The spectator's clock went from tic 41 to **0** as
+July 28 host. The spectator's clock went from tic 41 to **0** as
 we exited. Dying first took us to tic 321, then again to 0 on exit.
 The host read that final zero for both scores. On new training map
 028 we saw the same jump at the end of a solo run. Timeouts worked
