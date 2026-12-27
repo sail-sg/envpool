@@ -25,6 +25,26 @@ These are client configs. In EnvPool 1.4.0, enabling depth in a cfg
 still gives `VizdoomCustom-v1` a screen-only Gymnasium observation. The other
 16 scenarios keep their default observations. No player reads `info`.
 
+## Which switch ends the game?
+
+![Two identical green switches. The red exit line moves from the left switch to the right between matches.](two-switches.webp)
+
+All three views came from the contestant in two-client matches. We built two versions of this room. **Only one thing changed**
+between them. Which switch ends the game when you press it?
+
+Load the public buffers config. In ordinary `NORMAL` map mode the
+active switch has a pure red line along its face. A player that turns
+toward red, checks the depth and presses Use picked the correct side
+both times. A closed door sits between the switches. Its edge is
+brown. We've also seen the red line at the exit of a generated
+training map.
+
+**Leave `automap_rotate` out of your 1.1.6 config file.**
+Setting it to `false` after enabling automap made
+`game.is_automap_buffer_enabled()` return `False`, even though
+`load_config()` returned `True`. To rotate, call
+`game.set_automap_rotate(True)` before joining.
+
 ## Which settings help?
 
 | Setting | What it buys |
@@ -73,8 +93,7 @@ We estimated forward distance from the depth byte as
 `13.58 + 7.14 × byte`, using frontal views at 640 × 360. We then
 turned 45° and tried the estimate across the image. For distances up
 to 1,280 units, the median absolute error was 2.0 units and the
-95th percentile was 5.2 (1,763 rays). A gate a bit wider than the
-player can be worth investigating even if the width is uncertain.
+95th percentile was 5.2 (1,763 rays).
 
 Treat 191 as "far". We got that same reading anywhere from 1,380 to
 1,800 units. It would put phantom walls on a floor plan.

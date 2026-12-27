@@ -147,12 +147,12 @@ in info (gym). Each variable tags a key. Currently it includes:
 Action Space
 ------------
 
-By default there is one number per button, in the order given in the cfg.
+By default there is one number per button, in configuration file order.
 For buttons such as attack, use 1 to press and 0 to release. When sampling
 random actions, round those values. A fractional value as small as 0.01
 still presses the button. Delta controls such as mouse movement accept
 signed values. Their range is symmetric around zero and follows the
-``button_max_value`` in the cfg. A maximum of zero means unlimited.
+``button_max_value`` in that file. A maximum of zero means unlimited.
 
 Set ``use_combined_action=True`` to choose from discrete combinations.
 EnvPool generates them according to the following rules.
