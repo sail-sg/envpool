@@ -2,7 +2,30 @@
 
 The [2018 single-player rules](https://www.aicrowd.com/challenges/visual-doom-ai-competition-2018-singleplayer-track-1/challenge_rules)
 let players choose the screen size, format and several rendering options.
-On a fresh match, three settings are worth trying immediately.
+
+Use [contestant.cfg](contestant.cfg) for the main speedrun. Load it in
+the **2018 contestant client** before joining the host. It leaves depth,
+labels and automap off.
+
+```python
+from vizdoom import DoomGame
+
+game = DoomGame()
+game.load_config("contestant.cfg")
+```
+
+To see the extra images the public server supplied, also call
+`game.load_config("public-buffers.cfg")` before `init()`. Compare
+`state.depth_buffer`, `state.labels_buffer` and `state.automap_buffer`
+with `state.screen_buffer`. Keep scores using these images separate.
+Neither configuration requests absolute position. Don't forward label
+metadata to a player. It includes world coordinates.
+
+These are client configs. In EnvPool 1.4.0, enabling depth in a cfg
+still gives `VizdoomCustom-v1` a screen-only observation. The other
+16 scenarios keep their default observations. No player reads `info`.
+
+## Which settings help?
 
 | Setting | What it buys |
 | --- | --- |
@@ -54,8 +77,8 @@ containing the ViZDoom binaries.
 
 1. Host a fresh SINGLE_PLAYER match. Run both sides in ASYNC_PLAYER
    mode. Join over localhost as in the starter kit.
-2. Enable the three buffers in the contestant config. Add ANGLE and
-   VELOCITY_X to the available game variables.
+2. Run once with the main cfg and once with the overlay. Both client
+   binaries loaded them and produced a 3 × 360 × 640 screen.
 3. Let the spawn effect fade. Compare the depth and label images with
    the first-person view. Turn, then walk forward.
 4. Run the same check with `+viz_nocheat 1` on the host.
