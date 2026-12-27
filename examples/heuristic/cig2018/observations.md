@@ -49,8 +49,10 @@ On the starter kit's host, it's `None` even with both configs loaded.
 | Label image | Pick out a silhouette in the dark. | July 28 |
 
 The CIG speedruns use permitted instruments, including readings that
-aren't on the HUD. No player receives absolute position, object records
-or `info`. The other 16 scenarios keep their defaults.
+aren't on the HUD. That's how we timed the 388/400 training result.
+For a pictures-only entrant, call `game.clear_available_game_variables()`
+after loading both configs. Neither run uses absolute position,
+object records or `info`. The other 16 scenarios keep their defaults.
 EnvPool 1.4.0's `VizdoomCustom-v1` returns only the screen, even with
 depth enabled in the cfg.
 
@@ -183,10 +185,31 @@ the working switch moved that line. The closed door between the
 switches stayed brown. The same player turned, walked up and pressed
 the working switch in both matches.
 
-In 1.1.6, writing `automap_rotate = false` silently disables the
-whole map. To rotate it, call `game.set_automap_rotate(True)`. In one room, the north-up map kept the switch visible in
-all eight facings. The rotating map cropped it out in four, even
-at 1080p.
+Try alternating a north-up map and a rotating one. As each new
+corner comes into view, the two maps crop the level differently.
+
+![Two original map images. Aligning them by the walls places the red exit line 112 pixels beyond the top edge of the earlier image.](one-turn.webp)
+
+Here's where that paid off on practice MAP01 (July 28 host,
+seed 1191). Both players received that rotated image. Neither used
+numeric readings.
+
+| | At the fork | At the same doorway | Finish |
+| --- | --- | ---: | ---: |
+| Remember what the rotated view showed | Left | 7.51 s | 8.77 s |
+| Forget it | Right | 23.29 s | 24.54 s |
+
+The two live matches saw identical images up to the fork.
+Replaying just the exit cue from the extra image reproduced all
+77 actions of the fast finish. Keeping just the corridor made the
+player take the detour.
+
+Over 80 other training maps, both cleared 44 within two minutes.
+There's no clear speed advantage, so for now we race with north up.
+
+In 1.1.6, writing `automap_rotate = false` in the cfg disables
+the **whole map**. Use `game.set_automap_rotate(True)` or
+`game.set_automap_rotate(False)`.
 
 If you're spinning to explore, give the map time to draw each view.
 We put an exit behind the starting player. A full turn with
@@ -199,15 +222,45 @@ Let the green spawn effect fade. It can hide even a wall from the
 depth camera. At eye level, if the byte reads 26, the wall is
 about 200 units ahead.
 
-We estimated forward distance from the depth byte as
+On the calibration walls we estimated forward distance as
 `13.58 + 7.14 × byte`, using frontal views at 640 × 360. We then
 turned 45° and tried the estimate across the image. For distances up
 to 1,280 units, the median absolute error was 2.0 units and the
 95th percentile was 5.2 (1,763 rays).
 
-Treat 191 as "far". We got that same reading anywhere from 1,380 to
-1,800 units. Using it as an exact distance puts walls
-on your map where there's open space.
+**Check the foot of the wall before you trust the range.** We got
+the same reading of 191 for a wall 1,800 units away and for the
+much closer wall on the right in this first picture.
+
+![Swapping two textures on a flat wall. The lighter region in the raw depth image follows the STEP10 texture.](same-wall.webp)
+
+The entire wall is 384 units away. In ViZDoom 1.1.6 its depth reads
+52 on `STARTAN3`, 191 on `STEP10`. Swap them and the readings
+swap too. We reproduced this in 1.3.3 with the same Freedoom data.
+If the floor runs right up to the wall, they should be at nearly
+the same range where they meet. In this picture the floor reading
+agrees with the 52 side.
+
+### What if the server gives me no depth?
+
+Add `JUMP` to `available_buttons` and try jumping in place.
+Both these doorways appear 60 pixels wide. Watch the hands
+of the clock.
+
+![Before and during a jump, as seen on the July 26 mock server. The two sides of the clock move down by different amounts.](one-jump.webp)
+
+To measure the range, keep the camera level and track a mark
+as you jump in place. Plot its row in each picture against time.
+In free fall its acceleration on screen is inversely proportional
+to its forward distance. Calibrate once on a wall at a known range
+and you have a ruler for the rest. If you hit the ceiling, fit only
+the free-fall part.
+
+We built that test hall. The gaps really are 24 and 96 units wide.
+The RGB-only player measured 24.0 and 95.7, chose the wider one
+and got through. On the July 28 host it could check both values
+against the floor and ceiling in the depth image, and do it in one
+look.
 
 ### Why does my wall land in the middle of a doorway?
 
