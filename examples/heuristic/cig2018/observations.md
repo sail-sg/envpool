@@ -13,10 +13,7 @@ in the private finals. All matches below use [Freedoom 0.13.0](README.md#which-g
 
 ## What should I load?
 
-[contestant.cfg](contestant.cfg) gives you a 640 × 360 first-person
-camera and the readings the rules explicitly allowed. For the
-**separate public-host score**, also load
-[public-buffers.cfg](public-buffers.cfg) before joining.
+Load these on the 2018 **contestant** side, before joining.
 
 ```python
 import vizdoom as vzd
@@ -26,29 +23,56 @@ game.load_config("contestant.cfg")
 game.load_config("public-buffers.cfg")
 ```
 
-Once connected, read `depth_buffer`, `automap_buffer` and
-`labels_buffer` from `game.get_state()`, alongside `screen_buffer`
-and `game_variables`.
+[The first cfg](contestant.cfg) gives you the camera and instrument readings.
+[The second](public-buffers.cfg) adds three images to `game.get_state()`.
 
-These are configs for the **contestant SDK**.
-EnvPool 1.4.0's `VizdoomCustom-v1` returns a screen-only observation
-even if you enable depth in your cfg. The other 16 scenarios keep
-their default observations. No player receives `info`.
+## Which settings help?
+
+| Setting | What you can see |
+| --- | --- |
+| Depth | Tell whether the doorway in front of you is open. If you're turning, [check when the compass updates](#why-does-my-wall-land-in-the-middle-of-a-doorway). |
+| Ordinary automap | Locate exits and [look at the floor before you drop](#can-you-see-whats-at-the-bottom-of-a-pit). Start with textures on. After joining, call `game.set_automap_render_textures(False)` for wall and switch lines. |
+| Labels | Pick out silhouettes, even in the dark. We only pass the label *image* to the player. |
+| 640 × 360 | See about 106° across. At 640 × 480 we measured 90° from the same spot. |
+| Hide the gun and crosshair | See pickups at your feet and small, distant targets. |
+| Game variables | Read heading and velocity to draw your path. You can also read health, armor, weapons, ammo and even [whether your shot hit](#did-that-last-shot-hit). |
+
+No policy receives absolute position or `info`. The other 16 scenarios keep their defaults.
+EnvPool 1.4.0's `VizdoomCustom-v1` returns only the screen, even with
+depth enabled in the cfg.
 
 ## Does seeing depth help you win?
 
+Here's the [organizers' practice map](https://github.com/crowdAI/vizdoom2018-singleplayer-starter-kit/blob/80f35b63a280f221849b651154bfb94180281274/mock.wad),
+4.91 seconds before our player hit the exit switch.
+
+![The camera faces a wall. Its projected view stops at the wall on the map. A red dot marks the switch farther down the next corridor.](practice.webp)
+
+The crosshair points towards the switch. There's a wall in the way.
+You can see the opening on the left. We've annotated the two images
+from one decision in the live match.
+
+**Did the player actually use that little red line?**
+We replayed its inputs, painting the line the same color as the walls.
+When it first appeared, we had only ten pixels to paint. At 25.97 s,
+the real player turned left. Without the red line, it chose right.
+That's the first difference in its actions, so we stop the comparison there.
+
+<details>
+<summary>When should I press Use to open a door?</summary>
+
 ![Two decisions from one real-time run. A closed door and an open archway, with depth estimates and the view after each action.](when-to-use.webp)
 
-In the top row, there's a solid surface right where we expect the
-door. Both estimates put it about 50 units away. The player pressed
-Use, the door went up and it picked up the gun behind it.
+At the first door, both map and depth put a solid surface about
+50 units ahead. The player pressed Use, the door went up and it got
+the gun. At the open archway the map still showed a doorframe, but
+depth saw right through the opening. The player kept moving.
 
-In the bottom row the map still shows a frame, but depth sees
-right through it. The player kept moving.
+These are two decisions from one live match on training map 200.
+Times start at the first observation. We've colored depth by distance
+and bracketed the columns used for the decision.
 
-Both decisions are from the same **live match on training map 200**.
-Times start at the first observation. We've colored depth by
-distance and bracketed the columns used for the decision.
+</details>
 
 ### What does that save over many maps?
 
@@ -63,22 +87,16 @@ instruments in `contestant.cfg`.
 | Add map lines | 93 | 18–20 | 204.96 |
 | Add both | 137 | 26–28 | 155.92 |
 
-Each row covers the same **40 training maps**, played five times with
-their manifest seeds in synchronous solo play. We shuffled the order.
-All four groups rendered all sensors. We only changed which images
-the player received. It never saw labels or map textures in this
-experiment. To reproduce it with the current overlay, call
-`game.set_automap_render_textures(False)` **before** `init()`. Each attempt included respawns. We charged 300 seconds for every failure.
+Each row covers the same 40 training maps, played five times with
+their manifest seeds in synchronous solo play. We shuffled the
+order, kept every attempt (including respawns) and counted a failure
+as 300 seconds. We rendered all sensors and changed only what reached
+the player. No labels or textures here. For that setup, call
+`game.set_automap_render_textures(False)` **before** init.
 
-On map 007, giving the player depth and lines together made the
-difference between five timeouts and five clears. Giving it either
-alone left it at five timeouts. The pair improved clear counts on
-17 maps and hurt them on three, including 003, where we lost the
-only win.
-
-Keep repeated runs in the score. Even at the same game tic, we saw
-moving liquid change color between runs while depth, heading and all
-previous actions still agreed.
+Giving the player both images improved its clear count on 17 maps
+and hurt it on three. On map 007 that meant five wins. Either
+image alone left it at five timeouts.
 
 ## Did the public server mask depth?
 
@@ -98,6 +116,20 @@ sets `viz_nocheat` only for multiplayer. In 1.1.6 you can't enable the
 audio, full-world object or sector observations found in newer
 versions.
 
+**Found an old competition recording?**
+Check `viz_nocheat` in the `VARS` chunk of the referee's `.lmp`.
+To locate the setting quickly, run
+
+```sh
+LC_ALL=C strings -a old.lmp | tr '\134' '\n' | grep -x -A1 viz_nocheat
+```
+
+We checked this on all four practice maps, switching the setting
+on and off. In each pair the first-person pictures at tic 111 were
+identical. Only the match recorded as `false` gave us depth.
+The flag alone can't tell you whether a contestant requested depth
+or what appeared on their screen.
+
 ## Can you see what's at the bottom of a pit?
 
 ![The same first-person view with two pits. The contestant maps show lava in opposite pits. The player took the safe path in both games.](pick-a-side.webp)
@@ -112,38 +144,10 @@ with 100 health both times. With them off, it always chose right and
 lost 40 health on one run. When we gave both floors the same stone
 texture, it could no longer tell which one did damage.
 
-Start the client **with textures on** as in `public-buffers.cfg`.
-Then you can alternate views during play. Call
-`game.set_automap_render_textures(False)` to see wall and exit
-lines in the next observation. Set it to `True` to see the floor
-again. On the first 100 training maps, all 100 showed tiles underfoot when we enabled textures
-*before* init. Waiting until after init didn't work on any of them.
-
-## Which switch ends the game?
-
-![Two identical green switches. The red exit line moves from the left switch to the right between matches.](two-switches.webp)
-
-On the plain `NORMAL` map a red line gave away the exit. Swapping
-the working switch moved that line. The closed door between the
-switches stayed brown. The same player turned, walked up and pressed
-the working switch in both matches.
-
-In 1.1.6, leave `automap_rotate` out of the cfg.
-Setting it to `false` there silently disabled the whole map.
-Use `game.set_automap_rotate(True)` if you want the chart to rotate.
-
-## Which settings help?
-
-| Setting | What it buys |
-| --- | --- |
-| 16:9 | More of the room fits in view. With the same camera pose and 640 columns, we measured a horizontal field of view of about 106° at 640×360 and 90° at 640×480. |
-| Hide the held weapon | See items on the floor where the gun would obscure them. |
-| Hide the crosshair | Keep small distant objects visible at the aiming point. |
-
-You can also observe heading, pitch, velocity, health, armor,
-weapon inventory, ammunition and whether the weapon was ready.
-For instance, a player could integrate velocity to draw its path from
-an arbitrary origin. The speedruns never request absolute position.
+The tiles were visible on **100/100** training maps when we turned
+textures on before init. Waiting until after init worked on **0/100**.
+If you start with them on, you can switch between floor and line
+views during the match.
 
 ### Can I just cross a long stretch of lava?
 
@@ -158,7 +162,65 @@ worked and cost 40–60 health. Timing the hops worked, cost 20 health
 and crossed about a second faster. This only needs the health
 reading. It also worked when the host masked the depth and map.
 
-### Did that last shot hit?
+## Which switch ends the game?
+
+![Two identical green switches. The red exit line moves from the left switch to the right between matches.](two-switches.webp)
+
+On the plain `NORMAL` map a red line gave away the exit. Swapping
+the working switch moved that line. The closed door between the
+switches stayed brown. The same player turned, walked up and pressed
+the working switch in both matches.
+
+In 1.1.6, writing `automap_rotate = false` silently disables the
+whole map. To rotate it, call `game.set_automap_rotate(True)`. In one room, the north-up map kept the switch visible in
+all eight facings. The rotating map cropped it out in four, even
+at 1080p.
+
+If you're spinning to explore, give the map time to draw each view.
+We put an exit behind the starting player. A full turn with
+`advance_action(4)` missed it. With the same turn and decision rate,
+calling `advance_action()` every tic revealed it on both clients.
+
+## How accurately can you measure a distance?
+
+Let the green spawn effect fade. It can hide even a wall from the
+depth camera. At eye level, if the byte reads 26, the wall is
+about 200 units ahead.
+
+We estimated forward distance from the depth byte as
+`13.58 + 7.14 × byte`, using frontal views at 640 × 360. We then
+turned 45° and tried the estimate across the image. For distances up
+to 1,280 units, the median absolute error was 2.0 units and the
+95th percentile was 5.2 (1,763 rays).
+
+Treat 191 as "far". We got that same reading anywhere from 1,380 to
+1,800 units. Using it as an exact distance puts walls
+on your map where there's open space.
+
+### Why does my wall land in the middle of a doorway?
+
+Try a one-tic turn, then let go. On both clients, depth already shows
+the new wall one tic **before** ANGLE catches up. This held for all
+96 turns (and all 64 tilts for PITCH) on practice map 02. Turning off
+client prediction got depth and ANGLE to agree, but the picture took
+four tics to react.
+
+**You can keep the faster update.** If you just turned 25° right,
+project the depth rays 25° clockwise from the lagging compass.
+You can estimate the delay from previous commands and changes in ANGLE.
+
+We used this to draw the green overlay in the practice photo.
+Two and a half seconds later in the same run, projecting straight from ANGLE
+put a wall **32 pixels** from the nearest wall line. Allowing for
+the turn put it within **one pixel**.
+
+We checked the fit on subsequent line maps after the player's
+initial scale calibration. On 41 quick turns (10° or more per tic)
+in the four practice runs, the median distance to the nearest wall
+line fell from 3.95 to 0.69 map pixels. Moving the ray origin a tic
+ahead made the fit worse.
+
+## Did that last shot hit?
 
 You can get a hit counter and the damage dealt to the monster.
 In the old SDK, setting `available_game_variables = { HITCOUNT }`
@@ -188,7 +250,7 @@ SDKs. Of 43 buttons, `ACTIVATE_SELECTED_ITEM` failed to parse.
 Adding `CROUCH` or `MOVE_UP` had no measurable effect on eye level
 in the switch test.
 
-### Can the labels tell me which monster that is?
+## Can the labels tell me which monster that is?
 
 In our test room both clients showed the same closed door whether
 there was a Cacodemon, a soldier or a shotgun behind it. We pressed
@@ -203,22 +265,6 @@ as they came into view. We could even tell when the soldier died
 For these labels, only image pixels reach the player. The rules explicitly list
 the label buffer. They don't discuss the accompanying records,
 which include world coordinates.
-
-## How accurately can you measure a distance?
-
-Let the green spawn effect fade. It can hide even a wall from the
-depth camera. At eye level, if the byte reads 26, the wall is
-about 200 units ahead.
-
-We estimated forward distance from the depth byte as
-`13.58 + 7.14 × byte`, using frontal views at 640 × 360. We then
-turned 45° and tried the estimate across the image. For distances up
-to 1,280 units, the median absolute error was 2.0 units and the
-95th percentile was 5.2 (1,763 rays).
-
-Treat 191 as "far". We got that same reading anywhere from 1,380 to
-1,800 units. Using it as an exact distance puts walls
-on your map where there's open space.
 
 ## Can I see rooms I haven't visited?
 
