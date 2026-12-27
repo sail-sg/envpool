@@ -36,6 +36,7 @@ from envpool.classic_control.heuristic import (
 )
 from envpool.heuristic import Heuristic
 from envpool.mujoco.gym import heuristic as mujoco
+from envpool.registration import registry
 from envpool.toy_text.heuristic import (
     Blackjack,
     Catch,
@@ -105,8 +106,19 @@ def select_policies(
             if not args.list:
                 return
 
+        if any(
+            family == "envpool.vizdoom" and args.task in (None, task)
+            for task, (family, _, _) in registry.specs.items()
+        ):
+            from envpool.vizdoom.heuristic import SCENARIOS
+
+            for scenario in SCENARIOS:
+                if args.task in (None, scenario.task):
+                    yield scenario()
+                    if args.task:
+                        return
+
     from envpool.atari.heuristic import GAMES
-    from envpool.registration import registry
 
     games = {
         game.task: game for game in GAMES if not args.raw or game.supports_raw

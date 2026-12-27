@@ -83,6 +83,15 @@ py_library(
     deps = ["//envpool:registration"],
 )
 
+py_library(
+    name = "heuristic",
+    srcs = ["heuristic.py"] + glob(["_*.py"], exclude = ["__init__.py"]),
+    deps = [
+        "//envpool:heuristic",
+        requirement("numpy"),
+    ],
+)
+
 py_test(
     name = "vizdoom_render_test",
     size = "small",
@@ -107,8 +116,11 @@ py_test(
     shard_count = 4,
     tags = ["exclusive"],
     deps = [
+        ":heuristic",
         ":vizdoom",
         ":vizdoom_registration",
+        "//envpool:heuristic",
+        "//envpool:heuristic_test_utils",
         "//envpool/python:seed_test_utils",
         requirement("numpy"),
         requirement("absl-py"),

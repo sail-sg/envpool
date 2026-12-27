@@ -147,11 +147,15 @@ in info (gym). Each variable tags a key. Currently it includes:
 Action Space
 ------------
 
-If ``use_combined_action`` is set to ``False``, it only accepts the original
-action input (which is a list of float); otherwise:
+By default there is one number per button, in the order given in the cfg.
+For buttons such as attack, use 1 to press and 0 to release. When sampling
+random actions, round those values. A fractional value as small as 0.01
+still presses the button. Delta controls such as mouse movement accept
+signed values. Their range is symmetric around zero and follows the
+``button_max_value`` in the cfg. A maximum of zero means unlimited.
 
-All of the buttons are in discrete space, including delta button. In EnvPool
-we directly generate the combo action with the following rule:
+Set ``use_combined_action=True`` to choose from discrete combinations.
+EnvPool generates them according to the following rules.
 
 1. Each time the agent can only select at most one weapon
 

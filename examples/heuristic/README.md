@@ -164,6 +164,11 @@ To clear both walls of Breakout on the first
 ball, try the continuous stick and RGB images.
 [Compare scores and finish photos for the two settings.](atari.md)
 
+### ViZDoom
+
+You can still aim after pulling the trigger.
+[Try to hit a moving target with one rocket.](vizdoom.md)
+
 ### Gymnasium MuJoCo
 
 We ran each v5 task for 256 complete episodes on Linux x86-64, using
