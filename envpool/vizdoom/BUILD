@@ -83,10 +83,31 @@ py_library(
     deps = ["//envpool:registration"],
 )
 
+pybind_extension(
+    name = "speedrun/_navigation",
+    srcs = glob(["vision/*.cc", "vision/*.h"]),
+    deps = ["//third_party/numpy:fft"],
+)
+
+py_library(
+    name = "speedrun",
+    srcs = glob(["speedrun/*.py"]),
+    data = glob([
+        "speedrun/*.npz",
+        "speedrun/*.pyi",
+    ]) + [
+        ":speedrun/_navigation",
+        "speedrun/contestant.cfg",
+        "speedrun/Freedoom-LICENSE.txt",
+    ],
+    deps = [requirement("numpy")],
+)
+
 py_library(
     name = "heuristic",
     srcs = ["heuristic.py"] + glob(["_*.py"], exclude = ["__init__.py"]),
     deps = [
+        ":speedrun",
         "//envpool:heuristic",
         requirement("numpy"),
     ],
@@ -112,11 +133,13 @@ py_test(
     # All-scenario seed replays take about 300s per shard on hosted macOS.
     size = "large",
     srcs = ["vizdoom_test.py"],
+    data = ["testdata/choose.wad"],
     imports = ["../.."],
     shard_count = 4,
     tags = ["exclusive"],
     deps = [
         ":heuristic",
+        ":speedrun",
         ":vizdoom",
         ":vizdoom_registration",
         "//envpool:heuristic",

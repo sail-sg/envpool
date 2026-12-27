@@ -14,6 +14,7 @@
 """Unit tests for vizdoom environments."""
 
 import os
+import socket
 from collections.abc import Iterator
 from contextlib import chdir, closing, contextmanager
 from pathlib import Path
@@ -33,6 +34,7 @@ from envpool.python.seed_test_utils import (
 )
 from envpool.registration import make_dm, make_gym, make_spec
 from envpool.vizdoom import heuristic as doom
+from envpool.vizdoom.speedrun import _hud
 
 _COUNTERS = (
     "HEALTH",
@@ -254,6 +256,68 @@ class _VizdoomEnvPoolBasicTest(parameterized.TestCase):
             make_gym("D3Battle-v1", use_combined_action=True, force_speed=True)
         ) as env:
             assert env.action_space.n * 2 == action_num
+
+    @parameterized.parameters("MAP01", "MAP02")
+    def test_finish_after_dying(self, wing: str) -> None:
+        """In co-op we can still finish after a death."""
+        with socket.socket(type=socket.SOCK_DGRAM) as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        wad = Path(__file__).absolute().parent / "testdata" / "choose.wad"
+        cfg = Path(_hud.__file__).absolute().with_name("contestant.cfg")
+        with (
+            _temporary_workdir(),
+            closing(
+                make_gym(
+                    "VizdoomCustom-v1",
+                    cfg_path=str(cfg),
+                    wad_path=str(wad),
+                    map_id=wing,
+                    game_args=f"-host 1 -port {port} -nomusic +sv_noautoaim 1 +viz_nocheat 1",
+                    num_envs=1,
+                    seed=10,
+                    img_height=1080,
+                    img_width=1920,
+                    stack_num=1,
+                    episodic_life=False,
+                    force_speed=False,
+                    frame_skip=2,
+                    max_episode_steps=245,
+                )
+            ) as env,
+        ):
+            obs, _ = env.reset()
+            pending = np.zeros(env.action_space.shape, np.float32)
+            # Let the lava at the start kill us.
+            while _hud.read(obs[0, :, 2::3, 1::3]).health:
+                obs, _, end, limit, _ = env.step(pending[None])
+                self.assertFalse(end or limit)
+            play = doom.CIG2018()
+            lives: list[bool] = []
+            shells: list[int] = []
+            decision = 0
+            while True:
+                action = play(obs[0], decision)
+                if not lives or lives[-1] != play.dead:
+                    lives.append(play.dead)
+                panel = _hud.read(obs[0, :, 2::3, 1::3])
+                if panel.weapons[3]:
+                    shells.append(panel.shells)
+                # Allow two tics between seeing a frame and acting on it.
+                for buttons in (pending, action):
+                    obs, _, end, limit, _ = env.step(buttons[None])
+                    self.assertFalse(
+                        limit, "Didn't finish within 14 s of spawning"
+                    )
+                    if end:
+                        self.assertEqual(lives, [True, False])
+                        self.assertTrue(
+                            np.any(np.diff(shells) < 0),
+                            "Didn't take and use the shotgun",
+                        )
+                        return
+                decision += 1
+                pending = action
 
     def test_delta_actions_match_raw_controls(self) -> None:
         task = "Deathmatch-v1"

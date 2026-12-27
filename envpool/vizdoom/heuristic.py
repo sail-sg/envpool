@@ -21,5 +21,6 @@ from envpool.vizdoom._shooting import (
     RocketBasic,
     SimplerBasic,
 )
+from envpool.vizdoom.speedrun.runner import CIG2018 as CIG2018
 
 SCENARIOS = (Basic, SimplerBasic, RocketBasic, PredictPosition)

@@ -22,9 +22,66 @@ in-game time across all maps**, including timeouts, while staying above
 both thresholds. Keep every blind result. Changes made in response to
 a blind result need new, independently drawn maps to qualify again.
 
-**If your server gives you a usable map, depth or labels, keep those
-results separate.** The rules said entrants would get noise. Here's
-[how to reproduce both settings](observations.md#what-should-i-load).
+## Try the player
+
+Can it still finish after dying? In the
+[regular test](../../../envpool/vizdoom/vizdoom_test.py), we first let
+the lava kill it, then hand it the controls. It has to respawn, pick up
+a shotgun, fire it and finish within 14 seconds, including the wait
+on the lava. In MAP02, the guard and switch are in the other wing.
+You can open either map in a Doom editor.
+
+For a timed match you'll need EnvPool built from this revision and
+a separate interpreter with the [2018 ViZDoom SDK][host]. To try
+the same rooms without a referee, run this from the repository root.
+Use the archived Linux SDK's Python 3.5 for `join.py`. Pass the
+absolute path to the Python with EnvPool installed in `--python`.
+
+```sh
+python3.5 examples/heuristic/cig2018/join.py \
+    envpool/vizdoom/testdata/choose.wad MAP01 --practice 10 \
+    --iwad /path/to/freedoom2.wad --python /path/to/envpool/bin/python
+```
+
+To join a match on localhost, use the host's WAD and level, omit
+`--practice` and pass `--port` if you changed the host's default.
+
+### What happens after a death?
+
+Watch the face in the middle of the status bar. When health drops
+to zero, the [player][policy] taps Use until it sees health again.
+The clock keeps running. It remembers the rooms it has seen, starts
+tracking its movement again from spawn and reads what weapons it has.
+On the way back you might step over a monster you killed in your
+last life and collect its clip.
+
+The player surveys walls, watches for signs and plans a route through
+rooms it has seen. It can take a detour to gear up, angle a shot
+between the doorposts, or shoot on the move. When the exit door
+opens, it looks for the back wall to judge where to stand and press Use.
+
+[Its config][screen] enables 17 controls and requests no game variables.
+[The SDK client](join.py) rejects extra sensors, passes a read-only
+view of the RGB frame to a separate process and sends one byte when
+it's time to choose. That process counts its own decisions. The client
+never passes it the map, seed, game clock, reward or info. Even health
+and ammo have to be read from the screen.
+
+To recognize monsters and pickups, we built practice rooms and took
+screenshots in them. The cropped photos and samples from a color chart
+at different light levels are in `observed.npz`. The other two albums
+contain doors and switches (`panels.npz`) and digits from the status
+bar while playing (`fonts-from-playing.npz`). See the
+[Freedoom license][art].
+
+If you're studying what sensors the 2018 servers enabled, see
+[the separate experiments](observations.md). Keep scores with those
+configs separate from the race above.
+
+[policy]: ../../../envpool/vizdoom/speedrun/runner.py
+[screen]: ../../../envpool/vizdoom/speedrun/contestant.cfg
+[art]: ../../../envpool/vizdoom/speedrun/Freedoom-LICENSE.txt
+[host]: https://github.com/crowdAI/vizdoom2018-singleplayer-starter-kit/tree/d22a5c619d823d20c7dfad89150d910991856374
 
 ## What's on the maps?
 
@@ -119,7 +176,7 @@ private finals from this public setup.
 
 There are also two ways to play synchronously in a solo co-op game.
 The 1.1.6 starter kit can run the contestant cfg.
-`VizdoomCustom-v1` in EnvPool 1.4.0 runs the screen-only player.
+`VizdoomCustom-v1` runs the same player on EnvPool's engine.
 Both still charge for deaths and respawns. Spawn point, tick timing
 and time available to think can differ from a match. Label these
 development times separately.

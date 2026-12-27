@@ -1,5 +1,8 @@
 # What could a contestant see in 2018?
 
+To race with just the screen, [start here](README.md#try-the-player).
+This page and its probe configs are for testing the old servers.
+
 **A usable map wasn't part of the advertised task.** The
 [single-player rules](https://www.aicrowd.com/challenges/visual-doom-ai-competition-2018-singleplayer-track-1/challenge_rules)
 let you request the map, depth and label images. They also said
@@ -32,11 +35,11 @@ will still be visible.
 import vizdoom as vzd
 
 game = vzd.DoomGame()
-game.load_config("contestant.cfg")
+game.load_config("archive-probe.cfg")
 game.clear_available_game_variables()
 ```
 
-[contestant.cfg](contestant.cfg) already leaves all three auxiliary
+[archive-probe.cfg](archive-probe.cfg) already leaves all three auxiliary
 images off. Clearing the variables is our choice here. The rules
 also allow readings such as [hit counts](#did-that-last-shot-hit).
 
@@ -131,7 +134,7 @@ and bracketed the columns used for the decision.
 
 We sent the same player looking for exit lights, with and without
 depth and map lines. It always had the first-person view and the
-instruments in `contestant.cfg`.
+instruments in `archive-probe.cfg`.
 
 | Inputs to the same player | Exits in 200 attempts | Exits per 40-map round | Mean seconds per map |
 | --- | ---: | ---: | ---: |
