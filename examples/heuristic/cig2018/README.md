@@ -22,6 +22,9 @@ in-game time across all maps**, including timeouts, while staying above
 both thresholds. Keep every blind result. Changes made in response to
 a blind result need new, independently drawn maps to qualify again.
 
+See [which observations the competition allowed](observations.md)
+and what its published server actually returned.
+
 ## What's on the maps?
 
 In the [July preset](https://github.com/mwydmuch/PyOblige/blob/e028d327c22d46b62948ede01eeb69018f3945fd/pyoblige/wad_configs.py),
@@ -63,3 +66,19 @@ estimated intersection over union reached 0.5. This screens for near
 duplicates without claiming that every pair plays differently. We kept
 maps regardless of difficulty. This map processing runs separately from
 gameplay. The player never gets a manifest, seed or WAD.
+
+## Timing the run
+
+Use the [2018 single-player host](https://github.com/crowdAI/vizdoom2018-host/blob/6b206aa87a0d69cee5831102f17a47469964ad68/host.py)
+to qualify a player. Time each map from a fresh host and contestant,
+with the manifest seed. Keep the spectator, respawns, disabled autoaim
+and real-time 35 Hz clock. A crash or disconnect never counts as a
+clear. Score every failure as 300 seconds. Start each player in a
+fresh process with no map name, seed, reward, `info`, end flags or
+referee clock in its input.
+
+For faster experiments there's also a synchronous race in
+`VizdoomCustom-v1`. The player hosts a co-op game alone. This still
+charges time for each death and respawn, but the engine version,
+spawn point and time available to think can differ from the 2018
+judge. Label these development times separately.
