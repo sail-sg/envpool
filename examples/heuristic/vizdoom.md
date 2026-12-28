@@ -50,3 +50,24 @@ ended. Both runs used Freedoom and EnvPool's 525-decision limit
 All four players see the default stack of images and the decision count.
 You can also [try the 2018 competition camera](cig2018/observations.md)
 on procedural maps. Those settings apply only to the competition client.
+
+## How far did I turn?
+
+In PredictPosition, leave your finger off the trigger and watch the
+ceiling. We gave ourselves more time for this measurement by setting
+`max_episode_steps=4096`. Use seed 55413. Wait four decisions, then
+alternate Right and no buttons. Photograph the top 32 rows of the
+newest RGB frame after each tap and release.
+
+After 256 taps the picture is identical to the one you started with.
+**How many times did we go around?** Lay the 256 photos side by side
+to make a panorama. Try skipping ahead by the same number of photos
+each time, wrapping at the end. Adjacent views are most alike if you
+skip 51 places forward or backward. In this order, two photos taken
+one tap apart are five places apart. A tap moves 5/256 of a circle.
+
+Now turn twice before releasing. Repeat that four times. You're facing
+photo 55 in the panorama. With turns three decisions long you reach
+photo 95. So the first, second and third decisions turn the view by
+20, 35 and 40 parts in 1024, respectively. Even if you reverse direction
+on the second decision it still turns by 35.

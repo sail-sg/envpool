@@ -50,19 +50,30 @@ To join a match on localhost, use the host's WAD and level, omit
 
 | July 28 host | Exits | Time per map, mean ± SD | Median | Exits after respawning |
 | --- | ---: | ---: | ---: | ---: |
-| Train | 392/400 | 54.50 ± 58.90 s | 33.91 s | 151 |
-| Validation | 49/50 | 50.79 ± 54.98 s | 33.23 s | 26 |
+| Train | 388/400 | 51.77 ± 63.17 s | 28.94 s | 156 |
+| Validation | 50/50 | 45.88 ± 46.23 s | 34.77 s | 20 |
 
 One real-time match per map. We charged the full 300 s for each of
-the nine timeouts. On 177 maps the player died, respawned and still
+the twelve timeouts. On 176 maps the player died, respawned and still
 finished. Test and finals are still sealed.
+
+Which way around a monster? On the same 20 training maps, charging
+less time to pass near a monster, giving it a little less room and
+ignoring more distant fights saved 24.1 seconds per map. We froze
+those settings and ran the full 450. The difference shrank to 3.0
+seconds per map (standard error 3.0) against
+[the previous player on these maps][before].
+At 438 finishes, we met both thresholds. We had three fewer finishes
+and the lowest total time so far.
+
+[before]: https://github.com/sail-sg/envpool/blob/6485c5ba/examples/heuristic/cig2018/results.csv
 
 [Each result](results.csv) includes the last active tic and end clock
 from both spectator and player. Divide `tics` by 35 for the graded
 time. In the CSV, the `v` in a map ID indicates validation. For example,
 race `v049` is [val](splits/val.csv)'s `049.wad`.
 
-Source at [0b7ebf5d](https://github.com/sail-sg/envpool/commit/0b7ebf5da0f5e0d6d840eddd1a95ef91d0446890).
+Source at [5aa6d9d5](https://github.com/sail-sg/envpool/commit/5aa6d9d53ccab37336bf4462617ce822e7d05cbb).
 On Linux x86-64, with the C++ module built with GCC `-O3` and
 a two-tic allowance to react, 99.7% of decisions were on time.
 Real-time scheduling can change the outcome if you repeat a race.
@@ -95,11 +106,15 @@ it's time to choose. That process counts its own decisions. The client
 never passes it the map, seed, game clock, reward or info. Even health
 and ammo have to be read from the screen.
 
-To recognize monsters and pickups, we built practice rooms and took
-screenshots in them. The cropped photos and samples from a color chart
-at different light levels are in `observed.npz`. The other two albums
-contain doors and switches (`panels.npz`) and digits from the status
-bar while playing (`fonts-from-playing.npz`). See the
+How do you spot a shotgun in a dark room? We put one on a plain backdrop,
+chose how far away to stand and took its picture. In the
+[player's gallery](../../../envpool/vizdoom/speedrun), we traced
+all 409 monster and pickup crops (`observed.npz`) and 18 door and
+switch crops (`panels.npz`) to our RGB photos and reproduced them.
+There are 64 color-chart photos to measure how the light changes.
+
+We cut the health and ammo digits (`fonts-from-playing.npz`) out
+of 492 frames from our own games and read them by eye. See the
 [Freedoom license][art].
 
 If you're studying what sensors the 2018 servers enabled, see

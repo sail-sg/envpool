@@ -377,6 +377,10 @@ and public outcomes such as lives remaining. Don't use environment source
 code, ROM disassembly or internal state, even offline to choose starting
 parameters. This includes internal state exposed through `info`, such
 as Atari RAM. Its use in simulator alignment tests is covered above.
+Trace inherited parameters and templates back to the experiments that
+produced them. If a fit used a disallowed input, discard it and redo the
+measurement before tuning. For example, you can [calibrate a Doom turn](examples/heuristic/vizdoom.md#how-far-did-i-turn)
+by turning until you see the same wall again.
 
 Where feasible, use the same episode for determinism, alignment and scoring.
 Run seeds `[a, a, b, c, ...]`, check the two copies of `a` step by step,
