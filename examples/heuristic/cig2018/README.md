@@ -69,12 +69,19 @@ Real-time scheduling can change the outcome if you repeat a race.
 
 ### What happens after a death?
 
-Watch the face in the middle of the status bar. When health drops
-to zero, the [player][policy] taps Use until it sees health again.
-The clock keeps running. It remembers the rooms it has seen, starts
-tracking its movement again from spawn and reads what weapons it has.
-On the way back you might step over a monster you killed in your
-last life and collect its clip.
+Watch the health readout in the status bar. If you die, the July 28
+host brings you back into the **same game**, even if you don't press
+anything. In our lava room we let go of every button. Health hit
+zero at tic 257 and returned to 100 at tic 293. We saw the same
+36-tic wait in all nine trials (three starts each with Use released,
+held or tapped). The clock kept running.
+
+The [player][policy] also taps Use when it sees zero health. This works
+in the native EnvPool practice room too, where leaving the buttons
+alone for twelve seconds left us dead. When health returns, the player
+remembers the rooms it saw and reads what weapons it has. On the way
+back it can step over a monster it killed in its last life and collect
+its clip.
 
 The player surveys walls, watches for signs and plans a route through
 rooms it has seen. It can take a detour to gear up, angle a shot
