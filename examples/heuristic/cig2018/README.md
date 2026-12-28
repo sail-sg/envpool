@@ -46,6 +46,27 @@ python3.5 examples/heuristic/cig2018/join.py \
 To join a match on localhost, use the host's WAD and level, omit
 `--practice` and pass `--port` if you changed the host's default.
 
+### What time did we get?
+
+| July 28 host | Exits | Time per map, mean ± SD | Median | Exits after respawning |
+| --- | ---: | ---: | ---: | ---: |
+| Train | 392/400 | 54.50 ± 58.90 s | 33.91 s | 151 |
+| Validation | 49/50 | 50.79 ± 54.98 s | 33.23 s | 26 |
+
+One real-time match per map. We charged the full 300 s for each of
+the nine timeouts. On 177 maps the player died, respawned and still
+finished. Test and finals are still sealed.
+
+[Each result](results.csv) includes the last active tic and end clock
+from both spectator and player. Divide `tics` by 35 for the graded
+time. In the CSV, the `v` in a map ID indicates validation. For example,
+race `v049` is [val](splits/val.csv)'s `049.wad`.
+
+Source at [0b7ebf5d](https://github.com/sail-sg/envpool/commit/0b7ebf5da0f5e0d6d840eddd1a95ef91d0446890).
+On Linux x86-64, with the C++ module built with GCC `-O3` and
+a two-tic allowance to react, 99.7% of decisions were on time.
+Real-time scheduling can change the outcome if you repeat a race.
+
 ### What happens after a death?
 
 Watch the face in the middle of the status bar. When health drops
