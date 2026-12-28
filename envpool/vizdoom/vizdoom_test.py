@@ -265,27 +265,25 @@ class _VizdoomEnvPoolBasicTest(parameterized.TestCase):
             port = sock.getsockname()[1]
         wad = Path(__file__).absolute().parent / "testdata" / "choose.wad"
         cfg = Path(_hud.__file__).absolute().with_name("contestant.cfg")
-        with (
-            _temporary_workdir(),
-            closing(
-                make_gym(
-                    "VizdoomCustom-v1",
-                    cfg_path=str(cfg),
-                    wad_path=str(wad),
-                    map_id=wing,
-                    game_args=f"-host 1 -port {port} -nomusic +sv_noautoaim 1 +viz_nocheat 1",
-                    num_envs=1,
-                    seed=10,
-                    img_height=1080,
-                    img_width=1920,
-                    stack_num=1,
-                    episodic_life=False,
-                    force_speed=False,
-                    frame_skip=2,
-                    max_episode_steps=245,
-                )
-            ) as env,
-        ):
+        self.enterContext(_temporary_workdir())
+        with closing(
+            make_gym(
+                "VizdoomCustom-v1",
+                cfg_path=str(cfg),
+                wad_path=str(wad),
+                map_id=wing,
+                game_args=f"-host 1 -port {port} -nomusic +sv_noautoaim 1 +viz_nocheat 1",
+                num_envs=1,
+                seed=10,
+                img_height=1080,
+                img_width=1920,
+                stack_num=1,
+                episodic_life=False,
+                force_speed=False,
+                frame_skip=2,
+                max_episode_steps=245,
+            )
+        ) as env:
             obs, _ = env.reset()
             pending = np.zeros(env.action_space.shape, np.float32)
             # Let the lava at the start kill us.
