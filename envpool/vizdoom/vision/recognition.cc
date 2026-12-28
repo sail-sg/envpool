@@ -31,32 +31,37 @@ namespace vizdoom::vision {
 namespace {
 using Ink = uint8_t;
 // One bit per light level at which this pixel matches our photograph.
-void Tally(int* bins, uint32_t lights) {
-  if (!lights) return;
-  for (int i = 0; i < 32; ++i) bins[i] += (lights >> i) & 1;
+void Tally(std::array<int, 32>& bins, uint32_t lights) {
+  if (lights == 0u) {
+    return;
+  }
+  for (int i = 0; i < 32; ++i) {
+    bins[i] += (lights >> i) & 1;
+  }
 }
 
-constexpr int Bits = 20;
-constexpr int Buckets = 1 << Bits;
-uint32_t bucket(uint64_t v) {
-  return (v * 0x9e3779b97f4a7c15ULL) >> (64 - Bits);
+constexpr int kBits = 20;
+constexpr int kBuckets = 1 << kBits;
+uint32_t Bucket(uint64_t v) {
+  return (v * 0x9e3779b97f4a7c15ULL) >> (64 - kBits);
 }
-constexpr int Length = 6;
+constexpr int kLength = 6;
 // A key is six consecutive runs of colour, starting and ending
 // part-way through a run. Their five boundaries give a scale.
 struct Word {
   uint64_t key;
   uint16_t photo;
   uint8_t x, y;
-  uint8_t offsets[4];
+  std::array<uint8_t, 4> offsets;
 };
 struct Run {
   Ink ink;
   int y;
 };
 template <class F>
-int runs(Run* dst, int n, F colour) {
-  int k = 0, last = -1;
+int Runs(Run* dst, int n, F colour) {
+  int k = 0;
+  int last = -1;
   for (int y = 0; y < n; y++) {
     const Ink i = colour(y);
     if (i != last) {
@@ -67,13 +72,15 @@ int runs(Run* dst, int n, F colour) {
   return k;
 }
 template <class F>
-void groups(const Run* r, int n, F process) {
+void Groups(const Run* r, int n, F process) {
   uint64_t v = 0;
   int valid = 0;
   for (int end = 0; end < n; end++) {
-    v = (v >> 8) | (static_cast<uint64_t>(r[end].ink) << (8 * (Length - 1)));
+    v = (v >> 8) | (static_cast<uint64_t>(r[end].ink) << (8 * (kLength - 1)));
     valid = r[end].ink == 255 ? 0 : valid + 1;
-    if (valid >= Length) process(v, end + 2 - Length);
+    if (valid >= kLength) {
+      process(v, end + 2 - kLength);
+    }
   }
 }
 struct Match {
@@ -92,35 +99,45 @@ struct Library {
   std::vector<uint64_t> filter;
   Library(int count, const int16_t* shapes, const Ink* pictures, int lights,
           const Ink* shades)
-      : first(Buckets + 1), inverse(512), filter(Buckets / 64) {
-    for (int i = 1; i < 512; ++i) inverse[i] = 1.f / i;
+      : first(kBuckets + 1), inverse(512), filter(kBuckets / 64) {
+    for (int i = 1; i < 512; ++i) {
+      inverse[i] = 1.f / i;
+    }
     std::vector<Word> list;
     int offset = 0;
-    Run r[512];
+    std::array<Run, 512> r;
     for (int k = 0; k < count; k++) {
-      int h = shapes[2 * k], w = shapes[2 * k + 1];
+      int h = shapes[2 * k];
+      int w = shapes[2 * k + 1];
       for (int l = 0; l < lights; l++) {
         const Ink* row = shades + l * 256;
         for (int x = 0; x < w; x++) {
-          int n = runs(
-              r, h, [&](int y) { return row[pictures[offset + y * w + x]]; });
-          groups(r, n, [&](uint64_t v, int j) {
+          int n = Runs(r.data(), h, [&](int y) {
+            return row[pictures[offset + y * w + x]];
+          });
+          Groups(r.data(), n, [&](uint64_t v, int j) {
             // Ignore short repeated patterns. Grey brickwork is full of these.
-            int ink[Length];
+            std::array<int, kLength> ink;
             int distinct = 0;
-            for (int l = 0; l < Length; l++) {
+            for (int l = 0; l < kLength; l++) {
               ink[l] = (v >> (8 * l)) & 255;
               int i = 0;
-              while (i < l && ink[i] != ink[l]) i++;
+              while (i < l && ink[i] != ink[l]) {
+                i++;
+              }
               distinct += i == l;
             }
-            if (distinct < 5) return;
+            if (distinct < 5) {
+              return;
+            }
             Word s{v,
                    static_cast<uint16_t>(k),
                    static_cast<uint8_t>(x),
                    static_cast<uint8_t>(r[j].y),
                    {}};
-            for (int t = 0; t < 4; t++) s.offsets[t] = r[j + 1 + t].y - r[j].y;
+            for (int t = 0; t < 4; t++) {
+              s.offsets[t] = r[j + 1 + t].y - r[j].y;
+            }
             list.push_back(s);
           });
         }
@@ -139,51 +156,63 @@ struct Library {
     for (int i = 0; i < static_cast<int>(list.size());) {
       int start = i++;
       while (i < static_cast<int>(list.size()) &&
-             list[start].key == list[i].key)
+             list[start].key == list[i].key) {
         ++i;
-      if (i - start > 24) continue;
+      }
+      if (i - start > 24) {
+        continue;
+      }
       for (int j = start; j < i; ++j) {
-        first[bucket(list[j].key) + 1]++;
+        first[Bucket(list[j].key) + 1]++;
         list[kept++] = list[j];
       }
     }
-    for (int i = 0; i < Buckets; i++) first[i + 1] += first[i];
+    for (int i = 0; i < kBuckets; i++) {
+      first[i + 1] += first[i];
+    }
     words.resize(kept);
     auto at = first;
     for (int i = 0; i < kept; i++) {
-      int b = bucket(list[i].key);
+      int b = Bucket(list[i].key);
       words[at[b]++] = list[i];
       filter[b / 64] |= 1ull << (b % 64);
     }
   }
-  void collect(int W, int H, const Ink* image, std::vector<Match>& dest,
+  void Collect(int W, int H, const Ink* image, std::vector<Match>& dest,
                int stride) const {
-    Run r[302];
+    std::array<Run, 302> r;
     for (int u = stride / 2; u < W; u += stride) {
       const Ink* column = image + u * H;
-      int n = runs(r, H, [&](int y) { return column[y]; });
-      groups(r, n, [&](uint64_t ink, int j) {
-        const int b = bucket(ink);
-        if (!(filter[b / 64] & (1ull << (b % 64)))) return;
+      int n = Runs(r.data(), H, [&](int y) { return column[y]; });
+      Groups(r.data(), n, [&](uint64_t ink, int j) {
+        const int b = Bucket(ink);
+        if (!(filter[b / 64] & (1ull << (b % 64)))) {
+          return;
+        }
         for (int k = first[b]; k != first[b + 1]; k++) {
           auto ref = words[k];
-          if (ref.key != ink) continue;
-          int ys[] = {0, ref.offsets[0], ref.offsets[1], ref.offsets[2],
-                      ref.offsets[3]};
-          float lo = .15f, hi = 40;
-          for (int a = 1; a < 5; a++)
+          if (ref.key != ink) {
+            continue;
+          }
+          std::array<int, 5> ys = {0, ref.offsets[0], ref.offsets[1],
+                                   ref.offsets[2], ref.offsets[3]};
+          float lo = .15f;
+          float hi = 40;
+          for (int a = 1; a < 5; a++) {
             for (int c = 0; c < a; c++) {
               float f = inverse[ys[a] - ys[c]];
               int length = r[j + a].y - r[j + c].y;
               lo = std::max(lo, (length - 1) * f);
               hi = std::min(hi, (length + 1) * f);
             }
-          if (lo + .00001f < hi)
+          }
+          if (lo + .00001f < hi) {
             dest.push_back({static_cast<int16_t>(ref.photo),
                             static_cast<int16_t>(u),
                             static_cast<int16_t>(r[j].y), ref.x, ref.y,
                             static_cast<int16_t>(r[j + 4].y),
                             static_cast<int16_t>(ys[4] + ref.y), lo, hi});
+          }
         }
       });
     }
@@ -202,10 +231,12 @@ struct Bounds {
 struct Fit {
   float mm = 0, mp = 0, mx = 0, my = 0, x = 0, y = 0, n = 0, ss = 0, s = 0;
   int left = 1000, right = -1, top = 1000, bottom = -1;
-  void add(const Match& m, Bounds b, float aspect, float wt, bool flip) {
+  void Add(const Match& m, Bounds b, float aspect, float wt, bool flip) {
     float a = (m.x + .5f - .5f * b.w) * (flip ? -aspect : aspect);
-    float j = m.y - .5f * b.h, k = m.y_end - .5f * b.h;
-    float p = m.v - .5f, q = m.v_end - .5f;
+    float j = m.y - .5f * b.h;
+    float k = m.y_end - .5f * b.h;
+    float p = m.v - .5f;
+    float q = m.v_end - .5f;
     mx += wt * a;
     my += wt * (j + k);
     x += wt * m.u;
@@ -222,15 +253,15 @@ struct Fit {
       bottom = std::max<int>(bottom, m.y_end);
     }
   }
-  Pose point(int id) {
+  Pose Point(int id) {
     const float penalty = 2;
     float inv = 1 / n;
-    float D = mm + ss * penalty - inv * (mx * mx + .5f * my * my);
-    float scale = (mp + s * penalty - inv * (mx * x + .5f * my * y)) / D;
+    float d = mm + ss * penalty - inv * (mx * mx + .5f * my * my);
+    float scale = (mp + s * penalty - inv * (mx * x + .5f * my * y)) / d;
     return {id, scale, (x - scale * mx) * inv, .5f * (y - scale * my) * inv};
   }
 };
-float weight(const Match& m, Bounds b, float aspect, bool flip, Pose p,
+float Weight(const Match& m, Bounds b, float aspect, bool flip, Pose p,
              float sigma) {
   float xx = (m.x + .5f - .5f * b.w) * (flip ? -aspect : aspect);
   float u = (p.u + p.size * xx - m.u) / std::max(1.f, p.size * .56f);
@@ -243,11 +274,11 @@ float weight(const Match& m, Bounds b, float aspect, bool flip, Pose p,
 struct MatchList {
   int model, x, y, first, last, len, left, right, next;
 };
-constexpr uint32_t Slots = 1 << 15;
-unsigned slot(int id, int x, int y) {
+constexpr uint32_t kSlots = 1 << 15;
+unsigned Slot(int id, int x, int y) {
   return (static_cast<uint32_t>(id) * 17 + static_cast<uint32_t>(x) * 251 +
           static_cast<uint32_t>(y) * 1543) %
-         Slots;
+         kSlots;
 }
 struct Candidate {
   Pose pose;
@@ -258,21 +289,27 @@ struct Voter {
   std::vector<int> next;
   std::vector<int> head;
   std::vector<MatchList> bins;
-  Voter() : head(Slots, -1) {}
+  Voter() : head(kSlots, -1) {}
   template <bool create>
-  int at(int id, int x, int y) {
-    int& first = head[slot(id, x, y)];
+  int At(int id, int x, int y) {
+    int& first = head[Slot(id, x, y)];
     for (int k = first; k != -1; k = bins[k].next) {
-      if (bins[k].model == id && bins[k].x == x && bins[k].y == y) return k;
+      if (bins[k].model == id && bins[k].x == x && bins[k].y == y) {
+        return k;
+      }
     }
-    if (!create) return -1;
+    if (!create) {
+      return -1;
+    }
     bins.push_back({id, x, y, -1, -1, 0, 1000, -1, first});
     return first = static_cast<int>(bins.size()) - 1;
   }
-  void measure(const std::vector<Match>& m, const std::vector<Bounds>& sizes,
+  void Measure(const std::vector<Match>& m, const std::vector<Bounds>& sizes,
                float aspect, std::vector<Candidate>& found, bool flip) {
     // Bin approximate centres. Then fit a tighter pose to the supporting words.
-    for (auto b : bins) head[slot(b.model, b.x, b.y)] = -1;
+    for (auto b : bins) {
+      head[Slot(b.model, b.x, b.y)] = -1;
+    }
     bins.clear();
     next.resize(m.size());
     float across = flip ? -aspect : aspect;
@@ -284,7 +321,7 @@ struct Voter {
           std::floor((z.u - (z.x + .5f - .5f * b.w) * across * s) / 6));
       int y = static_cast<int>(std::floor(
           .5f * (z.v + z.v_end - 1 - (z.y + z.y_end - b.h) * s) / 6));
-      MatchList& bin = bins[at<true>(z.photo, x, y)];
+      MatchList& bin = bins[At<true>(z.photo, x, y)];
       next[i] = bin.first;
       bin.first = i;
       bin.len++;
@@ -293,43 +330,59 @@ struct Voter {
     }
     for (int i = 0; i < static_cast<int>(bins.size()); i++) {
       MatchList& bin = bins[i];
-      if (bin.len < 3 || bin.left == bin.right) continue;
-      int near[9], n = 0;
+      if (bin.len < 3 || bin.left == bin.right) {
+        continue;
+      }
+      std::array<int, 9> near;
+      int n = 0;
       bool best = true;
-      for (int x = bin.x - 1; x <= bin.x + 1; x++)
+      for (int x = bin.x - 1; x <= bin.x + 1; x++) {
         for (int y = bin.y - 1; y <= bin.y + 1; y++) {
-          int j = at<false>(bin.model, x, y);
-          if (j < 0) continue;
-          if (bins[j].len > bin.len || (bins[j].len == bin.len && j < i))
+          int j = At<false>(bin.model, x, y);
+          if (j < 0) {
+            continue;
+          }
+          if (bins[j].len > bin.len || (bins[j].len == bin.len && j < i)) {
             best = false;
+          }
           near[n++] = j;
         }
-      if (!best) continue;
+      }
+      if (!best) {
+        continue;
+      }
       Fit f;
       Bounds wh = sizes[bin.model];
-      for (int j = bin.first; j != -1; j = next[j])
-        f.add(m[j], wh, aspect, 1, flip);
+      for (int j = bin.first; j != -1; j = next[j]) {
+        f.Add(m[j], wh, aspect, 1, flip);
+      }
       for (int pass = 0; pass < 3; pass++) {
-        auto p = f.point(bin.model);
+        auto p = f.Point(bin.model);
         f = Fit();
-        uint64_t hitx = 0, hity = 0;
-        for (int a = 0; a < n; a++)
+        uint64_t hitx = 0;
+        uint64_t hity = 0;
+        for (int a = 0; a < n; a++) {
           for (int j = bins[near[a]].first; j != -1; j = next[j]) {
             float w =
-                weight(m[j], wh, aspect, flip, p, pass == 0 ? 2.1f : .92f);
-            if (w > 0) f.add(m[j], wh, aspect, w, flip);
+                Weight(m[j], wh, aspect, flip, p, pass == 0 ? 2.1f : .92f);
+            if (w > 0) {
+              f.Add(m[j], wh, aspect, w, flip);
+            }
             if (w >= .35f) {
               hitx |= 1ULL << (m[j].x % 64);
               hity |= 1ULL << (m[j].y % 64);
             }
           }
-        if (f.n < 2) break;
+        }
+        if (f.n < 2) {
+          break;
+        }
         if (pass == 2) {
-          int width = std::bitset<64>(hitx).count(),
-              height = std::bitset<64>(hity).count();
+          int width = std::bitset<64>(hitx).count();
+          int height = std::bitset<64>(hity).count();
           float score = std::sqrt(static_cast<float>(width * height));
           if (width >= 2 && height >= 2 && f.right - f.left >= 2) {
-            found.push_back({f.point(bin.model), score, flip});
+            found.push_back({f.Point(bin.model), score, flip});
           }
         }
       }
@@ -347,49 +400,60 @@ struct Verify {
   std::array<uint32_t, 65536> light{};
   Verify(int count, const int16_t* sizes, const Ink* pix, int lamps,
          const Ink* colors) {
-    for (int s = 0; s < lamps; s++)
-      for (int x = 0; x < 256; x++)
+    for (int s = 0; s < lamps; s++) {
+      for (int x = 0; x < 256; x++) {
         light[x * 256 + colors[s * 256 + x]] |= 1u << s;
+      }
+    }
     for (int i = 0; i < count; i++) {
       Patch art{{}, sizes[2 * i], sizes[2 * i + 1]};
-      for (int y = 0; y < art.h; y++)
+      for (int y = 0; y < art.h; y++) {
         for (int x = 0; x < art.w; x++) {
           Ink col = *pix++;
-          if (col != 255) art.dots.push_back({Ink(x), Ink(y), col});
+          if (col != 255) {
+            art.dots.push_back({static_cast<Ink>(x), static_cast<Ink>(y), col});
+          }
         }
+      }
       if (art.dots.size() > 125) {
         std::vector<std::array<Ink, 3>> samples;
-        for (int x = 0; x < 125; x++)
+        samples.reserve(125);
+        for (int x = 0; x < 125; x++) {
           samples.push_back(art.dots[x * art.dots.size() / 125]);
+        }
         art.dots = std::move(samples);
       }
       shapes.push_back({art.h, art.w});
       patterns.push_back(std::move(art));
     }
   }
-  float agreement(Candidate c, const Ink* image, int w, int h,
+  float Agreement(Candidate c, const Ink* image, int w, int h,
                   float aspect) const {
-    int vote[32]{};
-    auto& patch = patterns[c.pose.id];
-    float sy = c.pose.size, sx = (c.flip ? -aspect : aspect) * sy;
+    std::array<int, 32> vote{};
+    const auto& patch = patterns[c.pose.id];
+    float sy = c.pose.size;
+    float sx = (c.flip ? -aspect : aspect) * sy;
     float left = c.pose.u - sx * .5f * (patch.w - 1);
     float top = c.pose.v - sy * .5f * (patch.h - 1);
     int samples = 0;
     for (auto key : patch.dots) {
-      float fx = left + key[0] * sx, fy = top + key[1] * sy;
-      int u = static_cast<int>(std::round(fx)),
-          v = static_cast<int>(std::round(fy));
+      float fx = left + key[0] * sx;
+      float fy = top + key[1] * sy;
+      int u = static_cast<int>(std::round(fx));
+      int v = static_cast<int>(std::round(fy));
       if (static_cast<unsigned>(u) >= static_cast<unsigned>(w) ||
-          static_cast<unsigned>(v) >= static_cast<unsigned>(h))
+          static_cast<unsigned>(v) >= static_cast<unsigned>(h)) {
         continue;
+      }
       if (std::abs(fx - u) > .52f * std::abs(sx) ||
-          std::abs(fy - v) > .52f * sy)
+          std::abs(fy - v) > .52f * sy) {
         continue;
+      }
       samples++;
       uint32_t mask = light[key[2] * 256 + image[u * h + v]];
       Tally(vote, mask);
     }
-    return static_cast<float>(*std::max_element(vote, vote + 32)) /
+    return static_cast<float>(*std::max_element(vote.begin(), vote.end())) /
            (samples + 6);
   }
 };
@@ -397,15 +461,18 @@ struct Verify {
 // A point on a vertical surface, in camera coordinates.
 // The photographed texture's centre is (X,Y,Z); Z increases downward.
 // Moving one texel to the right adds (a,b,0).
-constexpr float fx = 240, fy = 288, cx = 320, cy = 150, tau = 6.283185307f;
+constexpr float kFx = 240, kFy = 288, kCx = 320, kCy = 150, kTau = 6.283185307f;
 struct Face {
-  float a, b, X, Y, Z;
+  float a, b, x, y, z;
 };
 struct Moments {
   float xx = 0, xy = 0, yy = 0, xv = 0, yv = 0;
-  float x[2]{}, y[2]{}, v[2]{}, n[2]{};
+  std::array<float, 2> x{};
+  std::array<float, 2> y{};
+  std::array<float, 2> v{};
+  std::array<float, 2> n{};
   float range = 0, depth = 0;
-  void sample(int i, float L, float R, float val, float weight) {
+  void ComparePixel(int i, float L, float R, float val, float weight) {
     x[i] += weight * L;
     y[i] += weight * R;
     v[i] += weight * val;
@@ -416,9 +483,11 @@ struct Moments {
     xv += weight * L * val;
     yv += weight * R * val;
   }
-  bool solve(Face& p, float freedom) {
+  bool Solve(Face& p, float freedom) {
     for (int i = 0; i < 2; i++) {
-      if (n[i] < 1e-5f) return false;
+      if (n[i] < 1e-5f) {
+        return false;
+      }
       xx -= x[i] * x[i] / n[i];
       xy -= x[i] * y[i] / n[i];
       yy -= y[i] * y[i] / n[i];
@@ -430,73 +499,90 @@ struct Moments {
     xx += range * .0005f;
     xv += depth * .0005f;
     yy += freedom;
-    float D = xx * yy - xy * xy;
-    if (D < 1.e-9f) return false;
-    float angle = std::clamp((xx * yv - xy * xv) / D, -.28f, .28f);
-    float X = (xv - xy * angle) / xx;
-    float s = std::sin(angle), c = std::cos(angle);
-    p = {c * p.a - s * p.b, s * p.a + c * p.b, X,
-         (X * x[0] + angle * y[0] - v[0]) / n[0],
-         (X * x[1] + angle * y[1] - v[1]) / n[1]};
+    float d = xx * yy - xy * xy;
+    if (d < 1.e-9f) {
+      return false;
+    }
+    float angle = std::clamp((xx * yv - xy * xv) / d, -.28f, .28f);
+    float coord_x = (xv - xy * angle) / xx;
+    float s = std::sin(angle);
+    float c = std::cos(angle);
+    p = {c * p.a - s * p.b, s * p.a + c * p.b, coord_x,
+         (coord_x * x[0] + angle * y[0] - v[0]) / n[0],
+         (coord_x * x[1] + angle * y[1] - v[1]) / n[1]};
     return true;
   }
 };
-float agreement(const Verify& v, int id, Face p, const Ink* image, int w, int h,
+float Agreement(const Verify& v, int id, Face p, const Ink* image, int w, int h,
                 bool verify = false) {
-  int hits[5][32]{};
+  std::array<std::array<int, 32>, 5> hits{};
   int total = 0;
-  auto& art = v.patterns[id];
+  const auto& art = v.patterns[id];
   for (auto pt : verify ? v.telltales[id] : art.dots) {
-    float U = pt[0] + .5f - .5f * art.w, V = pt[1] + .5f - .5f * art.h;
-    float x = p.X + U * p.a;
-    if (x <= 0) continue;
-    int u = static_cast<int>(std::round(cx + fx * (p.Y + p.b * U) / x));
-    int y = static_cast<int>(std::round(cy + fy * (p.Z + V) / x));
-    if (static_cast<unsigned>(u) >= static_cast<unsigned>(w) ||
-        static_cast<unsigned>(y) >= static_cast<unsigned>(h))
+    float local_x = pt[0] + .5f - .5f * art.w;
+    float local_y = pt[1] + .5f - .5f * art.h;
+    float x = p.x + local_x * p.a;
+    if (x <= 0) {
       continue;
+    }
+    int u = static_cast<int>(std::round(kCx + kFx * (p.y + p.b * local_x) / x));
+    int y = static_cast<int>(std::round(kCy + kFy * (p.z + local_y) / x));
+    if (static_cast<unsigned>(u) >= static_cast<unsigned>(w) ||
+        static_cast<unsigned>(y) >= static_cast<unsigned>(h)) {
+      continue;
+    }
     // Was this texel wide enough to land on that pixel?
-    float k = (u - cx) / fx;
-    float dx = (k * x - p.Y - p.b * U) / std::max(.01f, p.b - k * p.a);
-    float dy = (y - cy) / fy * (x + p.a * dx) - p.Z - V;
-    if (std::abs(dx) > .56f || std::abs(dy) > .56f) continue;
+    float k = (u - kCx) / kFx;
+    float dx = (k * x - p.y - p.b * local_x) / std::max(.01f, p.b - k * p.a);
+    float dy = (y - kCy) / kFy * (x + p.a * dx) - p.z - local_y;
+    if (std::abs(dx) > .56f || std::abs(dy) > .56f) {
+      continue;
+    }
     uint32_t light = v.light[(static_cast<int>(pt[2]) << 8) + image[u * h + y]];
-    auto tally = hits[pt[0] * 4 / art.w];
+    auto& tally = hits[pt[0] * 4 / art.w];
     total++;
     Tally(tally, light);
   }
   int best = 0;
-  for (auto& q : hits) best += *std::max_element(q, q + 32);
+  for (auto& q : hits) {
+    best += *std::max_element(q.begin(), q.end());
+  }
   return best / static_cast<float>(total + 6);
 }
-void update(Face p, Bounds wh, const Match& m, Moments& f, float sigma,
+void Update(Face p, Bounds wh, const Match& m, Moments& f, float sigma,
             uint64_t& cols, uint64_t& rows) {
   float u = m.x + .5f - .5f * wh.w;
-  float A = p.a, B = p.b;
-  float x = (m.u - cx) / fx;
-  float v = (m.v - .5f - cy) / fy, r = m.y - .5f * wh.h;
-  float last = (m.v_end - .5f - cy) / fy, t = m.y_end - .5f * wh.h;
-  float depth = p.X + u * A, across = B - A * x;
+  float a = p.a;
+  float b = p.b;
+  float x = (m.u - kCx) / kFx;
+  float v = (m.v - .5f - kCy) / kFy;
+  float r = m.y - .5f * wh.h;
+  float last = (m.v_end - .5f - kCy) / kFy;
+  float t = m.y_end - .5f * wh.h;
+  float depth = p.x + u * a;
+  float across = b - a * x;
   float wt = 1;
   if (sigma > 0) {
-    float ex = depth * x - (p.Y + B * u);
+    float ex = depth * x - (p.y + b * u);
     float du = std::clamp(ex / std::max(.1f, across), -.5f, .5f);
-    depth += A * du;
+    depth += a * du;
     float err = std::abs(ex) / std::max(.8f, across) +
-                .5f * (std::abs(v * depth - p.Z - r) +
-                       std::abs(last * depth - p.Z - t));
-    if (depth < 6 || err > 2.8f * sigma) return;
+                .5f * (std::abs(v * depth - p.z - r) +
+                       std::abs(last * depth - p.z - t));
+    if (depth < 6 || err > 2.8f * sigma) {
+      return;
+    }
     wt = sigma * sigma / (sigma * sigma + err * err);
     if (wt > .3f) {
       cols |= 1ull << (m.x % 64);
       rows |= 1ull << (m.y % 64);
     }
   }
-  f.sample(0, x, (-B * x - A) * u, across * u, wt);
-  f.sample(1, v, -B * v * u, r - A * v * u, wt);
-  f.sample(1, last, -B * last * u, t - A * last * u, wt);
+  f.ComparePixel(0, x, (-b * x - a) * u, across * u, wt);
+  f.ComparePixel(1, v, -b * v * u, r - a * v * u, wt);
+  f.ComparePixel(1, last, -b * last * u, t - a * last * u, wt);
   f.range += wt;
-  f.depth += wt * (2 * fy / (m.small + m.big) - A * u);
+  f.depth += wt * (2 * kFy / (m.small + m.big) - a * u);
 }
 struct WallVoter : Voter {
   struct Solution {
@@ -504,14 +590,16 @@ struct WallVoter : Voter {
     int id;
     float score;
   };
-  void surfaces(const std::vector<Match>& matches,
+  void Surfaces(const std::vector<Match>& matches,
                 const std::vector<Bounds>& sizes, float yaw,
                 std::vector<Solution>& found) {
-    for (auto b : bins) head[slot(b.model, b.x, b.y)] = -1;
+    for (auto b : bins) {
+      head[Slot(b.model, b.x, b.y)] = -1;
+    }
     bins.clear();
-    Face axes[8];
+    std::array<Face, 8> axes;
     for (int j = 0; j < 8; j++) {
-      float ang = tau * j / 8 - yaw;
+      float ang = kTau * j / 8 - yaw;
       axes[j].a = -std::sin(ang);
       axes[j].b = std::cos(ang);
     }
@@ -519,19 +607,24 @@ struct WallVoter : Voter {
     for (int i = 0; i < static_cast<int>(matches.size()); i++) {
       auto m = matches[i];
       auto b = sizes[m.photo];
-      float z = 2 * fy / (m.small + m.big), ray = (m.u - cx) / fx,
-            U = m.x + .5f - .5f * b.w;
-      float Z = z * ((.5f * (m.v + m.v_end - 1) - cy) / fy) -
-                .5f * (m.y + m.y_end - b.h);
+      float z = 2 * kFy / (m.small + m.big);
+      float ray = (m.u - kCx) / kFx;
+      float u = m.x + .5f - .5f * b.w;
+      float coord_z = z * ((.5f * (m.v + m.v_end - 1) - kCy) / kFy) -
+                      .5f * (m.y + m.y_end - b.h);
       for (int j = 0; j < 8; j++) {
         Face p = axes[j];
-        if (p.b - p.a * ray < .16f) continue;
-        float X = z - U * p.a;
-        if (X < 6) continue;
-        int x =
-            static_cast<int>(std::floor(fx * (ray * z - p.b * U) / (X * 9)));
-        int y = static_cast<int>(std::floor(fy * Z / (X * 9)));
-        auto& bin = bins[at<true>(8 * m.photo + j, x, y)];
+        if (p.b - p.a * ray < .16f) {
+          continue;
+        }
+        float coord_x = z - u * p.a;
+        if (coord_x < 6) {
+          continue;
+        }
+        int x = static_cast<int>(
+            std::floor(kFx * (ray * z - p.b * u) / (coord_x * 9)));
+        int y = static_cast<int>(std::floor(kFy * coord_z / (coord_x * 9)));
+        auto& bin = bins[At<true>(8 * m.photo + j, x, y)];
         next[8 * i + j] = bin.first;
         bin.first = i;
         bin.len++;
@@ -541,45 +634,57 @@ struct WallVoter : Voter {
     }
     for (int i = 0; i < static_cast<int>(bins.size()); i++) {
       auto bin = bins[i];
-      if (bin.len < 3 || bin.right - bin.left < 2) continue;
-      int near[9], n = 0;
+      if (bin.len < 3 || bin.right - bin.left < 2) {
+        continue;
+      }
+      std::array<int, 9> near;
+      int n = 0;
       bool lead = true;
-      for (int x = bin.x - 1; x <= bin.x + 1 && lead; x++)
+      for (int x = bin.x - 1; x <= bin.x + 1 && lead; x++) {
         for (int y = bin.y - 1; y <= bin.y + 1; y++) {
-          int a = at<false>(bin.model, x, y);
-          if (a < 0) continue;
+          int a = At<false>(bin.model, x, y);
+          if (a < 0) {
+            continue;
+          }
           if (bins[a].len > bin.len || (bins[a].len == bin.len && a < i)) {
             lead = false;
             break;
           }
           near[n++] = a;
         }
-      if (!lead) continue;
-      int axis = bin.model % 8, id = bin.model / 8;
+      }
+      if (!lead) {
+        continue;
+      }
+      int axis = bin.model % 8;
+      int id = bin.model / 8;
       auto wh = sizes[id];
       Face p = axes[axis];
-      p.X = p.Y = p.Z = 0;
+      p.x = p.y = p.z = 0;
       for (int pass = 0; pass < 4; pass++) {
-        uint64_t cx = 0, cy = 0;
+        uint64_t cx = 0;
+        uint64_t cy = 0;
         Moments f;
         for (int m = 0; m < n; m++) {
           int a = near[m];
-          if (pass == 0 && a != i) continue;
+          if (pass == 0 && a != i) {
+            continue;
+          }
           for (int j = bins[a].first; j != -1; j = next[8 * j + axis]) {
-            update(p, wh, matches[j], f,
-                   pass == 0   ? 0
-                   : pass == 1 ? 2.8f
-                               : .8f,
-                   cx, cy);
+            constexpr std::array<float, 4> weight{0, 2.8f, .8f, .8f};
+            Update(p, wh, matches[j], f, weight[pass], cx, cy);
           }
         }
-        if (!f.solve(p, pass <= 1 ? 153.f : 13.f)) break;
+        if (!f.Solve(p, pass <= 1 ? 153.f : 13.f)) {
+          break;
+        }
         if (pass == 3) {
-          int width = std::bitset<64>(cx).count(),
-              height = std::bitset<64>(cy).count();
-          if (width >= 2 && height >= 2)
+          int width = std::bitset<64>(cx).count();
+          int height = std::bitset<64>(cy).count();
+          if (width >= 2 && height >= 2) {
             found.push_back(
                 {p, id, std::sqrt(static_cast<float>(width * height))});
+          }
         }
       }
     }
@@ -592,55 +697,62 @@ struct Reference {
   Reference(int n, const int16_t* shape, const Ink* samples, const Ink* shades)
       : words(n, shape, samples, 32, shades),
         patches(n, shape, samples, 32, shades) {}
-  static std::unique_ptr<Reference> Make(Array<int16_t> shapes,
-                                         Array<Ink> images, Array<Ink> shades,
-                                         Array<Ink> details) {
+  static std::unique_ptr<Reference> Make(const Array<int16_t>& shapes,
+                                         const Array<Ink>& images,
+                                         const Array<Ink>& shades,
+                                         const Array<Ink>& details) {
     Check(shapes, {-1, 2});
-    if (shapes.shape(0) > 512)
+    if (shapes.shape(0) > 512) {
       throw py::value_error("Too many reference photos");
+    }
     int count = shapes.shape(0);
     auto sizes = shapes.unchecked<2>();
     int total = 0;
     for (int j = 0; j < count; ++j) {
       for (int i = 0; i < 2; ++i) {
-        if (sizes(j, i) < 1 || sizes(j, i) > 256)
+        if (sizes(j, i) < 1 || sizes(j, i) > 256) {
           throw py::value_error("Photo doesn't fit in index");
+        }
       }
       total += sizes(j, 0) * sizes(j, 1);
     }
-    if (total > 2000000) throw py::value_error("Photo album too large");
+    if (total > 2000000) {
+      throw py::value_error("Photo album too large");
+    }
     Check(images, {total});
     Check(shades, {32, 256});
     Check(details, {-1, 256, 3});
     auto book = std::make_unique<Reference>(count, shapes.data(), images.data(),
                                             shades.data());
-    if (details.shape(0)) {
+    if (details.shape(0) != 0) {
       Check(details, {count, 256, 3});
       auto xy = details.unchecked<3>();
       for (int i = 0; i < count; ++i) {
         auto& points = book->patches.telltales.emplace_back();
         for (int k = 0; k < 256; ++k) {
-          if (xy(i, k, 0) >= sizes(i, 1) || xy(i, k, 1) >= sizes(i, 0))
+          if (xy(i, k, 0) >= sizes(i, 1) || xy(i, k, 1) >= sizes(i, 0)) {
             throw py::value_error("Sample outside photograph");
+          }
           points.push_back({xy(i, k, 0), xy(i, k, 1), xy(i, k, 2)});
         }
       }
     }
     return book;
   }
-  py::list Locate(Array<Ink> im) const {
+  py::list Locate(const Array<Ink>& im) const {
     Check(im, {640, 302});
     std::vector<Match> matches;
     matches.reserve(6000);
-    words.collect(640, 302, im.data(), matches, 3);
+    words.Collect(640, 302, im.data(), matches, 3);
     thread_local Voter bins;
     constexpr float aspect = 5.f / 6;
     std::vector<Candidate> found;
-    for (bool flip : {false, true})
-      bins.measure(matches, patches.shapes, aspect, found, flip);
+    for (bool flip : {false, true}) {
+      bins.Measure(matches, patches.shapes, aspect, found, flip);
+    }
     py::list results;
     for (auto c : found) {
-      float brightness = patches.agreement(c, im.data(), 640, 302, aspect);
+      float brightness = patches.Agreement(c, im.data(), 640, 302, aspect);
       if ((brightness > .55f && c.score >= 2.f) ||
           (brightness > .16f && c.score >= 5.f)) {
         const auto& p = c.pose;
@@ -650,33 +762,38 @@ struct Reference {
     }
     return results;
   }
-  py::list Panels(Array<Ink> im, float yaw) const {
+  py::list Panels(const Array<Ink>& im, float yaw) const {
     Check(im, {640, 302});
-    if (!std::isfinite(yaw)) throw py::value_error("Invalid heading");
+    if (!std::isfinite(yaw)) {
+      throw py::value_error("Invalid heading");
+    }
     std::vector<Match> matches;
     matches.reserve(3000);
-    words.collect(640, 302, im.data(), matches, 6);
+    words.Collect(640, 302, im.data(), matches, 6);
     thread_local WallVoter bins;
     std::vector<WallVoter::Solution> found;
-    bins.surfaces(matches, patches.shapes, yaw, found);
+    bins.Surfaces(matches, patches.shapes, yaw, found);
     py::list results;
     for (const auto& item : found) {
       int i = item.id;
       auto p = item.pose;
-      float quality = agreement(patches, i, p, im.data(), 640, 302);
+      float quality = Agreement(patches, i, p, im.data(), 640, 302);
       if (!patches.telltales.empty() &&
-          agreement(patches, i, p, im.data(), 640, 302, true) < .22f)
+          Agreement(patches, i, p, im.data(), 640, 302, true) < .22f) {
         continue;
+      }
       float votes = item.score;
       if ((votes >= 4.8f && quality >= .57f) ||
-          (votes >= 7.8f && quality >= .35f) || (votes >= 3 && quality >= .76f))
-        results.append(py::make_tuple(i, p.a, p.b, p.X, p.Y, p.Z,
+          (votes >= 7.8f && quality >= .35f) ||
+          (votes >= 3 && quality >= .76f)) {
+        results.append(py::make_tuple(i, p.a, p.b, p.x, p.y, p.z,
                                       votes * quality, quality));
+      }
     }
     return results;
   }
 };
-Array<Ink> Encode(Array<Ink> rgb, Array<Ink> palette) {
+Array<Ink> Encode(const Array<Ink>& rgb, const Array<Ink>& palette) {
   Check(rgb, {3, 360, 640});
   Check(palette, {1 << 24});
   const Ink* r = rgb.data();
@@ -686,11 +803,12 @@ Array<Ink> Encode(Array<Ink> rgb, Array<Ink> palette) {
   Ink* out = columns.mutable_data();
   const Ink* index = palette.data();
   for (int top = 0; top < 302; top += 16) {
-    for (int x = 0; x < 640; ++x)
+    for (int x = 0; x < 640; ++x) {
       for (int y = top; y < std::min(302, top + 16); ++y) {
         int i = y * 640 + x;
         out[302 * x + y] = index[(r[i] << 16) | (g[i] << 8) | b[i]];
       }
+    }
   }
   return columns;
 }

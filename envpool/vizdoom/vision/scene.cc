@@ -17,6 +17,7 @@
 #include "envpool/vizdoom/vision/scene.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <utility>
 #include <vector>
@@ -41,9 +42,13 @@ struct Ballot {
         right.ray * right.measurement.far - left.ray * left.measurement.near;
     Vec span = right.point - left.point;
     float length = std::norm(span);
-    if (length > 192 * 192 || length < 6 * 6) return;
+    if (length > 192 * 192 || length < 6 * 6) {
+      return;
+    }
     float spread = -Dot(Across(span), b - a) / length;
-    if (spread > .07f) return;
+    if (spread > .07f) {
+      return;
+    }
     float angle = -std::arg(span);
     int i = std::lround((angle - spread * .5f) * kBins / kOctant) - 1;
     int j = std::lround((angle + spread * .5f) * kBins / kOctant) + 2;
@@ -52,12 +57,17 @@ struct Ballot {
     float vote = left.weight * right.weight / (.005f + spread);
     votes[i] += vote;
     votes[j] -= vote;
-    if (i > j) votes[0] += vote;
+    if (i > j) {
+      votes[0] += vote;
+    }
     total += vote;
   }
 
   Vec Read(Vec expected, float* confidence) {
-    float prior = std::arg(expected), best = 0, turn = 0, sum = 0;
+    float prior = std::arg(expected);
+    float best = 0;
+    float turn = 0;
+    float sum = 0;
     for (int i = 0; i < kBins; ++i) {
       float d = std::remainder(i * kOctant / kBins - prior, kOctant);
       float value = (sum += votes[i]) * (1 + .25f / (1 + 9200 * d * d));
@@ -68,7 +78,9 @@ struct Ballot {
     }
     *confidence = best / (3600 + 1.25f * total);
     float required = .046f + .18f * std::min(1.f, std::abs(turn) * 20);
-    if (*confidence < required) return expected;
+    if (*confidence < required) {
+      return expected;
+    }
     return expected * std::polar(1.f, turn);
   }
 };
@@ -78,9 +90,12 @@ void Neighbors(const std::vector<Sample>& samples, int span, F visit) {
   int first = 0;
   for (int j = 1; j < static_cast<int>(samples.size()); ++j) {
     const auto& b = samples[j];
-    while (b.measurement.column - samples[first].measurement.column > span)
+    while (b.measurement.column - samples[first].measurement.column > span) {
       ++first;
-    for (int i = first; i < j; ++i) visit(samples[i], b, i, j);
+    }
+    for (int i = first; i < j; ++i) {
+      visit(samples[i], b, i, j);
+    }
   }
 }
 
@@ -95,9 +110,17 @@ struct LineFit {
 
 int Octant(Vec n) {
   constexpr float d = .41421356f;
-  float x = std::abs(n.real()), y = std::abs(n.imag());
-  int i = x < y * d ? 2 : y < x * d ? 0 : 1;
-  if (n.real() < 0) i = 4 - i;
+  float x = std::abs(n.real());
+  float y = std::abs(n.imag());
+  int i = 1;
+  if (x < y * d) {
+    i = 2;
+  } else if (y < x * d) {
+    i = 0;
+  }
+  if (n.real() < 0) {
+    i = 4 - i;
+  }
   return n.imag() >= 0 ? i : ((8 - i) & 7);
 }
 }  // namespace
@@ -110,12 +133,14 @@ void Scene::Look(const std::uint8_t* rgb, int spacing, Vec expected) {
   Vec phase{};
   float sum = 0;
   for (const auto& s : vertical) {
-    if (s.first > camera.cy || s.last < camera.cy) continue;
+    if (s.first > camera.cy || s.last < camera.cy) {
+      continue;
+    }
     phase += std::polar(s.evidence, kTau * s.height_phase);
     sum += s.evidence;
   }
-  float concentration = std::abs(phase) / (sum + 24),
-        eye = std::arg(phase) / kTau;
+  float concentration = std::abs(phase) / (sum + 24);
+  float eye = std::arg(phase) / kTau;
   samples.clear();
   for (auto s : vertical) {
     Vec ray = {1, (s.column - camera.cx) / camera.focal_x};
@@ -124,7 +149,9 @@ void Scene::Look(const std::uint8_t* rgb, int spacing, Vec expected) {
     float err = std::remainder(s.height_phase - eye, 1.f);
     float w =
         s.evidence / (s.evidence + 18) / (1 + 70 * concentration * err * err);
-    if (w < .115f) continue;
+    if (w < .115f) {
+      continue;
+    }
     samples.push_back({s, ray, s.range * ray, w, 0, -1, up > -10 && down > -8});
   }
   heading = Compass(expected);
@@ -147,8 +174,9 @@ Vec Scene::Compass(Vec expected) {
   Neighbors(samples, 3 * gap, [&](const Sample& a, const Sample& b, int, int) {
     if (b.measurement.column - a.measurement.column >= gap &&
         a.measurement.last >= camera.cy && b.measurement.last >= camera.cy &&
-        a.at_eye && b.at_eye && a.weight * b.weight > .059f)
+        a.at_eye && b.at_eye && a.weight * b.weight > .059f) {
       ballot.Support(a, b);
+    }
   });
   return ballot.Read(expected, &confidence);
 }
@@ -158,17 +186,27 @@ void Scene::FindFaces() {
   int gap = camera.width / 144;
   Neighbors(samples, 10 * gap,
             [&](const Sample& a, const Sample& b, int i, int j) {
-              if (b.measurement.column - a.measurement.column < gap) return;
+              if (b.measurement.column - a.measurement.column < gap) {
+                return;
+              }
               Vec delta = b.point - a.point;
-              if (std::norm(delta) > 104 * 104) return;
+              if (std::norm(delta) > 104 * 104) {
+                return;
+              }
               int axis = (Octant(delta) + 6) & 7;
               Vec n = Face(axis);
-              float x = Dot(a.ray, n), y = Dot(b.ray, n);
-              if (x < .13f || y < .13f) return;
-              float da = x * a.measurement.range, db = y * b.measurement.range;
+              float x = Dot(a.ray, n);
+              float y = Dot(b.ray, n);
+              if (x < .13f || y < .13f) {
+                return;
+              }
+              float da = x * a.measurement.range;
+              float db = y * b.measurement.range;
               float wa = x * (a.measurement.far - a.measurement.near);
               float wb = y * (b.measurement.far - b.measurement.near);
-              if (std::abs(da - db) > .5f * (wa + wb) + .17f) return;
+              if (std::abs(da - db) > .5f * (wa + wb) + .17f) {
+                return;
+              }
               float vote = std::min(1.f, std::abs(Dot(delta, Across(n))) / 20);
               lines[i][axis].Add(vote * b.weight, 1 / (.2f + wb), db);
               lines[j][axis].Add(vote * a.weight, 1 / (.2f + wa), da);
@@ -178,7 +216,9 @@ void Scene::FindFaces() {
     auto& s = samples[i];
     for (int k = 0; k < 8; ++k) {
       auto f = lines[i][k];
-      if (f.votes <= best) continue;
+      if (f.votes <= best) {
+        continue;
+      }
       best = f.votes;
       s.normal = k;
       float x = Dot(s.ray, Face(k));
@@ -191,32 +231,42 @@ void Scene::FindFaces() {
 
 void Scene::Join() {
   std::vector<int> end;
-  for (auto& s : samples) end.push_back(s.measurement.column);
+  end.reserve(samples.size());
+  for (auto& s : samples) {
+    end.push_back(s.measurement.column);
+  }
   Neighbors(
       samples, camera.width / 9,
       [&](const Sample& a, const Sample& b, int i, int) {
-        if (a.normal < 0 || b.normal != a.normal || !a.at_eye || !b.at_eye)
+        if (a.normal < 0 || b.normal != a.normal || !a.at_eye || !b.at_eye) {
           return;
+        }
         // If two bars are too close for us to fit through, mark the gap
         // as blocked even where we can see the wall in the room beyond.
         if (std::norm(a.point - b.point) < 33 * 33 &&
-            std::abs(a.perpendicular - b.perpendicular) < 2.1f)
+            std::abs(a.perpendicular - b.perpendicular) < 2.1f) {
           end[i] = b.measurement.column;
+        }
       });
   for (int i = 0; i < static_cast<int>(samples.size()); ++i) {
     auto& s = samples[i];
-    if (!s.at_eye || s.normal < 0) continue;
+    if (!s.at_eye || s.normal < 0) {
+      continue;
+    }
     int start = s.measurement.column * kRays / camera.width;
     int last = end[i] * kRays / camera.width;
     for (int k = start; k <= last; ++k) {
       float x = (k + .5f) * camera.width / kRays - .5f;
       float approach = Dot(heading * Vec(1, (x - camera.cx) / camera.focal_x),
                            Face(s.normal));
-      if (approach <= .05f) continue;
+      if (approach <= .05f) {
+        continue;
+      }
       float d = s.perpendicular / approach;
       Ray& ray = rays[k];
-      if (ray.wall < 0 || d < ray.range)
+      if (ray.wall < 0 || d < ray.range) {
         ray = {std::max(0.f, d - 2), d, s.normal};
+      }
     }
   }
 }

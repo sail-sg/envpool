@@ -17,6 +17,7 @@
 #include "envpool/vizdoom/vision/walls.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <stdexcept>
 #include <vector>
@@ -34,7 +35,7 @@ struct Point {
 struct Slope {
   int rise, run;
   bool operator<(Slope b) const { return rise * b.run < b.rise * run; }
-  float value() const { return static_cast<float>(rise) / run; }
+  float Value() const { return static_cast<float>(rise) / run; }
 };
 int Turn(Point a, Point b, Point c) {
   return (b.y - a.y) * (c.n - a.n) - (b.n - a.n) * (c.y - a.y);
@@ -47,7 +48,9 @@ struct Chain {
   void Add(Point b) {
     while (points.size() >= 2) {
       int k = Turn(points[points.size() - 2], points.back(), b);
-      if (lower ? k > 0 : k < 0) break;
+      if (lower ? k > 0 : k < 0) {
+        break;
+      }
       points.pop_back();
     }
     points.push_back(b);
@@ -65,21 +68,27 @@ class Trace {
   }
 
   bool Follow(int y, bool first) {
-    Point from = lower_.points.back(), next = {y, 1};
+    Point from = lower_.points.back();
+    Point next = {y, 1};
     if (!first) {
-      float steps = (y - from.y) * .5f * (min_.value() + max_.value());
-      next.n = from.n + std::max(1, static_cast<int>(steps + .5f));
+      float steps = (y - from.y) * .5f * (min_.Value() + max_.Value());
+      next.n = from.n + std::max(1, static_cast<int>(std::round(steps)));
     }
-    auto lo = min_, hi = max_;
+    auto lo = min_;
+    auto hi = max_;
     if (!Fits(next, &lo, &hi)) {
-      if (first) return false;
+      if (first) {
+        return false;
+      }
       // The previous edges may not reveal how many texels lost
       // contrast. Try a neighbor before splitting the surface.
       int start = next.n;
       ++next.n;
       if (!Fits(next, &lo, &hi)) {
         next.n = start - 1;
-        if (next.n <= from.n || !Fits(next, &lo, &hi)) return false;
+        if (next.n <= from.n || !Fits(next, &lo, &hi)) {
+          return false;
+        }
       }
     }
     min_ = lo;
@@ -89,13 +98,21 @@ class Trace {
   }
 
   Strip Measure(int x, Camera camera, int count) const {
-    float near = min_.value(), far = max_.value(), z = (near + far) * .5f;
+    float near = min_.Value();
+    float far = max_.Value();
+    float z = (near + far) * .5f;
     auto phase = [cy = camera.cy, z](Point p) {
       return p.n - (p.y - cy - .5f) * z;
     };
-    float base = phase(lower_.points.front()), bottom = base, top = base;
-    for (auto p : lower_.points) bottom = std::min(bottom, phase(p));
-    for (auto p : upper_.points) top = std::max(top, phase(p));
+    float base = phase(lower_.points.front());
+    float bottom = base;
+    float top = base;
+    for (auto p : lower_.points) {
+      bottom = std::min(bottom, phase(p));
+    }
+    for (auto p : upper_.points) {
+      top = std::max(top, phase(p));
+    }
     float offset = (bottom + top) * .5f;
     return {x,
             lower_.points.front().y,
@@ -113,12 +130,18 @@ class Trace {
     *hi = max_;
     for (auto a : lower_.points) {
       Slope s = {next.n - a.n, next.y - a.y + 1};
-      if (*lo < s) *lo = s;
+      if (*lo < s) {
+        *lo = s;
+      }
     }
-    if (!(*lo < *hi)) return false;
+    if (!(*lo < *hi)) {
+      return false;
+    }
     for (auto a : upper_.points) {
       Slope s = {next.n - a.n, next.y - a.y - 1};
-      if (s < *hi) *hi = s;
+      if (s < *hi) {
+        *hi = s;
+      }
     }
     return *lo < *hi;
   }
@@ -135,10 +158,13 @@ class Trace {
 
 void Survey(const std::uint8_t* rgb, Camera camera, int spacing,
             std::vector<Strip>* strips, std::vector<float>* lower) {
-  int w = camera.width, h = camera.height, rows = camera.scene_rows;
+  int w = camera.width;
+  int h = camera.height;
+  int rows = camera.scene_rows;
   if (w <= 0 || w > 4096 || h <= 0 || h > 4096 || rows < 1 || rows > h ||
-      spacing < 1 || spacing > w)
+      spacing < 1 || spacing > w) {
     throw std::invalid_argument("Expected CHW RGB");
+  }
   int plane = w * h;
   Trace scan;
   // Separate the columns in small groups so neighboring rays share cache lines.
@@ -147,16 +173,22 @@ void Survey(const std::uint8_t* rgb, Camera camera, int spacing,
   strips->clear();
   lower->clear();
   for (int group = 0; group < count; group += 8) {
-    int n = std::min(count - group, 8), ends[8] = {};
-    for (int y = 1; y < rows; ++y)
+    int n = std::min(count - group, 8);
+    std::array<int, 8> ends = {{}};
+    for (int y = 1; y < rows; ++y) {
       for (int k = 0; k < n; ++k) {
         int x = (group + k) * spacing + spacing / 2;
         int i = y * w + std::min(w - 1, x);
-        bool edge = (rgb[i] != rgb[i - w]) |
-                    (rgb[i + plane] != rgb[i + plane - w]) |
-                    (rgb[i + 2 * plane] != rgb[i + 2 * plane - w]);
-        if (edge) columns[k * rows + ends[k]++] = y;
+        bool edge =
+            (static_cast<int>(rgb[i] != rgb[i - w]) |
+             static_cast<int>(rgb[i + plane] != rgb[i + plane - w]) |
+             static_cast<int>(rgb[i + 2 * plane] != rgb[i + 2 * plane - w])) !=
+            0;
+        if (edge) {
+          columns[k * rows + ends[k]++] = y;
+        }
       }
+    }
     for (int k = 0; k < n; ++k) {
       int x = std::min(w - 1, (group + k) * spacing + spacing / 2);
       const int* edge = &columns[k * rows];
@@ -165,10 +197,12 @@ void Survey(const std::uint8_t* rgb, Camera camera, int spacing,
       // horizon let us see free space even with no reliable range.
       float empty = 0;
       for (int span : {rows / 64, rows / 14}) {
-        if (span < 2) continue;
+        if (span < 2) {
+          continue;
+        }
         int lo = static_cast<int>(camera.cy) - span / 2;
-        auto a = std::lower_bound(edge, edge + ends[k], lo);
-        auto b = std::lower_bound(a, edge + ends[k], lo + span);
+        const auto* a = std::lower_bound(edge, edge + ends[k], lo);
+        const auto* b = std::lower_bound(a, edge + ends[k], lo + span);
         empty = std::max(empty, (b - a - 2) * camera.focal_y / span);
       }
       lower->push_back(empty);
@@ -179,7 +213,9 @@ void Survey(const std::uint8_t* rgb, Camera camera, int spacing,
         }
         scan.Begin(edge[start]);
         int i = start + 1;
-        while (i < ends[k] && scan.Follow(edge[i], i == start + 1)) ++i;
+        while (i < ends[k] && scan.Follow(edge[i], i == start + 1)) {
+          ++i;
+        }
         if (i - start >= 5) {
           Strip s = scan.Measure(x, camera, i - start);
           if (s.evidence > 6) {

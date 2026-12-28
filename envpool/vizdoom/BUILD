@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-load("@pybind11_bazel//:build_defs.bzl", "pybind_extension")
+load("@pybind11_bazel//:build_defs.bzl", "pybind_extension", "pybind_library")
 load("@rules_cc//cc:defs.bzl", "cc_library")
 load("@rules_python//python:defs.bzl", "py_library", "py_test")
 load("//envpool:requirements.bzl", "requirement")
@@ -83,10 +83,17 @@ py_library(
     deps = ["//envpool:registration"],
 )
 
+pybind_library(
+    name = "navigation",
+    hdrs = glob(["vision/*.h"]),
+    srcs = glob(["vision/*.cc"], exclude = ["vision/bindings.cc"]),
+    deps = ["//third_party/numpy:fft"],
+)
+
 pybind_extension(
     name = "speedrun/_navigation",
-    srcs = glob(["vision/*.cc", "vision/*.h"]),
-    deps = ["//third_party/numpy:fft"],
+    srcs = ["vision/bindings.cc"],
+    deps = [":navigation"],
 )
 
 py_library(

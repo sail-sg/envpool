@@ -30,12 +30,14 @@ using Array = py::array_t<T, py::array::c_style>;
 inline void Check(const py::array& a, std::initializer_list<int> shape) {
   int axis = 0;
   for (int length : shape) {
-    if (axis >= a.ndim() || (length >= 0 && a.shape(axis) != length))
+    if (axis >= a.ndim() || (length >= 0 && a.shape(axis) != length)) {
       throw py::value_error("Unexpected image dimensions");
+    }
     ++axis;
   }
-  if (a.ndim() != axis)
+  if (a.ndim() != axis) {
     throw py::value_error("Unexpected number of image axes");
+  }
 }
 void BindFloors(py::module_&);
 void BindRecognition(py::module_&);

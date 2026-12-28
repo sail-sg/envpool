@@ -34,34 +34,44 @@
 namespace vizdoom::vision {
 namespace {
 
-constexpr int side = 768, origin = (side / 2) * (side + 1), sum = side * side;
-constexpr std::array<int, 8> offset = {
-    1, side + 1, side, side - 1, -1, -side - 1, -side, 1 - side,
+constexpr int kSide = 768;
+constexpr int kOrigin = (kSide / 2) * (kSide + 1);
+constexpr int kSum = kSide * kSide;
+constexpr std::array<int, 8> kOffset = {
+    1, kSide + 1, kSide, kSide - 1, -1, -kSide - 1, -kSide, 1 - kSide,
 };
-constexpr int inf = 10000000;
-int index(Vec p) {
-  return origin + std::lrint(p.real() / 16) + side * std::lrint(p.imag() / 16);
+constexpr int kInf = 10000000;
+int Index(Vec p) {
+  return kOrigin + std::lrint(p.real() / 16) +
+         kSide * std::lrint(p.imag() / 16);
 }
-Vec place(int i) {
-  return Vec((i % side - side / 2) * 16, (i / side - side / 2) * 16);
+Vec Place(int i) {
+  int x = i % kSide - kSide / 2;
+  int y = i / kSide - kSide / 2;
+  return {16.f * x, 16.f * y};
 }
-bool inside(Vec p) {
+bool Inside(Vec p) {
   return std::abs(p.real()) < 5900 && std::abs(p.imag()) < 5900;
 }
-Vec unit(Vec p) { return p / (std::abs(p) + 1e-6f); }
+Vec Unit(Vec p) { return p / (std::abs(p) + 1e-6f); }
 template <class F>
-void line(Vec p, Vec q, F plot) {
-  int n = std::ceil(std::abs(q - p) * .125f), last = -1;
+void Line(Vec p, Vec q, F plot) {
+  int n = std::ceil(std::abs(q - p) * .125f);
+  int last = -1;
   for (int j = 0; j <= n; ++j) {
     Vec a = p + (q - p) * (static_cast<float>(j) / std::max(n, 1));
-    if (!inside(a)) break;
-    int i = index(a);
-    if (i != last && !plot(i)) break;
+    if (!Inside(a)) {
+      break;
+    }
+    int i = Index(a);
+    if (i != last && !plot(i)) {
+      break;
+    }
     last = i;
   }
 }
 
-enum { Explore, Hint, Door, Button, Loot, Look };
+enum : unsigned char { Explore, Hint, Door, Button, Loot, Look };
 struct Feature {
   int kind, id;
   Vec point, normal;
@@ -80,8 +90,8 @@ struct Tile {
   bool recorded = false, step = false;
   float obstruction = 0;
   int passage = -1, price = 0, shut = 0;
-  int via = 0, dist = inf;
-  int sign = inf;
+  int via = 0, dist = kInf;
+  int sign = kInf;
   float clue = 1;
 };
 
@@ -89,19 +99,21 @@ struct Tile {
 struct Wheel {
   std::array<std::vector<int>, 256> bins;
   int first = 0, waiting = 0;
-  void push(int i, int d) {
+  void Push(int i, int d) {
     bins[d & 255].push_back(i);
     ++waiting;
   }
-  int take() {
-    while (bins[first & 255].empty()) ++first;
+  int Take() {
+    while (bins[first & 255].empty()) {
+      ++first;
+    }
     auto& b = bins[first & 255];
     int i = b.back();
     b.pop_back();
     --waiting;
     return i;
   }
-  void reset() { first = 0; }
+  void Reset() { first = 0; }
 };
 
 struct Body {
@@ -110,7 +122,7 @@ struct Body {
 };
 
 struct Atlas {
-  std::vector<Tile> map{sum};
+  std::vector<Tile> map{kSum};
   std::vector<int> recorded, route;
   Wheel queue;
   Plan goal{}, previous{};
@@ -121,7 +133,7 @@ struct Atlas {
       : tempo(pace), depth(confidence), thorough(look), avoid(caution) {}
   std::vector<Feature> features;
 
-  Tile& add(int i) {
+  Tile& Add(int i) {
     Tile& t = map[i];
     if (!t.recorded) {
       t.recorded = true;
@@ -130,14 +142,16 @@ struct Atlas {
     return t;
   }
 
-  void observe(int frame, Vec pos, Vec gaze, const Ray* survey, Vec ran_into) {
+  void Observe(int frame, Vec pos, Vec gaze, const Ray* survey, Vec ran_into) {
     for (int k = 0; k < 128; k++) {
       const Ray& r = survey[k];
       Vec v = gaze * Vec(1, (k - 63.5f) / 48);
       float range = std::min(1100.f, r.clear);
-      if (range < 0) continue;
-      line(pos, pos + v * range, [&](int i) {
-        Tile& t = add(i);
+      if (range < 0) {
+        continue;
+      }
+      Line(pos, pos + v * range, [&](int i) {
+        Tile& t = Add(i);
         if (t.when != frame) {
           t.when = frame;
           t.wall = std::max(-2.f, t.wall - (r.wall >= 0 ? 1.f : .35f));
@@ -152,11 +166,11 @@ struct Atlas {
       if (r.range > 0 && r.range <= 1150) {
         Vec p = pos + gaze * Vec(1, (k - 63.5f) / 48) * r.range;
         bool firm = r.wall >= 0;
-        Vec n = firm ? Face(static_cast<int>(r.wall)) : unit(p - pos);
+        Vec n = firm ? Face(static_cast<int>(r.wall)) : Unit(p - pos);
         float focus = std::min(1.f, 220.f / std::max(6.f, r.range)) *
-                      std::max(0.f, Dot(n, unit(p - pos)));
+                      std::max(0.f, Dot(n, Unit(p - pos)));
         auto solid = [&](int i) {
-          Tile& t = add(i);
+          Tile& t = Add(i);
           if (t.when != ~frame) {
             t.when = ~frame;
             t.wall = std::min(2.f, t.wall + (firm ? 2.5f : .7f));
@@ -165,33 +179,42 @@ struct Atlas {
           return true;
         };
         if (firm && k - prev <= 4 && prev >= 0 && r.wall == survey[prev].wall &&
-            std::abs(Dot(n, start - p)) < 5 && std::abs(start - p) < 105)
-          line(start, p, solid);
-        if (inside(p)) solid(index(p));
+            std::abs(Dot(n, start - p)) < 5 && std::abs(start - p) < 105) {
+          Line(start, p, solid);
+        }
+        if (Inside(p)) {
+          solid(Index(p));
+        }
         if (firm) {
           prev = k;
           start = p;
         }
       }
     }
-    if (std::abs(ran_into) > .5f && inside(pos + ran_into)) {
-      Vec wall = pos + ran_into, edge = Across(unit(ran_into));
+    if (std::abs(ran_into) > .5f && Inside(pos + ran_into)) {
+      Vec wall = pos + ran_into;
+      Vec edge = Across(Unit(ran_into));
       for (int k : {-13, 0, 13}) {
-        int i = index(wall + static_cast<float>(k) * edge);
-        if (inside(place(i))) add(i).bump += k ? .72f : 1.f;
+        int i = Index(wall + static_cast<float>(k) * edge);
+        if (Inside(Place(i))) {
+          Add(i).bump += (k != 0) ? .72f : 1.f;
+        }
       }
     }
-    if (tick != frame - 1 || std::abs(last - pos) > 135) last = pos;
-    line(last, pos, [&](int i) {
-      Tile& t = add(i);
+    if (tick != frame - 1 || std::abs(last - pos) > 135) {
+      last = pos;
+    }
+    Line(last, pos, [&](int i) {
+      Tile& t = Add(i);
       t.step = true;
       t.wall = -2;
       t.bump = 0;
-      for (int y = -6; y <= 6; y += 2)
+      for (int y = -6; y <= 6; y += 2) {
         for (int x = -6; x <= 6; x += 2) {
-          int j = i + x + y * side;
-          map[j + (frame & 1) + ((frame >> 1) & 1) * side].visited += .02f;
+          int j = i + x + y * kSide;
+          map[j + (frame & 1) + ((frame >> 1) & 1) * kSide].visited += .02f;
         }
+      }
       return true;
     });
     tick = frame;
@@ -201,58 +224,70 @@ struct Atlas {
   float avoid = 0;
   std::vector<Body> monsters;
 
-  void warn() {
-    if (avoid <= 0) return;
+  void Warn() {
+    if (avoid <= 0) {
+      return;
+    }
     for (const Body& m : monsters) {
       Vec p = m.at + 1.5f * m.moving;
-      if (!inside(p)) continue;
-      int center = index(p);
-      for (int y = -11; y <= 11; ++y)
+      if (!Inside(p)) {
+        continue;
+      }
+      int center = Index(p);
+      for (int y = -11; y <= 11; ++y) {
         for (int x = -11; x <= 11; ++x) {
-          int i = center + x + y * side;
+          int i = center + x + y * kSide;
           Tile& t = map[i];
-          if (!t.price) continue;
-          float room = std::max(0.f, std::abs(place(i) - p) - m.reach);
+          if (t.price == 0) {
+            continue;
+          }
+          float room = std::max(0.f, std::abs(Place(i) - p) - m.reach);
           float delay = 29 / (1 + room * room * .0020f);
           // We might have to stop to kill this one.
           t.price = std::min(204.f, t.price + m.weight * avoid * delay);
         }
+      }
     }
   }
 
-  void open(int n) {
+  void Open(int n) {
     for (int i : recorded) {
       Tile& t = map[i];
       t.obstruction = 0;
       t.passage = -1;
       t.shut = 0;
       t.clue = 1;
-      t.dist = t.sign = inf;
+      t.dist = t.sign = kInf;
     }
     for (int i : recorded) {
       Tile& t = map[i];
       float w = std::max(t.wall, std::min(3.1f, t.bump * .92f));
       if (w > 0) {
-        for (int y = -2; y <= 2; ++y)
+        for (int y = -2; y <= 2; ++y) {
           for (int x = -2; x <= 2; ++x) {
             int d = std::max(std::abs(x), std::abs(y));
-            float& r = map[i + x + y * side].obstruction;
-            r = std::max(r, d == 2 ? w * .16f : d == 1 ? w * .76f : w * 1.5f);
+            float& r = map[i + x + y * kSide].obstruction;
+            constexpr std::array<float, 3> clearance{1.5f, .76f, .16f};
+            r = std::max(r, w * clearance[d]);
           }
+        }
       }
     }
     for (int j = 0; j < n; j++) {
       const Feature& f = features[j];
-      if (f.kind != Door || f.cost > 10) continue;
+      if (f.kind != Door || f.cost > 10) {
+        continue;
+      }
       int across_width = std::max(0.f, f.width * .5f - 26.f) / 10;
       for (int k = -across_width; k <= across_width; ++k) {
         Vec p = f.point + static_cast<float>(10 * k) * Across(f.normal);
-        line(p - 32.f * f.normal, p + 44.f * f.normal, [&](int i) {
-          Tile& t = add(i);
+        Line(p - 32.f * f.normal, p + 44.f * f.normal, [&](int i) {
+          Tile& t = Add(i);
           t.passage = j;
           t.obstruction = 0;
-          if (std::abs(Dot(place(i) - p, f.normal) - 8) < 13)
+          if (std::abs(Dot(Place(i) - p, f.normal) - 8) < 13) {
             t.shut = std::min(136.f, 48 * f.cost);
+          }
           return true;
         });
       }
@@ -260,106 +295,132 @@ struct Atlas {
     for (int i : recorded) {
       Tile& t = map[i];
       float r = t.obstruction;
-      t.price =
-          t.step && t.bump < 1 && r < 2 ? 16 + 13 * std::min(1.f, r)
-          : r >= 2.4f
-              ? 0
-              : std::min(190.f, 17 + 9 * r + 29 * r * r + 8 * (t.wall > -.45f));
+      if (t.step && t.bump < 1 && r < 2) {
+        t.price = 16 + 13 * std::min(1.f, r);
+      } else if (r >= 2.4f) {
+        t.price = 0;
+      } else {
+        t.price = std::min(190.f, 17 + 9 * r + 29 * r * r +
+                                      8 * static_cast<int>(t.wall > -.45f));
+      }
     }
   }
 
   template <int Tile::* D>
-  void spread() {
-    queue.reset();
+  void Spread() {
+    queue.Reset();
     while (queue.waiting) {
-      int i = queue.take();
+      int i = queue.Take();
       Tile& t = map[i];
-      if (t.*D != queue.first) continue;
+      if (t.*D != queue.first) {
+        continue;
+      }
       for (int k = 0; k < 8; ++k) {
-        int j = i + offset[k];
+        int j = i + kOffset[k];
         Tile& s = map[j];
-        if (!s.price) continue;
+        if (!s.price) {
+          continue;
+        }
         int add = s.price + (s.shut && !t.shut ? s.shut : 0);
         if (k & 1) {
-          if (!map[i + offset[k - 1]].price &&
-              !map[i + offset[(k + 1) & 7]].price)
+          if (!map[i + kOffset[k - 1]].price &&
+              !map[i + kOffset[(k + 1) & 7]].price) {
             continue;
+          }
           add += add * 53 / 128;
         }
         if (D == &Tile::dist) {
           // A running start.
-          if (queue.first < 64)
+          if (queue.first < 64) {
             add -= Dot(speed, Face(k)) * .11f * (64 - queue.first) * .015625f;
+          }
         }
         int g = queue.first + std::min(252, std::max(4, add));
         if (g < s.*D) {
           s.*D = g;
-          if (D == &Tile::dist)
+          if (D == &Tile::dist) {
             s.via = i;
-          else
+          } else {
             s.clue = t.clue;
-          queue.push(j, g);
+          }
+          queue.Push(j, g);
         }
       }
     }
   }
 
-  int near(Vec p, int r) {
-    if (!inside(p)) return -1;
-    int i = index(p);
-    if (map[i].dist != inf) return i;
+  int Near(Vec p, int r) {
+    if (!Inside(p)) {
+      return -1;
+    }
+    int i = Index(p);
+    if (map[i].dist != kInf) {
+      return i;
+    }
     int where = -1;
-    float best = inf;
-    for (int y = -r; y <= r; ++y)
+    float best = kInf;
+    for (int y = -r; y <= r; ++y) {
       for (int x = -r; x <= r; ++x) {
-        int b = i + x + side * y;
-        if (map[b].dist == inf) continue;
-        float cost = std::norm(place(b) - p) + .25f * map[b].dist;
+        int b = i + x + kSide * y;
+        if (map[b].dist == kInf) {
+          continue;
+        }
+        float cost = std::norm(Place(b) - p) + .25f * map[b].dist;
         if (cost < best) {
           best = cost;
           where = b;
         }
       }
+    }
     return where;
   }
 
-  void paths(int n) {
-    int start = index(last);
-    if (!map[start].price) map[start].price = 16;
+  void Paths(int n) {
+    int start = Index(last);
+    if (map[start].price == 0) {
+      map[start].price = 16;
+    }
     map[start].dist = 0;
     map[start].via = start;
-    queue.push(start, 0);
-    spread<&Tile::dist>();
+    queue.Push(start, 0);
+    Spread<&Tile::dist>();
     for (int k = 0; k < n; ++k) {
       const Feature& f = features[k];
-      if (f.kind != Hint) continue;
-      int a = near(f.point + 72.f * f.normal, 6),
-          b = near(f.point - 48.f * f.normal, 5);
-      if (a != -1 && b != -1 && Dot(place(a) - place(b), f.normal) > 47) {
+      if (f.kind != Hint) {
+        continue;
+      }
+      int a = Near(f.point + 72.f * f.normal, 6);
+      int b = Near(f.point - 48.f * f.normal, 5);
+      if (a != -1 && b != -1 && Dot(Place(a) - Place(b), f.normal) > 47) {
         map[b].sign = map[a].sign = 0;
         map[a].clue = depth;
-        queue.push(b, 0);
-        queue.push(a, 0);
+        queue.Push(b, 0);
+        queue.Push(a, 0);
       }
     }
-    spread<&Tile::sign>();
+    Spread<&Tile::sign>();
   }
 
-  int end = origin;
-  void offer(int tile, Vec point, Vec inspect, float value, float extra,
+  int end = kOrigin;
+  void Offer(int tile, Vec point, Vec inspect, float value, float extra,
              int kind = Explore, int id = -1) {
     Tile& t = map[tile];
-    if (t.dist == inf || value <= 0) return;
-    float delay = tempo + std::abs(point - place(tile)) + t.dist + extra;
+    if (t.dist == kInf || value <= 0) {
+      return;
+    }
+    float delay = tempo + std::abs(point - Place(tile)) + t.dist + extra;
     // Budget for turning our head or doubling back at the destination.
-    delay += (1.f - Dot(face, unit(inspect - here))) *
+    delay += (1.f - Dot(face, Unit(inspect - here))) *
              (delay < tempo + 180 ? 36 : 10);
-    if (kind != Loot) value *= t.clue;
+    if (kind != Loot) {
+      value *= t.clue;
+    }
     float score = value * tempo / delay;
     if (std::norm(previous.destination - point) < 85 * 85 &&
         std::norm(previous.inspect - inspect) < 160 * 160 &&
-        kind == previous.kind)
+        kind == previous.kind) {
       score *= 1.14f;
+    }
     if (score > goal.value) {
       goal.destination = point;
       goal.inspect = inspect;
@@ -370,141 +431,189 @@ struct Atlas {
     }
   }
 
-  float ahead(int i, int step) {
+  float Ahead(int i, int step) {
     for (int k = 1; k <= 4; ++k) {
-      if (map[i + step * k].wall >= .8f) return 0;
+      if (map[i + step * k].wall >= .8f) {
+        return 0;
+      }
     }
     float open = 0;
     for (int k = 1; k <= 8; ++k) {
       Tile& a = map[i + step * k];
-      if (a.wall >= .55f) break;
-      if (!a.recorded) open++;
+      if (a.wall >= .55f) {
+        break;
+      }
+      if (!a.recorded) {
+        open++;
+      }
     }
     return open / 8;
   }
 
-  void explore(float thorough) {
+  void ConsiderPassages(float thorough) {
     for (int i : recorded) {
       Tile& t = map[i];
-      if (t.dist == inf || t.obstruction > 1.6f) continue;
+      if (t.dist == kInf || t.obstruction > 1.6f) {
+        continue;
+      }
       // Nothing measured ahead, and enough unexplored space for a passage.
       for (int k = 0; k < 8; k += 2) {
-        Tile& a = map[i + offset[k]];
-        if (a.recorded) continue;
-        float prospect = ahead(i, offset[k]);
-        if (prospect <= 0) continue;
-        float right = ahead(i + offset[(k + 2) & 7] * 2, offset[k]);
-        float left = ahead(i + offset[(k + 6) & 7] * 2, offset[k]);
+        Tile& a = map[i + kOffset[k]];
+        if (a.recorded) {
+          continue;
+        }
+        float prospect = Ahead(i, kOffset[k]);
+        if (prospect <= 0) {
+          continue;
+        }
+        float right = Ahead(i + kOffset[(k + 2) & 7] * 2, kOffset[k]);
+        float left = Ahead(i + kOffset[(k + 6) & 7] * 2, kOffset[k]);
         float uncertainty = prospect * (.065f + .77f * std::max(left, right) +
                                         .165f * std::min(left, right));
         Vec forward = Face(k);
-        int near = i - offset[k] * 3;
-        if (map[near].dist > t.dist || map[near].obstruction > .6f) near = i;
+        int near = i - kOffset[k] * 3;
+        if (map[near].dist > t.dist || map[near].obstruction > .6f) {
+          near = i;
+        }
         float gain = (uncertainty + .04f) /
                      (1 + 2 * t.asked * t.asked + .1f * t.visited +
                       3 * t.obstruction * t.obstruction);
-        offer(near, place(i) + forward * 32.f, place(i) + forward * 159.f, gain,
+        Offer(near, Place(i) + forward * 32.f, Place(i) + forward * 159.f, gain,
               24);
       }
-      if (t.obstruction > .55f) continue;
+      if (t.obstruction > .55f) {
+        continue;
+      }
       for (int k = 0; k < 8; k += 2) {
-        Tile& a = map[i + 5 * offset[k]];
-        if (a.wall < .75f || t.passage >= 0) continue;
-        Vec wall = place(i + 5 * offset[k]);
+        Tile& a = map[i + 5 * kOffset[k]];
+        if (a.wall < .75f || t.passage >= 0) {
+          continue;
+        }
+        Vec wall = Place(i + 5 * kOffset[k]);
         float gain = thorough * std::max(.015f, 1 - a.read) / (1 + 2 * t.asked);
         // Check that the wall will be visible from there.
-        if (map[i + offset[k] * 2].obstruction < .9f)
-          offer(i, place(i), wall, gain, 0, Look);
+        if (map[i + kOffset[k] * 2].obstruction < .9f) {
+          Offer(i, Place(i), wall, gain, 0, Look);
+        }
       }
     }
   }
 
-  void select(int n, float thorough) {
+  void Select(int n, float thorough) {
     goal = {};
     goal.id = goal.door = -1;
     goal.destination = here + 96.f * face;
     goal.inspect = here + 200.f * Across(face);
-    end = index(last);
-    explore(thorough);
+    end = Index(last);
+    ConsiderPassages(thorough);
     for (int j = 0; j < n; ++j) {
       const Feature& f = features[j];
-      float reach = f.kind == Button ? -33
-                    : f.kind == Door ? 65
-                    : f.kind == Hint ? 108
-                    : f.kind == Look ? -96
-                                     : 0;
+      float reach = 0;
+      switch (f.kind) {
+        default:
+          break;
+        case Button:
+          reach = -33;
+          break;
+        case Door:
+          reach = 65;
+          break;
+        case Hint:
+          reach = 108;
+          break;
+        case Look:
+          reach = -96;
+          break;
+      }
       Vec p = f.point + reach * f.normal;
-      int i = near(p, 6);
-      if (i < 0) continue;
+      int i = Near(p, 6);
+      if (i < 0) {
+        continue;
+      }
       float value = f.interest;
-      float d = std::max(0.f, (std::abs(place(i) - p) - 25) / 64);
+      float d = std::max(0.f, (std::abs(Place(i) - p) - 25) / 64);
       value /= 1.f + 2 * d * d;
-      if (f.kind == Loot || f.kind == Look) value /= 1 + .2f * map[i].asked;
-      offer(i, p,
+      if (f.kind == Loot || f.kind == Look) {
+        value /= 1 + .2f * map[i].asked;
+      }
+      Offer(i, p,
             (f.kind == Door || f.kind == Hint) ? p + f.normal * 80.f : f.point,
             value, f.cost * 52, f.kind, j);
     }
   }
 
-  float shortcut(Vec to) {
+  float Shortcut(Vec to) {
     // Same costs as the path search. We don't want to "simplify"
     // our way right back into the obstacle the path goes around.
-    int prev = index(last);
-    float total = 0, d = std::abs(to - last);
-    if (d > 630 || !inside(to)) return inf;
+    int prev = Index(last);
+    float total = 0;
+    float d = std::abs(to - last);
+    if (d > 630 || !Inside(to)) {
+      return kInf;
+    }
     int n = static_cast<int>(std::ceil(d / 7));
-    if (!n) return 0;
+    if (n == 0) {
+      return 0;
+    }
     Vec increment = (to - last) / static_cast<float>(n);
     for (int j = 0; j < n; ++j) {
-      int i = index(last + increment * (j + .5f));
+      int i = Index(last + increment * (j + .5f));
       const Tile& t = map[i];
       if (!t.recorded) {
         total += 1.5f * d / n;
         continue;
       }
-      if (!t.price) return inf;
+      if (t.price == 0) {
+        return kInf;
+      }
       float run = 0;
-      if (j * d / n < 60)
-        run = Dot(speed, unit(increment)) * .11f * (60 - j * d / n) / 60;
+      if (j * d / n < 60) {
+        run = Dot(speed, Unit(increment)) * .11f * (60 - j * d / n) / 60;
+      }
       total += (d / n) * std::max(4.f, t.price - run) / 16 +
-               (map[prev].shut ? 0 : t.shut);
+               ((map[prev].shut != 0) ? 0 : t.shut);
       prev = i;
     }
     return total;
   }
 
-  void run() {
+  void Run() {
     route.clear();
-    for (int i = end; i != map[i].via; i = map[i].via) route.push_back(i);
+    for (int i = end; i != map[i].via; i = map[i].via) {
+      route.push_back(i);
+    }
     std::reverse(route.begin(), route.end());
     int furthest = -1;
     Vec from = here;
     goal.waypoint = last;
     const int count = static_cast<int>(route.size());
     for (int k = 0; k < count && k < 22; ++k) {
-      Vec to = place(route[k]);
-      if (k == 0 || shortcut(to) <= 16 + map[route[k]].dist * 1.04f) {
+      Vec to = Place(route[k]);
+      if (k == 0 || Shortcut(to) <= 16 + map[route[k]].dist * 1.04f) {
         goal.waypoint = to;
         furthest = k;
       } else if (k - furthest > 5) {
         break;
       }
     }
-    float tail = std::abs(goal.destination - place(end));
+    float tail = std::abs(goal.destination - Place(end));
     if (furthest + 1 == count &&
-        shortcut(goal.destination) < map[end].dist + 20 + tail * 1.7f)
+        Shortcut(goal.destination) < map[end].dist + 20 + tail * 1.7f) {
       goal.waypoint = goal.destination;
+    }
     goal.look =
-        furthest + 5 >= count ? goal.inspect : place(route[furthest + 5]);
+        furthest + 5 >= count ? goal.inspect : Place(route[furthest + 5]);
     for (int k = 0; k < count && k <= furthest + 3 && map[route[k]].dist < 235;
          ++k) {
       int j = map[route[k]].passage;
-      if (j < 0) continue;
+      if (j < 0) {
+        continue;
+      }
       const Feature& f = features[j];
       Vec q =
-          (k + 6 >= count ? goal.destination : place(route[k + 6])) - f.point;
-      bool through = Dot(q, f.normal) > 0,
-           front = Dot(from - f.point, f.normal) < 0;
+          (k + 6 >= count ? goal.destination : Place(route[k + 6])) - f.point;
+      bool through = Dot(q, f.normal) > 0;
+      bool front = Dot(from - f.point, f.normal) < 0;
       if (front == through) {
         goal.door = f.id;
         goal.reverse = !front;
@@ -514,14 +623,17 @@ struct Atlas {
     previous = goal;
     // We made a bet on what's down this hall. Account for time spent
     // following it, including trying to see through a narrow opening.
-    if (!inside(goal.destination)) return;
-    int center = index(goal.destination);
+    if (!Inside(goal.destination)) {
+      return;
+    }
+    int center = Index(goal.destination);
     float weight = std::max(.075f, 1 - std::abs(here - goal.destination) / 360);
-    for (int y = -6; y <= 6; ++y)
+    for (int y = -6; y <= 6; ++y) {
       for (int x = -6; x <= 6; ++x) {
         int d = std::max(std::abs(y), std::abs(x));
-        map[center + x + y * side].asked += .25f * weight / (1 + .14f * d * d);
+        map[center + x + y * kSide].asked += .25f * weight / (1 + .14f * d * d);
       }
+    }
   }
 
   using Target = std::tuple<int, int, Vec, Vec, float, float, float>;
@@ -529,28 +641,34 @@ struct Atlas {
   py::tuple Race(int t, const Scene& view, Vec pos, Vec gaze,
                  std::array<Vec, 3> due, const std::vector<Target>& targets,
                  Vec bump, const std::vector<Threat>& threats) {
-    if (!inside(pos)) throw py::value_error("Position outside the drawing");
+    if (!Inside(pos)) {
+      throw py::value_error("Position outside the drawing");
+    }
     speed = due[0];
     here = due[1];
     face = due[2];
-    if (!(std::abs(here) < 30000 && std::abs(speed) < 30000 &&
-          std::abs(gaze) < 2 && std::abs(face) < 2))
+    if (std::abs(here) >= 30000 || std::abs(speed) >= 30000 ||
+        std::abs(gaze) >= 2 || std::abs(face) >= 2) {
       throw py::value_error("Invalid motion estimate");
+    }
     features.clear();
     for (auto [kind, id, p, n, w, gain, cost] : targets) {
-      if (!(std::abs(n) < 2 && w >= 0 && w < 6000 && std::abs(cost) < 1e6))
+      if (std::abs(n) >= 2 || w < 0 || w >= 6000 || std::abs(cost) >= 1e6) {
         throw py::value_error("Invalid landmark");
+      }
       features.push_back({kind, id, p, n, w, gain, cost});
     }
     monsters.clear();
-    for (auto [p, v, r, w] : threats) monsters.push_back({p, v, r, w});
-    observe(t, pos, gaze, view.rays.data(), bump);
+    for (auto [p, v, r, w] : threats) {
+      monsters.push_back({p, v, r, w});
+    }
+    Observe(t, pos, gaze, view.rays.data(), bump);
     int n = static_cast<int>(features.size());
-    open(n);
-    warn();
-    paths(n);
-    select(n, thorough);
-    run();
+    Open(n);
+    Warn();
+    Paths(n);
+    Select(n, thorough);
+    Run();
     return py::make_tuple(goal.waypoint, goal.look, goal.kind, goal.id,
                           goal.door, goal.reverse);
   }
@@ -561,79 +679,95 @@ struct Atlas {
 // the field with the ETA along our route. Sweeping also lets us consider paths
 // through space we haven't seen or aren't sure about yet.
 struct Field {
-  static constexpr int radius = 24, stride = 2 * radius + 1,
-                       size = stride * stride, middle = size / 2;
+  static constexpr int kRadius = 24, kStride = 2 * kRadius + 1,
+                       kSize = kStride * kStride, kMiddle = kSize / 2;
   struct Value {
     float left, contact, pace;
   };
-  std::array<Value, size> estimate;
+  std::array<Value, kSize> estimate;
   Vec center;
 
-  int local(Vec p) {
+  int Local(Vec p) {
     p = (p - center) * .0625f;
-    int x = std::lrint(p.real()), y = std::lrint(p.imag());
-    return std::max(std::abs(x), std::abs(y)) <= radius
-               ? middle + y * stride + x
+    int x = std::lrint(p.real());
+    int y = std::lrint(p.imag());
+    return std::max(std::abs(x), std::abs(y)) <= kRadius
+               ? kMiddle + y * kStride + x
                : -1;
   }
   explicit Field(const Atlas& atlas) {
-    center = place(index(atlas.last));
-    for (int y = -radius; y <= radius; y++)
-      for (int x = -radius; x <= radius; x++) {
+    center = Place(Index(atlas.last));
+    for (int y = -kRadius; y <= kRadius; y++) {
+      for (int x = -kRadius; x <= kRadius; x++) {
         Vec p = center + Vec(16 * x, 16 * y);
-        Value& v = estimate[middle + x + stride * y];
-        v = {static_cast<float>(inf), 2, 256};
-        if (!inside(p)) continue;
-        const Tile& t = atlas.map[index(p)];
-        v.pace = t.recorded ? (t.price ? t.price : 224) : 24;
+        Value& v = estimate[kMiddle + x + kStride * y];
+        v = {static_cast<float>(kInf), 2, 256};
+        if (!Inside(p)) {
+          continue;
+        }
+        const Tile& t = atlas.map[Index(p)];
+        if (t.recorded) {
+          v.pace = t.price != 0 ? t.price : 224;
+        } else {
+          v.pace = 24;
+        }
         v.contact = t.recorded ? std::max(0.f, t.obstruction - .65f) : .04f;
       }
-    // The destination may be just beyond a frontier.
-    float air = std::abs(place(atlas.end) - atlas.goal.destination);
-    float remainder = atlas.map[atlas.end].dist + air;
-    estimate[middle].left = remainder;
-    for (int i : atlas.route) {
-      int at = local(place(i));
-      if (at >= 0) estimate[at].left = remainder - atlas.map[i].dist;
     }
-    int target = local(atlas.goal.destination);
-    if (target >= 0 && estimate[target].contact < 1) estimate[target].left = 0;
+    // The destination may be just beyond a frontier.
+    float air = std::abs(Place(atlas.end) - atlas.goal.destination);
+    float remainder = atlas.map[atlas.end].dist + air;
+    estimate[kMiddle].left = remainder;
+    for (int i : atlas.route) {
+      int at = Local(Place(i));
+      if (at >= 0) {
+        estimate[at].left = remainder - atlas.map[i].dist;
+      }
+    }
+    int target = Local(atlas.goal.destination);
+    if (target >= 0 && estimate[target].contact < 1) {
+      estimate[target].left = 0;
+    }
     for (int j = 0; j < 2; j++) {
-      sweep(1);
-      sweep(-1);
+      Sweep(1);
+      Sweep(-1);
     }
   }
-  void sweep(int sign) {
-    for (int c = stride; c < size - stride; ++c) {
-      if (!((c + 1) % stride) || !(c % stride)) continue;
-      int at = sign == 1 ? c : size - 1 - c;
+  void Sweep(int sign) {
+    for (int c = kStride; c < kSize - kStride; ++c) {
+      if ((((c + 1) % kStride) == 0) || ((c % kStride) == 0)) {
+        continue;
+      }
+      int at = sign == 1 ? c : kSize - 1 - c;
       Value& v = estimate[at];
-      float straight =
-          std::min(estimate[at - sign].left, estimate[at - stride * sign].left);
-      float diagonal = std::min(estimate[at - stride * sign - 1].left,
-                                estimate[at - stride * sign + 1].left);
+      float straight = std::min(estimate[at - sign].left,
+                                estimate[at - kStride * sign].left);
+      float diagonal = std::min(estimate[at - kStride * sign - 1].left,
+                                estimate[at - kStride * sign + 1].left);
       v.left =
           std::min({v.left, straight + v.pace, diagonal + 1.4142f * v.pace});
     }
   }
   template <float Value::* member>
-  float read(Vec p) const {
+  float Read(Vec p) const {
     p = (p - center) * .0625f;
     float x =
-        std::clamp(p.real() + radius, 1.f, static_cast<float>(stride - 3));
+        std::clamp(p.real() + kRadius, 1.f, static_cast<float>(kStride - 3));
     float y =
-        std::clamp(p.imag() + radius, 1.f, static_cast<float>(stride - 3));
-    int u = x, v = y;
-    auto row = estimate.data() + v * stride + u;
-    float a = row[0].*member, b = row[1].*member;
+        std::clamp(p.imag() + kRadius, 1.f, static_cast<float>(kStride - 3));
+    int u = x;
+    int v = y;
+    const auto* row = estimate.data() + v * kStride + u;
+    float a = row[0].*member;
+    float b = row[1].*member;
     float top = a + (x - u) * (b - a);
-    row += stride;
+    row += kStride;
     a = row[0].*member;
     b = row[1].*member;
     return top + (y - v) * (a + (x - u) * (b - a) - top);
   }
-  float wall(Vec p) const { return read<&Value::contact>(p); }
-  float left(Vec p) const { return read<&Value::left>(p); }
+  float Wall(Vec p) const { return Read<&Value::contact>(p); }
+  float Left(Vec p) const { return Read<&Value::left>(p); }
 };
 struct Thrust {
   int run, forward, side;
@@ -648,71 +782,84 @@ struct State {
 // Decide how to get there while our head/gun is turned in the direction
 // requested by the navigator or gunner.
 std::array<int, 5> Atlas::Stride(float yaw, float attitude) const {
-  if (!std::isfinite(yaw) || tick < 0)
+  if (!std::isfinite(yaw) || tick < 0) {
     throw py::value_error("Choose a route before running");
-  constexpr int breadth = 32, horizon = 5;
+  }
+  constexpr int breadth = 32;
+  constexpr int horizon = 5;
   const Field field(*this);
-  Thrust button[18];
+  std::array<Thrust, 18> button;
   constexpr float drag = .9061f;
   for (int k = 0; k < 18; k++) {
-    int run = k / 9, forward = k / 3 % 3 - 1, side = k % 3 - 1;
+    int run = k / 9;
+    int forward = k / 3 % 3 - 1;
+    int side = k % 3 - 1;
     Vec add = Vec(66.63f * forward, 53.29f * side) * (.5f + .5f * run);
     button[k] = {run, forward, side, add * .326f, add * (1 - .787f)};
   }
   Vec facing = this->face;
   Vec twist = std::polar(1.f, yaw * .017453293f);
-  Vec velocity = 0.f, walk = 0.f;
+  Vec velocity = 0.f;
+  Vec walk = 0.f;
   // Displacement for a unit input, including our first turn.
   for (int i = 0; i < 4; ++i) {
     facing *= twist;
     velocity = velocity * drag + .0939f * facing;
     walk += velocity * .25f;
   }
-  State beam[breadth], candidate[18 * breadth];
+  std::array<State, breadth> beam;
+  std::array<State, 18 * breadth> candidate;
   int count = 1;
-  beam[0] = {this->here, this->speed, 0, field.left(this->here), 0, -1};
-  float discount = 1, best = -1e30f;
+  beam[0] = {this->here, this->speed, 0, field.Left(this->here), 0, -1};
+  float discount = 1;
+  float best = -1e30f;
   int command = 0;
   const Vec end = this->goal.destination;
 
   for (int t = 0; t < horizon; ++t) {
-    Vec delta[18], speed[18];
+    std::array<Vec, 18> delta;
+    std::array<Vec, 18> speed;
     for (int k = 0; k < 18; k++) {
-      speed[k] = button[k].speed * (t ? facing : velocity * (1 / .326f));
-      delta[k] = t ? button[k].distance * facing
-                   : button[k].speed * (walk * (1 / .326f));
+      speed[k] = button[k].speed * ((t != 0) ? facing : velocity * (1 / .326f));
+      delta[k] = (t != 0) ? button[k].distance * facing
+                          : button[k].speed * (walk * (1 / .326f));
     }
     int n = 0;
     for (int i = 0; i < count; i++) {
       const State& s = beam[i];
       for (int k = 0; k < 18; k++) {
-        if (k == 4) continue;  // same as releasing all arrows with run held
+        if (k == 4) {
+          continue;  // same as releasing all arrows with run held
+        }
         Vec slide = .787f * s.v + delta[k];
         Vec to = s.p + slide;
         Vec momentum = .674f * s.v + speed[k];
         // Don't count progress made by running through a wall or monster.
-        float scrape = field.wall(to);
-        float along = field.wall(to - .5f * slide);
+        float scrape = field.Wall(to);
+        float along = field.Wall(to - .5f * slide);
         float risk = 31 * (scrape * scrape + along * along) + 5 * scrape;
         for (const Body& m : this->monsters) {
           Vec p = m.at + static_cast<float>(t + 1) * m.moving;
-          Vec relative = slide - m.moving, final = to - p;
-          if (std::norm(final) > 350 * 350) continue;
+          Vec relative = slide - m.moving;
+          Vec final = to - p;
+          if (std::norm(final) > 350 * 350) {
+            continue;
+          }
           float before = Dot(final, relative) / (std::norm(relative) + 1e-3f);
           Vec closest = final - relative * std::clamp(before, 0.f, 1.f);
-          float room = std::abs(closest) - m.reach,
-                late = std::abs(final) - m.reach;
+          float room = std::abs(closest) - m.reach;
+          float late = std::abs(final) - m.reach;
           float exposed = std::max(0.f, room + 26);
           float hit = 110 / (1 + exposed * exposed * .002f);
           risk +=
               m.weight * (hit + std::max(0.f, 12.f - late) * 1.4f) * attitude;
         }
-        float after = field.left(to);
+        float after = field.Left(to);
         float meters = std::abs(slide);
         float progress =
             std::clamp(s.potential - after, -1.3f * meters, 1.3f * meters);
         float score = s.score + discount * (progress - 46 - risk);
-        float out = field.left(to + .42f * momentum);
+        float out = field.Left(to + .42f * momentum);
         float key =
             score + .8f * discount * std::clamp(after - out, -32.f, 32.f);
         int first = s.first < 0 ? k : s.first;
@@ -729,23 +876,31 @@ std::array<int, 5> Atlas::Stride(float yaw, float attitude) const {
         }
       }
     }
-    if (!n) break;
+    if (n == 0) {
+      break;
+    }
     discount *= .86f;
-    std::make_heap(candidate, candidate + n);
+    std::make_heap(candidate.begin(), candidate.begin() + n);
     count = 0;
-    int keep = std::min(n, breadth), seen = 0;
-    while (n && count < keep && seen++ < 112) {
+    int keep = std::min(n, breadth);
+    int seen = 0;
+    while ((n != 0) && count < keep && seen++ < 112) {
       State s = candidate[0];
-      std::pop_heap(candidate, candidate + n--);
+      std::pop_heap(candidate.begin(), candidate.begin() + n--);
       bool duplicate = false;
-      for (int i = 0; i < count && !duplicate; i++)
+      for (int i = 0; i < count && !duplicate; i++) {
         duplicate = std::norm(s.p - beam[i].p) < 14 * 14 &&
                     std::norm(s.v - beam[i].v) < 16 * 16;
-      if (!duplicate) beam[count++] = s;
+      }
+      if (!duplicate) {
+        beam[count++] = s;
+      }
     }
   }
   const Thrust& b = button[command];
-  return {b.run, b.forward > 0, b.forward < 0, b.side > 0, b.side < 0};
+  return {b.run, static_cast<int>(b.forward > 0),
+          static_cast<int>(b.forward < 0), static_cast<int>(b.side > 0),
+          static_cast<int>(b.side < 0)};
 }
 }  // namespace
 void BindRoutes(py::module_& m) {

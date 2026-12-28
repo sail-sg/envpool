@@ -25,9 +25,11 @@
 namespace vizdoom::vision {
 PYBIND11_MODULE(_navigation, m) {
   py::class_<Scene>(m, "Scene")
-      .def(py::init([](Array<std::uint8_t> rgb, float yaw) {
+      .def(py::init([](const Array<std::uint8_t>& rgb, float yaw) {
              Check(rgb, {3, 1080, 1920});
-             if (!std::isfinite(yaw)) throw py::value_error("Invalid heading");
+             if (!std::isfinite(yaw)) {
+               throw py::value_error("Invalid heading");
+             }
              auto frame = std::make_unique<Scene>();
              frame->camera = {1920, 1080, 906, 720, 864, 959.5f, 452.5f};
              frame->Look(rgb.data(), 10, std::polar(1.f, yaw));

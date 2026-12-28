@@ -34,8 +34,8 @@ inline float Dot(Vec a, Vec b) {
 }
 inline Vec Face(int n) {
   constexpr float d = .70710678f;
-  constexpr Vec axis[8] = {{1, 0},  {d, d},   {0, 1},  {-d, d},
-                           {-1, 0}, {-d, -d}, {0, -1}, {d, -d}};
+  constexpr std::array<Vec, 8> axis = {
+      {{1, 0}, {d, d}, {0, 1}, {-d, d}, {-1, 0}, {-d, -d}, {0, -1}, {d, -d}}};
   return axis[n & 7];
 }
 
