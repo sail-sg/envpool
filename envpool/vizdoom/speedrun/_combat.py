@@ -191,7 +191,7 @@ class Combat:
         priority = foe is not None and (
             obstructs(d)
             or not near_exit
-            and rank(foe) < 161
+            and rank(foe) < 63.84
             and (not busy or abs(d) < 210)
         )
         under_fire = t - self.hurt < 8

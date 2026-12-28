@@ -73,7 +73,7 @@ class CIG2018:
     def _start(self, t: int) -> None:
         self.surveyor = nav.Surveyor()
         self.rooms: list[Surface] = []
-        self.route = nav.Atlas(450, 4, 0.17, 1)
+        self.route = nav.Atlas(450, 4, 0.17, 0.67)
         self.signs = Signs()
         self.supplies = Stores()
         self.passages = Passages()
@@ -215,7 +215,7 @@ class CIG2018:
             v, t, a, enemies, odom.due, odom.moved, hud, busy, finish
         )
         if door < 0 and not finish and reverse is None:
-            a[2:7] = self.route.stride(float(a[7]), 1.0)
+            a[2:7] = self.route.stride(float(a[7]), 0.94)
         if a[1]:
             self.use = t
         self.aim = motor(odom.due[0], odom.due[2], a)[0]
