@@ -74,7 +74,7 @@ struct Ballot {
     for (int i = 1; i < kBins; ++i) {
       votes[i] += votes[i - 1];
     }
-    constexpr int slant = kBins * 18.435f / 45 + .5f;
+    const int slant = std::lround(kBins * 18.435f / 45);
     for (int i = 0; i < kBins; ++i) {
       float d = std::remainder(i * kOctant / kBins - prior, kOctant);
       float oblique =

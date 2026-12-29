@@ -41,6 +41,9 @@ constexpr std::array<int, 8> kOffset = {
     1, kSide + 1, kSide, kSide - 1, -1, -kSide - 1, -kSide, 1 - kSide,
 };
 constexpr int kInf = 10000000;
+constexpr int StepLength(int direction) {
+  return (direction & 1) != 0 ? 23 : 16;
+}
 int Index(Vec p) {
   return kOrigin + std::lrint(p.real() / 16) +
          kSide * std::lrint(p.imag() / 16);
@@ -354,7 +357,7 @@ struct Atlas {
           s.*D = g;
           if (D == &Tile::dist) {
             s.via = i;
-            int fresh = s.visited ? 0 : (k & 1 ? 23 : 16);
+            int fresh = s.visited ? 0 : StepLength(k);
             s.new_ground = std::min(65535, t.new_ground + fresh);
           } else {
             s.clue = t.clue;
