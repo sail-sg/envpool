@@ -23,7 +23,13 @@ import numpy as np
 
 from . import _doors, _floor
 from . import _navigation as nav
-from ._movement import motor
+from ._movement import (
+    Motion,
+    check_heading,
+    check_motion,
+    check_position,
+    motor,
+)
 from ._sight import RAYS, View, palette
 
 
@@ -93,12 +99,14 @@ class Tracker:
         return sorted(floor, key=lambda f: -f.quality)[:3]
 
     def observe(self, full: np.ndarray, rgb: np.ndarray, step: int) -> View:
+        check_motion((self.v, self.pos, self.heading))
         self.columns = nav.encode(rgb, palette())
         # Match the practice photographs at doors and sprites; sample the
         # other side of each 3x3 patch when registering horizontal surfaces.
         pixel = full[:, 1::3, 2::3]
         view = View(full, self.pos, self.heading)
         self.heading = view.heading
+        check_heading(self.heading)
         flats = self.faces(nav.encode(np.ascontiguousarray(pixel), palette()))
         for f in flats:
             r = abs(f.yaw - self.heading)
@@ -107,10 +115,17 @@ class Tracker:
             if view.scene.confidence < 0.21 and f.quality > (
                 0.012 if r < 0.03 else 0.027 if r < 0.18 else 0.065
             ):
+                check_heading(f.yaw)
                 view.points *= f.yaw / self.heading
                 self.heading = view.heading = f.yaw
                 break
+        if (
+            view.points.shape != RAYS.shape
+            or not np.isfinite(view.points).all()
+        ):
+            raise ValueError("Expected one finite wall estimate per ray")
         self.anchor(view, step)
+        check_position(view.pos)
         if self.views and view.measured.sum() > 3:
             use = [
                 self.views[-1],
@@ -122,6 +137,7 @@ class Tracker:
         else:
             slip = 0j
         rough = self.pos + slip
+        check_position(rough)
         observation = rough
         locks = []
 
@@ -135,11 +151,14 @@ class Tracker:
                 locks, key=lambda item: item[0] * min(1, item[1].quality / 0.04)
             )
             if match > 0.18 or (match > 0.095 and abs(q - rough) < 6):
+                check_position(q)
                 observation = q
         recent, global_slip = self.surveyor.match(
             view.scene, view.points, view.pos, observation, self.prev
         )
         observation = self.pos + global_slip
+        self.v += recent
+        check_motion((self.v, observation, self.heading))
         if locks:
             for corr, tex, surface, fix in locks[:2]:
                 if surface is not None and corr > 0.105:
@@ -154,7 +173,6 @@ class Tracker:
                             )
                         )
                     self.memory.append(_floor.Surface(tex, observation, step))
-        self.v += recent
         self.pos = view.pos = observation
         self.moved = self.pos - self.prev
         self.prev = self.pos
@@ -167,7 +185,8 @@ class Tracker:
                 self.views.pop()
         self.views = [*self.views[-11:], view]
         self.publish(step)
-        self.predict()
+        # The old buttons are still held for the two tics before we react.
+        self.due = self.advance((self.v, self.pos, self.heading), self.pending)
         return view
 
     def anchor(self, v: View, t: int) -> None:
@@ -234,15 +253,12 @@ class Tracker:
             v -= n[i] * max(0, (v / n[i]).real)
         return v, goal
 
-    def predict(self) -> None:
-        # We send new buttons halfway through a four-tic interval.
-        # First account for the buttons that are still held down.
-        velocity, distance, face = motor(self.v, self.heading, self.pending, 2)
-        velocity, end = self.clip(velocity, self.pos, self.pos + distance)
-        self.due = (velocity, end, face)
+    def advance(self, motion: Motion, action: np.ndarray) -> Motion:
+        speed, start, heading = motion
+        velocity, distance, face = motor(speed, heading, action, 2)
+        velocity, end = self.clip(velocity, start, start + distance)
+        return check_motion((velocity, end, face))
 
     def move(self, action: np.ndarray) -> None:
-        speed, start, heading = self.due
-        velocity, distance, self.heading = motor(speed, heading, action, 2)
-        self.v, self.pos = self.clip(velocity, start, start + distance)
+        self.v, self.pos, self.heading = self.advance(self.due, action)
         self.pending = action.copy()

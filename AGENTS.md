@@ -414,10 +414,13 @@ actual progress verified on screen (e.g. sections cleared in Entombed).
 2. **Iterate to convergence.** Refine both the rules and their parameters.
    Compare candidates on the same development seeds. When a change fixes a
    failed start, also try it on a start the previous policy handled well.
-   Count each comparable full episode once, including ones you
-   already played while screening candidates. Keep scores from
-   mid-game practice separate. Confirm gains across starts. Stop early only if the policy demonstrably
-   attains the optimum.
+   Count each comparable full episode once, including ones you played
+   while screening candidates. Keep mid-game practice scores separate.
+   [Time the shared opening](examples/heuristic/cig2018/README.md#faster-experiments)
+   in a speedrun. Sometimes a candidate has already lost before
+   it could press a different button.
+   Confirm gains across starts. Stop early only if the policy
+   demonstrably attains the optimum.
    Otherwise require at least 100 consecutive iterations without a confirmed
    gain for each task and mode. Count each rule revision or search generation
    once. Replaying an unchanged policy does not count. Reset the count

@@ -1,4 +1,4 @@
-# Speedrunning 510 new Doom maps
+# Speedrunning new Doom maps
 
 How quickly can a player find the exit on a level it has never seen?
 The [2018 single-player competition](https://www.aicrowd.com/challenges/visual-doom-ai-competition-2018-singleplayer-track-1)
@@ -11,7 +11,7 @@ If they turn up, check for overlap and report that race separately.
 | Split | Maps | How it's used | Clears needed to exceed 95% |
 | --- | ---: | --- | ---: |
 | [Train](splits/train.csv) | 400 | Develop the player and review failures | 381 |
-| [Validation](splits/val.csv) | 50 | Select among players developed on train | 48 |
+| [Validation](splits/val.csv) | 50 | Score the frozen player | 48 |
 | Test | 50 | One evaluation after freezing the player | 48 |
 | Simulated finals | 10 | The same frozen player, scored separately | 10 |
 
@@ -29,7 +29,6 @@ Can it still finish after dying? In the
 the lava kill it, then hand it the controls. It has to respawn, pick up
 a shotgun, fire it and finish within 14 seconds, including the wait
 on the lava. In MAP02, the guard and switch are in the other wing.
-You can open either map in a Doom editor.
 
 For a timed match you'll need EnvPool built from this revision and
 a separate interpreter with the [2018 ViZDoom SDK][host]. To try
@@ -48,35 +47,58 @@ To join a match on localhost, use the host's WAD and level, omit
 
 ### What time did we get?
 
-| July 28 host | Exits | Time per map, mean ± SD | Median | Exits after respawning |
-| --- | ---: | ---: | ---: | ---: |
-| Train | 388/400 | 51.77 ± 63.17 s | 28.94 s | 156 |
-| Validation | 50/50 | 45.88 ± 46.23 s | 34.77 s | 20 |
+On the July 28 competition host, **450 maps took 3 h 29 min on average**.
+That's from spawn to exit, including deaths and respawns. Every failed
+attempt here reached the 300 s time limit. We tuned the player on the
+400 training maps and scored the frozen player on those and the 50
+validation maps. Both sets of blind maps are still sealed.
 
-One real-time match per map. We charged the full 300 s for each of
-the twelve timeouts. On 176 maps the player died, respawned and still
-finished. Test and finals are still sealed.
+| Lap | If still exploring at 90 s | Train exits | Validation exits | Deaths | Median per map | Total |
+|---|---|---:|---:|---:|---:|---:|
+| 1 | Keep paths | 390/400 | 50/50 | 318 | 14.70 s | 14,125.34 s |
+| 1 | Redraw | 396/400 | 49/50 | 226 | 14.60 s | 12,106.77 s |
+| 2 | Keep paths | 394/400 | 49/50 | 205 | 14.96 s | 12,290.03 s |
+| 2 | Redraw | 398/400 | 50/50 | 259 | 16.77 s | 12,977.06 s |
 
-Which way around a monster? On the same 20 training maps, charging
-less time to pass near a monster, giving it a little less room and
-ignoring more distant fights saved 24.1 seconds per map. We froze
-those settings and ran the full 450. The difference shrank to 3.0
-seconds per map (standard error 3.0) against
-[the previous player on these maps][before].
-At 438 finishes, we met both thresholds. We had three fewer finishes
-and the lowest total time so far.
+**We saved 11 min 6 s per lap** against the previous player in the same
+meet. Of the games still going at 90 seconds, we reached the exit in
+44/51 with the new player and 28/45 with the previous one. Time spent
+past 90 seconds fell on both laps. On maps both players finished we
+were 7 min 32 s slower per lap overall.
 
-[before]: https://github.com/sail-sg/envpool/blob/6485c5ba/examples/heuristic/cig2018/results.csv
+In real time the same key can arrive a frame later. We reversed who
+went first on each map for lap 2. We won that lap by five exits and
+lost it by 11 min 27 s. Stop each game's clock at 90 seconds, before
+the first redraw, and we'd already spent 21 extra minutes that lap.
+On validation alone we averaged a 2 min 1 s slowdown. If we resample
+maps within each split, keeping all four attempts on each map together,
+the middle 95% of savings per lap range from −593 to +1,966 s.
 
-[Each result](results.csv) includes the last active tic and end clock
-from both spectator and player. Divide `tics` by 35 for the graded
-time. In the CSV, the `v` in a map ID indicates validation. For example,
-race `v049` is [val](splits/val.csv)'s `049.wad`.
+[Each CSV row](results.csv) has one attempt and its same-lap control.
+Divide `tics` and `control_tics` by 35 for the two times. On Linux
+x86-64 we set a new record of 12,541.91 s per lap. Our previous record
+was 13,493.83 s and our [original player][earlier] took 23,002.51 s.
 
-Source at [5aa6d9d5](https://github.com/sail-sg/envpool/commit/5aa6d9d53ccab37336bf4462617ce822e7d05cbb).
-On Linux x86-64, with the C++ module built with GCC `-O3` and
-a two-tic allowance to react, 99.7% of decisions were on time.
-Real-time scheduling can change the outcome if you repeat a race.
+[earlier]: https://github.com/sail-sg/envpool/blob/eba3f88d3f8c973249e9ccf79b9ed5ae126702ac/examples/heuristic/cig2018/results.csv
+
+### Can it get back to an exit it's already seen?
+
+![Both face the gray crate. Five seconds later one faces a corner and the other can see the exit again.](back-at-the-signs.webp)
+
+We took these photos during synchronized practice on training map 333.
+Both players had seen the two EXIT signs at 20.8 s, died twice,
+and picked up 20 shells on the way back. At 90.63 s their screens
+were still identical. This is where they first pressed different buttons.
+
+Every minute and a half we [redraw the paths][policy] from where we
+think we are. We keep our bearings and remember doors
+and signs. Here, that got us back in front of the two signs in 5.6 s.
+We pressed Use at 109.94 s. The player that kept its paths timed out.
+On 017, redrawing cost us two minutes. Across all 400 training maps
+in this practice session we went from 394 to 399 exits and saved
+19 min 10 s. Every game that had finished within 90 s still finished
+at exactly the same time. In the *real-time* races above, all four
+runs of 333 finished before the first redraw.
 
 ### What happens after a death?
 
@@ -94,10 +116,60 @@ remembers the rooms it saw and reads what weapons it has. On the way
 back it can step over a monster it killed in its last life and collect
 its clip.
 
-The player surveys walls, watches for signs and plans a route through
-rooms it has seen. It can take a detour to gear up, angle a shot
-between the doorposts, or shoot on the move. When the exit door
-opens, it looks for the back wall to judge where to stand and press Use.
+Watch how long it takes to get back in an earlier run on training map 319.
+Health drops to zero at 12.37 s. At 13.40 s we're back at the start
+with 100 health, still carrying the gun we picked up and the same 24
+shells. We run through the courtyard, fire, and hit the exit switch
+7.60 s after getting up. Total time was 21.09 s. We started a separate
+match for that recording and left it out of the scores above.
+
+### Can it still see when it gets hit?
+
+Watch the status bar. On a hit, even the lettering turns red. We
+measured that tint on the letters during training. When we look up a
+color from our practice photos, we also accept tinted versions where
+the color still identifies a single ink.
+
+Before teaching the player to redraw, we timed this change.
+We raced it against the same player with its old color table,
+alternating who went first. In the first lap it saved 43.60 s over
+450 maps. In the rematch it saved 964.20 s. Both players cleared over
+95% of each split on both laps. We took the new player by total time,
+although on validation alone it was 57.91 s slower per lap.
+
+How much time did the change itself save? Our estimate is 1.12 s per
+map. Resample maps within each split, keeping all four attempts on a
+map together, and the 95% interval goes from a 1.91 s slowdown to a
+4.19 s saving.
+
+### How do you know which way you're facing?
+
+Look at the [training photo in the test](../../../envpool/vizdoom/vizdoom_test.py).
+Two identical lamps on the switch wall look 247 and 359 pixels tall.
+We're seeing the wall at an angle. In front of it there's a monster
+facing us square on. The old player used him as a compass and turned
+its drawing of the room by 20 degrees. Now it only uses a pair of
+wall readings for this measurement if it can tell which is nearer.
+
+How far did we run along that wall? Sliding parallel to it can
+leave the wall at exactly the same angle and distance. We use our
+last movement to predict how far we slid. When choosing among
+possible positions, [fit each one to the walls in view](../../../envpool/vizdoom/vision/location.cc)
+and check how well it lines up after the fit.
+
+Before changing the color table, we also raced a player that picked one
+position and refined it. On a third training start, we randomized
+who went first, with each player leading on 200 maps. Fitting each
+candidate cleared 394/400 in 11,983.51 s. Picking a position first
+cleared 389/400 in 13,445.26 s. Across
+three training starts per version, the fit saved 0.97 s per map on
+average. The 95% interval from resampling maps spans a 2.21 s
+slowdown to a 4.31 s saving.
+
+To read an EXIT plaque at that angle, the player measures the height
+of the frame at each end. That tells it how much of the screen each
+letter should occupy. It can run between two plaques or take a closer
+look for a switch by a single plaque.
 
 [Its config][screen] enables 17 controls and requests no game variables.
 [The SDK client](join.py) rejects extra sensors, passes a read-only
@@ -106,12 +178,18 @@ it's time to choose. That process counts its own decisions. The client
 never passes it the map, seed, game clock, reward or info. Even health
 and ammo have to be read from the screen.
 
+If the screen is invalid or the player loses track of where it is
+(e.g. an estimate carries it outside its drawing), it reports the
+reason and stops. That counts as a 300 s failure. Zero health is a
+normal reading and play continues.
+
 How do you spot a shotgun in a dark room? We put one on a plain backdrop,
 chose how far away to stand and took its picture. In the
 [player's gallery](../../../envpool/vizdoom/speedrun), we traced
-all 409 monster and pickup crops (`observed.npz`) and 18 door and
+all 409 monster and pickup crops (`observed.npz`) and 19 door and
 switch crops (`panels.npz`) to our RGB photos and reproduced them.
-There are 64 color-chart photos to measure how the light changes.
+The keypad comes from train 035. We also use 64 color-chart photos to
+measure how the light changes.
 
 We cut the health and ammo digits (`fonts-from-playing.npz`) out
 of 492 frames from our own games and read them by eye. See the
@@ -223,3 +301,11 @@ The 1.1.6 starter kit can run the contestant cfg.
 Both still charge for deaths and respawns. Spawn point, tick timing
 and time available to think can differ from a match. Label these
 development times separately.
+
+How late can another improvement start? In synchronized practice,
+this player finished 399 of the 400 training maps in 9,372.69 s.
+If it sends the same buttons for the first 90 seconds, it has
+**already spent 8,520.51 s**, counting all the games it finished
+in less than 90 seconds. Even instant exits on the remaining games
+would save less than 10%. That's a good reason to look at the
+opening of a slow game before you spend time tuning its last fight.

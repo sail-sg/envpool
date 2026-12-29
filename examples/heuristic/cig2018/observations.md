@@ -20,10 +20,14 @@ The difference is `viz_nocheat`.
 [The mock host](https://github.com/crowdAI/vizdoom2018-host/blob/6b206aa87a0d69cee5831102f17a47469964ad68/host.py#L45-L56) sets it in every game. The grading host sets
 it for deathmatch. We don't know what the private finals used.
 
-Both the 388/400 and 51/80 results use the working map, depth and
-labels. The first entrant also used numeric instruments. Keep both
-results separate from the [95% speedrun target](README.md).
+We [excluded two early results](https://github.com/sail-sg/envpool/commit/b243937083d4f4ec0f84ef59b356856da2023b89)
+(388/400 and 51/80) because both players used the map, depth and labels.
+The first also had numeric instruments. A [later player][rgb] also
+cleared 388/400, using only RGB. For times with that input, see the
+[speedrun results](README.md#what-time-did-we-get).
 All runs use [Freedoom 0.13.0](README.md#which-game-data-do-i-need).
+
+[rgb]: https://github.com/sail-sg/envpool/blob/eba3f88d3f8c973249e9ccf79b9ed5ae126702ac/examples/heuristic/cig2018/results.csv
 
 ## What should I load?
 

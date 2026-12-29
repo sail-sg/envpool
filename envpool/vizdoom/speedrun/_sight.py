@@ -104,8 +104,17 @@ def panels() -> Book:
 @cache
 def palette() -> np.ndarray:
     table = np.full(1 << 24, 255, np.uint8)
-    r, g, b = library().colors.T.astype(np.int32)
-    table[r * 65536 + g * 256 + b] = np.arange(len(r))
+    # When we get hit, even the letters on our HUD turn red. We measured
+    # this blend on those letters. Index the practice photos as they'd look
+    # during a hit too, wherever the color still identifies just one ink.
+    ink = library().colors.astype(np.int32)
+    opacity = np.arange(257)[:, None, None]
+    tinted = ink + opacity * (np.array([255, 0, 0]) - ink) // 256
+    rgb = tinted @ np.array([65536, 256, 1])
+    label = np.arange(len(ink))
+    table[rgb] = label
+    table[rgb[table[rgb] != label]] = 255
+    table[rgb[0]] = label  # Prefer an exact match to the photograph.
     return table
 
 

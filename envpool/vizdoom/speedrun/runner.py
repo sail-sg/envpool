@@ -25,7 +25,7 @@ from ._doors import Passages
 from ._exits import Signs
 from ._floor import Surface, lighting
 from ._goals import Turn
-from ._movement import drive, motor, use_switch
+from ._movement import drive, in_reach, motor, use_switch
 from ._sight import HOSTILE, Thing, View, associate, palette, panels, visible
 from ._tracking import Tracker
 
@@ -68,19 +68,25 @@ class CIG2018:
         palette()
         lighting()
         _hud.instruments()
-        self._start(0)
-
-    def _start(self, t: int) -> None:
         self.surveyor = nav.Surveyor()
         self.rooms: list[Surface] = []
-        self.route = nav.Atlas(450, 4, 0.17, 0.67)
+        self.redraw_after = 45
+        self._new_sketch(0)
         self.signs = Signs()
         self.supplies = Stores()
         self.passages = Passages()
-        self._respawn(t)
+        self._respawn(0)
+
+    def _new_sketch(self, step: int) -> None:
+        self.drew = step
+        self.route = nav.Atlas(490, 3.9, 0.17, 0.81)
 
     def _respawn(self, t: int) -> None:
         self.odom = Tracker(self.surveyor, self.rooms)
+        # A passage we've already crossed is a good place to go back to.
+        for clue in self.signs.clues:
+            if clue.kind == "passage" and clue.past:
+                clue.past = clue.time = 0
         self.started = t
         self.combat = Combat()
         self.tracks: list[Thing] = []
@@ -124,8 +130,21 @@ class CIG2018:
             )
         return drive(self.odom.due, self.out, self.out)
 
+    def _following_sign(self, target: int, clues: int) -> bool:
+        if target < 0:
+            return False
+        gates = self.passages.gates
+        if target < len(gates):
+            return gates[target].sign
+        return target < len(gates) + clues
+
     def _act(
-        self, t: int, v: View, image: np.ndarray, hud: _hud.HUD
+        self,
+        t: int,
+        v: View,
+        image: np.ndarray,
+        full: np.ndarray,
+        hud: _hud.HUD,
     ) -> np.ndarray:
         odom = self.odom
         cols = odom.columns
@@ -134,7 +153,7 @@ class CIG2018:
         other = [q for q in self.tracks if q.name not in HOSTILE]
 
         self.passages.remember(odom.panels)
-        clues = self.signs.read(image, v, enemies, self.passages.gates)
+        clues = self.signs.read(image, full, v, enemies, self.passages.gates)
         self.signs.mark(self.passages.gates)
         # Early on, an unopened cupboard might have a much better gun.
         armed = ready(hud)[3:].any()
@@ -160,18 +179,30 @@ class CIG2018:
             bump = n * (18 * (abs(n.real) + abs(n.imag)))
         self.stalled = self.stalled + 1 if bump else 0
 
-        plan = Turn(
-            *self.route.plan(
-                t,
-                v.scene,
-                v.pos,
-                v.heading,
-                odom.due,
-                options,
-                bump,
-                [_threat(t, e) for e in enemies],
-            )
+        scene = (
+            t,
+            v.scene,
+            v.pos,
+            v.heading,
+            odom.due,
+            options,
+            bump,
+            [_threat(t, e) for e in enemies],
         )
+        plan = Turn(*self.route.plan(*scene))
+        age = (t - self.drew) * 4
+        if age >= self.redraw_after * 35:
+            # After 45 seconds, do we still have a route to an EXIT
+            # clue? If so, give ourselves longer between redraws.
+            if (
+                age < 90 * 35
+                and self.drew == 0
+                and self._following_sign(plan.target, len(clues))
+            ):
+                self.redraw_after = 90
+            else:
+                self._new_sketch(t)
+                plan = Turn(*self.route.plan(*scene))
         a = drive(odom.due, plan.point, plan.look)
         busy = finish = False
         door = plan.door
@@ -214,8 +245,19 @@ class CIG2018:
         a, w = self.combat.overlay(
             v, t, a, enemies, odom.due, odom.moved, hud, busy, finish
         )
+        yaw = float(a[7])
+        if not -180 <= yaw <= 180:
+            raise ValueError(f"Invalid turn ({yaw!r} degrees per tic)")
         if door < 0 and not finish and reverse is None:
-            a[2:7] = self.route.stride(float(a[7]), 0.94)
+            a[2:7] = self.route.stride(yaw, 1.6)
+        # If the exit is within arm's reach, we can finish even on
+        # the way to another goal.
+        if door < 0 and not a[1] and t - self.use >= 2:
+            a[1] = any(
+                in_reach(odom.due, g.p, g.n, 24)
+                for g in self.passages.gates
+                if g.sign and g.button and g.panel.step == t
+            )
         if a[1]:
             self.use = t
         self.aim = motor(odom.due[0], odom.due[2], a)[0]
@@ -231,8 +273,22 @@ class CIG2018:
 
     def __call__(self, obs: np.ndarray, step: int) -> np.ndarray:
         """Choose the buttons to hold for four tics."""
-        if obs.dtype != np.uint8 or obs.shape != (3, 1080, 1920):
-            raise ValueError("Expected RGB from the CIG contestant config")
+        if (
+            not isinstance(step, (int, np.integer))
+            or not 0 <= step <= 2**31 - 1
+        ):
+            raise ValueError(
+                f"Expected a nonnegative int32 decision number, got {step!r}"
+            )
+        # uint8 guarantees finite samples in [0, 255].
+        if (
+            not isinstance(obs, np.ndarray)
+            or obs.dtype != np.uint8
+            or obs.shape != (3, 1080, 1920)
+        ):
+            raise ValueError(
+                f"Expected a (3, 1080, 1920) uint8 RGB screen at decision {step}"
+            )
         rgb = obs[:, 2::3, ::3].copy()
         rgb[:, 302:] = obs[:, 908::3, 1::3]
         hud = _hud.read(rgb)
@@ -244,15 +300,12 @@ class CIG2018:
         if self.dead:
             self._respawn(step)
         age = step - self.started
-        if age < 10 and _green_flash(rgb):
+        # Once we can see where we're going, keep tracking every move.
+        if not self.odom.views and age < 10 and _green_flash(rgb):
             action = np.zeros(17, np.float32)
             action[1] = age in (1, 6)
             action[3] = 1
             return action
         full = np.ascontiguousarray(obs)
         view = self.odom.observe(full, rgb, step)
-        if max(abs(view.pos.real), abs(view.pos.imag)) > 5500:
-            # Lost our bearings or walked off the edge of the sketch.
-            self._start(step)
-            view = self.odom.observe(full, rgb, step)
-        return self._act(step, view, rgb, hud)
+        return self._act(step, view, rgb, full, hud)

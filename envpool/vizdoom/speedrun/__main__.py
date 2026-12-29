@@ -51,7 +51,11 @@ def play(screen_fd: int, channel_fd: int) -> None:
             ):  # Referee ended game with a decision in flight.
                 return
             start = time.process_time()
-            action = player(image, step)
+            try:
+                action = player(image, step)
+            except ValueError as exc:
+                # The SDK may already have stopped reading at level end.
+                raise ValueError(f"Decision {step}. {exc}") from exc
             response = (
                 action.tolist(),
                 player.dead,

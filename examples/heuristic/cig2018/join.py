@@ -38,7 +38,8 @@ def play(
     synchronous: bool,
 ) -> dict:
     """Hold buttons until the next decision. Never restart the match clock."""
-    step = next_choice = deaths = missed = 0
+    next_choice = missed = 0
+    dead_intervals = []  # type: typing.List[typing.Tuple[int, typing.Optional[int]]]
     late = Counter()  # type: Counter[int]
     keys = [0.0] * len(game.get_available_buttons())
     previous = None
@@ -64,12 +65,19 @@ def play(
             ):
                 response = replies.readline()
                 if not response:
-                    raise EOFError("Lost our player")
+                    raise EOFError(
+                        "Player disconnected during decision {}. "
+                        "See player stderr.".format(len(stamps) - 1)
+                    )
                 keys, dead, elapsed = json.loads(response.decode())
                 costs.append(elapsed)
                 late[tic - due] += 1
                 due = None
-                deaths += int(dead and not was_dead)
+                # Timestamp the HUD frame that prompted this response.
+                if dead and not was_dead:
+                    dead_intervals.append((stamps[-1], None))
+                elif was_dead and not dead:
+                    dead_intervals[-1] = dead_intervals[-1][0], stamps[-1]
                 was_dead = dead
             game.set_action(keys)
             if due is None and tic >= next_choice:
@@ -80,10 +88,20 @@ def play(
                     or (s.game_variables is not None and len(s.game_variables))
                 ):
                     raise ValueError("Expected RGB only")
-                screen[:] = s.screen_buffer
+                frame = s.screen_buffer
+                if not (
+                    isinstance(frame, np.ndarray)
+                    and frame.shape == screen.shape
+                    and frame.dtype == screen.dtype
+                ):
+                    raise ValueError(
+                        "Expected {} {} RGB at tic {}".format(
+                            screen.shape, screen.dtype, tic
+                        )
+                    )
+                screen[:] = frame
                 channel.sendall(b"!")
                 due = tic + 2
-                step += 1
                 next_choice = tic + 4
                 stamps.append(tic)
         game.advance_action()
@@ -94,9 +112,10 @@ def play(
         late=late,
         tics=game.get_episode_time(),
         active=previous,
-        decisions=step,
+        decisions=len(stamps),
         missed=missed,
-        deaths=deaths,
+        deaths=len(dead_intervals),
+        dead_intervals=dead_intervals,
     )
 
 

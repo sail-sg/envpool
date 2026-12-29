@@ -140,7 +140,10 @@ py_test(
     # All-scenario seed replays take about 300s per shard on hosted macOS.
     size = "large",
     srcs = ["vizdoom_test.py"],
-    data = ["testdata/choose.wad"],
+    data = [
+        "testdata/choose.wad",
+        "testdata/on_the_way_out.npz",
+    ],
     imports = ["../.."],
     shard_count = 4,
     tags = ["exclusive"],

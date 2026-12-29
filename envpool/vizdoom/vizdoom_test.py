@@ -35,6 +35,7 @@ from envpool.python.seed_test_utils import (
 from envpool.registration import make_dm, make_gym, make_spec
 from envpool.vizdoom import heuristic as doom
 from envpool.vizdoom.speedrun import _hud
+from envpool.vizdoom.speedrun._sight import View
 
 _COUNTERS = (
     "HEALTH",
@@ -46,6 +47,12 @@ _COUNTERS = (
     "FRAGCOUNT",
     "AMMO2",
 )
+
+
+def _photograph(name: str) -> np.ndarray:
+    photo = Path(__file__).with_name("testdata") / "on_the_way_out.npz"
+    with np.load(photo) as f:
+        return np.take(f["palette"], f[name], axis=1)
 
 
 def _buttons(space: Any, action: np.ndarray) -> np.ndarray:
@@ -256,6 +263,29 @@ class _VizdoomEnvPoolBasicTest(parameterized.TestCase):
             make_gym("D3Battle-v1", use_combined_action=True, force_speed=True)
         ) as env:
             assert env.action_space.n * 2 == action_num
+
+    @parameterized.parameters(
+        ("at_the_exit", 3, 1, 21),  # Move forward between the signs.
+        ("at_the_keypad", 1, -8, 44),  # Touch the green switch (Use).
+    )
+    def test_approach_exit(
+        self, view: str, button: int, left: int, right: int
+    ) -> None:
+        """One look on train 159 and 049 (tics 333 and 1897)."""
+        action = doom.CIG2018()(_photograph(view), 0)
+        self.assertTrue(action[button])
+        # After four tics, face between the visible edges (degrees).
+        self.assertBetween(4 * action[7], left, right)
+
+    def test_bearing_when_a_monster_charges(self) -> None:
+        # Train 117, tic 211. We had just seen this switch wall facing +Y.
+        # At columns 1501 and 1867 its lamps look 247 and 359 pixels tall.
+        # That puts its normal 69-71 degrees to our right. The monster
+        # filling the left of the screen used to turn our compass to zero.
+        image = _photograph("in_front_of_the_lever")
+        after_turn = np.exp(1j * np.deg2rad(20.1))
+        facing = View(image, 0j, after_turn).heading
+        self.assertAlmostEqual(np.angle(facing, deg=True) + 70, 90, delta=2)
 
     @parameterized.parameters("MAP01", "MAP02")
     def test_finish_after_dying(self, wing: str) -> None:

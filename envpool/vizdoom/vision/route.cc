@@ -88,6 +88,7 @@ struct Tile {
   float wall = 0, read = 0, visited = 0, asked = 0, bump = 0;
   int when = -1;
   bool recorded = false, step = false;
+  std::uint16_t new_ground = 0;
   float obstruction = 0;
   int passage = -1, price = 0, shut = 0;
   int via = 0, dist = kInf;
@@ -261,7 +262,10 @@ struct Atlas {
     }
     for (int i : recorded) {
       Tile& t = map[i];
-      float w = std::max(t.wall, std::min(3.1f, t.bump * .92f));
+      // If it looks like a wall but we've been through it before, try
+      // it again. A new bump can still close the passage.
+      float wall = t.step ? std::min(1.f, t.wall) : t.wall;
+      float w = std::max(wall, std::min(3.1f, t.bump * .92f));
       if (w > 0) {
         for (int y = -2; y <= 2; ++y) {
           for (int x = -2; x <= 2; ++x) {
@@ -275,14 +279,24 @@ struct Atlas {
     }
     for (int j = 0; j < n; j++) {
       const Feature& f = features[j];
-      if (f.kind != Door || f.cost > 10) {
+      // Try walking between EXIT signs even if it looks like we'd have
+      // to walk through a wall (e.g. hanging vines). Believe a bump.
+      bool gap = f.kind == Hint && f.interest > 1;
+      if (!gap && (f.kind != Door || f.cost > 10)) {
         continue;
       }
       int across_width = std::max(0.f, f.width * .5f - 26.f) / 10;
+      float reach = gap ? 108.f : 44.f;
       for (int k = -across_width; k <= across_width; ++k) {
         Vec p = f.point + static_cast<float>(10 * k) * Across(f.normal);
-        Line(p - 32.f * f.normal, p + 44.f * f.normal, [&](int i) {
+        Line(p - 32.f * f.normal, p + reach * f.normal, [&](int i) {
           Tile& t = Add(i);
+          if (gap) {
+            if (t.bump == 0) {
+              t.obstruction = std::min(t.obstruction, .5f);
+            }
+            return true;
+          }
           t.passage = j;
           t.obstruction = 0;
           if (std::abs(Dot(Place(i) - p, f.normal) - 8) < 13) {
@@ -340,6 +354,8 @@ struct Atlas {
           s.*D = g;
           if (D == &Tile::dist) {
             s.via = i;
+            int fresh = s.visited ? 0 : (k & 1 ? 23 : 16);
+            s.new_ground = std::min(65535, t.new_ground + fresh);
           } else {
             s.clue = t.clue;
           }
@@ -380,7 +396,7 @@ struct Atlas {
     if (map[start].price == 0) {
       map[start].price = 16;
     }
-    map[start].dist = 0;
+    map[start].dist = map[start].new_ground = 0;
     map[start].via = start;
     queue.Push(start, 0);
     Spread<&Tile::dist>();
@@ -412,6 +428,8 @@ struct Atlas {
     // Budget for turning our head or doubling back at the destination.
     delay += (1.f - Dot(face, Unit(inspect - here))) *
              (delay < tempo + 180 ? 36 : 10);
+    // A trip across new ground might find the exit on the way.
+    value += std::min(1.f, value) * std::min(2.f, t.new_ground / tempo);
     if (kind != Loot) {
       value *= t.clue;
     }
@@ -527,8 +545,26 @@ struct Atlas {
       }
       Vec p = f.point + reach * f.normal;
       int i = Near(p, 6);
+      bool through = f.kind == Door || f.kind == Hint;
+      Vec inspect = through ? p + f.normal * 80.f : f.point;
+      float unseen = 0;
       if (i < 0) {
-        continue;
+        // We might have spotted a sign before we can trace a route to
+        // it. Go as far as the sketch takes us and look again.
+        Line(p, last, [&](int j) {
+          const Tile& t = map[j];
+          if (t.dist != kInf) {
+            i = j;
+            return false;
+          }
+          return !t.recorded || t.price > 0;
+        });
+        if (i < 0) {
+          continue;
+        }
+        Vec approach = Place(i) + 32.f * Unit(p - Place(i));
+        unseen = std::abs(approach - p);
+        p = approach;
       }
       float value = f.interest;
       float d = std::max(0.f, (std::abs(Place(i) - p) - 25) / 64);
@@ -536,9 +572,7 @@ struct Atlas {
       if (f.kind == Loot || f.kind == Look) {
         value /= 1 + .2f * map[i].asked;
       }
-      Offer(i, p,
-            (f.kind == Door || f.kind == Hint) ? p + f.normal * 80.f : f.point,
-            value, f.cost * 52, f.kind, j);
+      Offer(i, p, inspect, value, f.cost * 52 + 2 * unseen, f.kind, j);
     }
   }
 

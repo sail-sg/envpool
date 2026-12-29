@@ -16,7 +16,7 @@
 
 The top and bottom of the sign are straight in the photograph. Its
 apparent height along those lines gives the relative range of each
-column, even when the other end of the sign is out of shot.
+column. Read the lettering in the original frame before trusting its range.
 """
 
 from collections.abc import Iterator
@@ -38,99 +38,157 @@ HEIGHT = 13.0
 class Sign(NamedTuple):
     left: complex
     right: complex
-    low: bool
-    support: int
-    elevation: float
+    width: int
+    above_eye: float  # In plaque heights.
+
+    @property
+    def center(self) -> complex:
+        return 0.5 * (self.left + self.right)
+
+    @property
+    def low(self) -> bool:
+        return self.above_eye < -1.1
+
+    @property
+    def front(self) -> complex:
+        return 1j * unit(self.right - self.left)
 
 
-def runs(mask: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    x, y = np.nonzero(mask.T)
-    return x, y
+def _red(rgb: np.ndarray) -> np.ndarray:
+    r, g, b = rgb
+    return (r >= 35) & (g == 0) & (b == 0)
 
 
-def read(rgb: np.ndarray) -> list[Sign]:
-    r, g, b = rgb[:, :302]
-    red = (g == 0) & (b == 0) & (r >= 91)
-    text = red & (r >= 179)
-    if not text.any():
-        return []
-    black = (r == 7) & (g == 7) & (b == 7)
-    ink = np.pad(red | black, ((1, 1), (0, 0)), "constant")
-    xx, yy = runs(ink[1:] != ink[:-1])
-    x = xx[::2]
-    t = yy[::2]
-    end = yy[1::2]
-    ok = (end - t >= 3) & (end < 302) & (t > 0)
-    x, t, end = (v[ok] for v in (x, t, end))
-    if len(x) < 3:
-        return []
-    # Include columns where a distant border falls between two pixels.
-    silver = (r == 139) & (g == 139) & (b == 139)
-    h = end - t
-    good = (
-        silver[t - 1, x]
-        | silver[end, x]
-        | black[t + 1, x]
-        | text[t + h // 2, x]
-    )
-    x, t, h = (v[good] for v in (x, t, h))
-    continuity = (
-        (np.diff(x) <= 2) & (abs(np.diff(t)) <= 3) & (abs(np.diff(h)) <= 3)
-    )
-    edges = np.r_[0, np.flatnonzero(~continuity) + 1, len(x)]
+def _black(rgb: np.ndarray) -> np.ndarray:
+    r, g, b = rgb
+    return (r <= 7) & (g == r) & (b == r)
 
-    # Retain the whole face, including the dark part between letters.
-    keep = np.diff(edges) >= 3
-    if not keep.any():
-        return []
-    samples = t[None, :] + (h[None, :] * np.arange(1, 8)[:, None] // 8)
-    strength = red[samples, x].mean(axis=0)
 
-    def fraction(v: np.ndarray) -> np.ndarray:
-        total = np.r_[0.0, v.cumsum()]
-        return np.diff(total[edges]) / np.maximum(1, np.diff(edges))
+def _ink(rgb: np.ndarray) -> np.ndarray:
+    r, g, b = rgb
+    # The shadow in each letter on the right-hand plaque on training map 286 (tic 173).
+    shadow = (r == 23) & (g == 15) & (b == 7)
+    return _red(rgb) | shadow
 
-    lit = fraction(strength)
-    blackness = fraction(black[samples, x].mean(axis=0))
-    edge = fraction((silver[t - 1, x].astype(int) + silver[t + h, x]) * 0.5)
-    keep &= (lit > 0.11) & (blackness > 0.10)
-    # With only a side border visible the estimate is less reliable.
+
+def _interior(rgb: np.ndarray) -> np.ndarray:
+    return _ink(rgb) | _black(rgb)
+
+
+def _seeds(preview: np.ndarray) -> Iterator[tuple[int, int]]:
+    """Start from red ink and look for a frame around it."""
+    red = _red(preview)
+    rows = np.flatnonzero(red.any(1))
+    if not rows.size:
+        return
+    width = preview.shape[2]
+    colors = preview[:, rows]
+    pad = ((0, 0), (1, 1))
+    ink = np.pad(red[rows], pad)
+    strokes = np.flatnonzero(~ink[:, :-1] & ink[:, 1:])
+    field = np.pad(_interior(colors), pad)
+    edges = np.flatnonzero(field[:, :-1] != field[:, 1:])
+    left, right = edges[::2], edges[1::2]
+    # Each stroke is inside one of these runs. Seed that run once.
+    i = np.unique(right.searchsorted(strokes))
+    row, a = np.divmod(left[i], width + 1)
+    b = right[i] % (width + 1)
+    seen = (b - a >= 5) & (a > 0) & (b < width)
+    a, b, y = a[seen], b[seen], rows[row[seen]]
+    r, g, blue = preview[:, y, [a - 1, b]]
+    bezel = ((r == g) & (r == blue) & (r >= 27)).any(0)
+    for u, v in zip((a[bezel] + b[bezel]) // 2, y[bezel], strict=True):
+        yield int(3 * u), int(3 * v + 2)
+
+
+def _span(rgb: np.ndarray, i: int) -> tuple[int, int]:
+    gaps = np.flatnonzero(~_interior(rgb))
+    j = gaps.searchsorted(i)
+    if not j or j == len(gaps):
+        return i, i  # Need both edges.
+    return int(gaps[j - 1]) + 1, int(gaps[j])
+
+
+# Pixel column, top and height at each end of the plaque.
+type Face = tuple[np.ndarray, np.ndarray, np.ndarray]
+
+
+def _faces(preview: np.ndarray, full: np.ndarray) -> Iterator[Face]:
+    """Trace the inside of the bezel. Fit both edges to subpixel precision."""
+    tried: list[tuple[int, int, float, float]] = []
+    for x, y in _seeds(preview):
+        if any(left <= x < right and t <= y < b for left, right, t, b in tried):
+            continue
+        t, b = _span(full[:, :, x], y)
+        h = b - t
+        if h < 5:
+            continue
+        row = (t + b) // 2
+        left, right = _span(full[:, row], x)
+        tried.append((left, right, t, b))
+        if not max(5, 0.19 * h) <= right - left <= 4 * h:
+            continue
+
+        u = np.rint(np.linspace(left, right - 1, 11)).astype(int)
+        start = max(0, t - h)
+        i = row - start
+        outside = ~_interior(full[:, start : b + h, u])
+        rise = outside[i::-1].argmax(0)
+        fall = outside[i:].argmax(0)
+        if rise.min() == 0 or fall.min() == 0:
+            continue
+        edges = np.vstack((row - rise + 0.5, rise + fall - 1))
+        # Fit y and apparent height as functions of screen column.
+        mid = u.mean()
+        du = u - mid
+        at = np.array([left - 0.5, right - 0.5])
+        top, height = edges.mean(1, keepdims=True) + np.outer(
+            edges @ du, (at - mid) / (du @ du)
+        )
+        if height.min() >= 5:
+            tried[-1] = (left, right, top.min() - 1, (top + height).max() + 1)
+            yield at, top, height
+
+
+# The lettering occupies the last 15 columns of the 28 by 13 plaque
+# interior we saw on training map 189 at tic 61. The figure to its left changes.
+_BLANK = "." * 15
+_WORD = (
+    [_BLANK] * 2
+    + ["###.###.#.###.."] * 2
+    + ["###.###.#..#..."] * 6
+    + [_BLANK, "############...", _BLANK]
+)
+_INK = np.array([list(line) for line in _WORD]) == "#"
+_X = (np.arange(13, 28) + 0.5) / 28
+_Y = (np.arange(13)[:, None] + 0.5) / 13
+
+
+def _exit_word(
+    full: np.ndarray, x: np.ndarray, y: np.ndarray, h: np.ndarray
+) -> bool:
+    # Perspective gives the nearer end more of the screen.
+    w = _X * h[0] / (_X * h[0] + (1 - _X) * h[1])
+    cols = np.rint((1 - w) * x[0] + w * x[1]).astype(int)
+    rows = np.rint(
+        (1 - w) * (y[0] + _Y * h[0]) + w * (y[1] + _Y * h[1])
+    ).astype(int)
+    word = full[:, rows.clip(0, full.shape[1] - 1), cols]
+    correct = np.where(_INK, _ink(word), _black(word))
+    return bool(correct.sum() >= 0.8 * _INK.size)
+
+
+def read(preview: np.ndarray, screen: np.ndarray) -> list[Sign]:
+    """Check for the underlined EXIT and locate the sign's two ends."""
+    full = screen[:, :906]
     out = []
-    for i in np.flatnonzero(keep):
-        part = slice(edges[i], edges[i + 1])
-        u = x[part]
-        heights = h[part]
-        width = u[-1] - u[0] + 1
-        if (
-            width < 3
-            or width < heights.mean() * 0.19
-            or width > heights.mean() * 4
-        ):
+    for x, y, h in _faces(preview[:, :302], full):
+        if not _exit_word(full, x, y, h):
             continue
-        sides = x[[edges[i], edges[i + 1] - 1]] + [-1, 1]
-        side = silver[
-            samples[:, [edges[i], edges[i + 1] - 1]], sides.clip(0, 639)
-        ].mean()
-        if edge[i] + side < 0.30:
-            continue
-        # Fit the two edges. Inverse range varies linearly across a plane.
-        d = u - u.mean()
-        at = np.array([u[0] - 0.5, u[-1] + 0.5])
-        want = at - u.mean()
-        values = np.vstack((t[part], heights))
-        y, fit = values.mean(axis=1)[:, None] + np.outer(
-            values @ d, want
-        ) / max(1.0, d @ d)
-        if fit.min() <= 0:
-            continue
-        a, c = FY * HEIGHT / fit * (1 + 1j * (at - CX) / FX)
-        elevation = float(np.mean((y + 0.5 * fit - CY) / fit))
-        if not 7 <= abs(c - a) <= 84:
-            continue
-        if edge[i] + side < 0.7 and width < 6:
-            continue
-        out.append(Sign(a, c, elevation > 1.1, len(u), elevation))
-    return sorted(out, key=lambda s: -s.support)
+        left, right = 3 * FY * HEIGHT / h * (1 + 1j * (x / 3 - CX) / FX)
+        above = float(np.mean(((3 * CY + 2) - (y + 0.5 * h)) / h))
+        out.append(Sign(left, right, int(x[1] - x[0]), above))
+    return sorted(out, key=lambda s: -s.width)
 
 
 def lamps(im: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -203,30 +261,32 @@ def unit(z: complex) -> complex:
 
 
 def choices(signs: list[Sign]) -> Iterator[tuple[str, complex, complex]]:
-    """Infer entrances and switch positions from where the EXIT signs hang."""
-    # A pair on the floor often straddles the entrance to a passage.
+    """Head between paired signs. Look where a single sign points."""
+    # Look between signs hung at the same height (within one plaque).
     for a, b in combinations(signs[:4], 2):
-        if a.low != b.low:
+        if abs(a.above_eye - b.above_eye) > 1:
             continue
-        p = 0.5 * (a.left + a.right)
-        q = 0.5 * (b.left + b.right)
+        p = a.center
+        q = b.center
         distance = abs(q - p)
-        if not 96 < distance < 272:
+        if not 64 < distance < 336:
             continue
         middle = 0.5 * (p + q)
-        normal = -1j * unit(q - p)
+        across = unit(q - p)
+        normal = -1j * across
         if dot(middle, normal) < 0:
             normal = -normal
         if dot(middle, normal) < 12:
             continue
-        kind = "passage" if a.low else "alcove"
-        yield kind, middle, normal
+        # Two high signs facing one another can flank a switch on a wall.
+        if a.low or b.low or dot(a.front - b.front, across) < 1:
+            yield "passage", middle, normal
     for a in signs[:2]:
-        p = 0.5 * (a.left + a.right)
-        facing = -1j * unit(a.right - a.left)
+        p = a.center
+        facing = -a.front
         if not a.low:
             # A high sign over a switch. Run under it.
-            if a.elevation < -1.15:
+            if a.above_eye > 1.15:
                 yield "crown", p, facing
             else:
                 # A sign on the side wall faces across the alcove.
@@ -248,7 +308,7 @@ class Clue:
 
     def feature(self, z: complex, i: int) -> Target:
         if self.kind == "read":
-            action, value = nav.LOOK, 1.3
+            action, value = nav.LOOK, 3.9
             if abs(z - (self.p - 75 * self.n)) < 120:
                 self.past += 1.6
         elif self.kind == "passage":
@@ -256,9 +316,7 @@ class Clue:
                 self.past += 3
             action, value = nav.HINT, 5
         else:
-            action = (
-                nav.LOOK if self.kind in ("inferred", "alcove") else nav.BUTTON
-            )
+            action = nav.LOOK if self.kind == "inferred" else nav.BUTTON
             value = 6 if self.kind == "booth" else 11
         value *= min(1, 0.5 + 0.15 * self.confirmations) / (
             1 + self.past**2 + 0.0015 * self.time**2
@@ -271,9 +329,14 @@ class Signs:
         self.clues: list[Clue] = []
 
     def read(
-        self, image: np.ndarray, v: View, foes: list[Thing], doors: list[Gate]
+        self,
+        image: np.ndarray,
+        full: np.ndarray,
+        v: View,
+        foes: list[Thing],
+        doors: list[Gate],
     ) -> list[Target]:
-        signs = read(image)
+        signs = read(image, full)
         options = list(choices(signs))
         # Once that door rises, we can sometimes see right to the back
         # of the exit booth. Keep the switch as a destination even if
@@ -326,12 +389,12 @@ class Signs:
         return [clue.feature(v.pos, i) for i, clue in enumerate(self.clues)]
 
     def mark(self, gates: list[Gate]) -> None:
-        # EXIT on a door lintel or jamb.
+        # Which real panel is at the exit we saw?
         for hint in self.clues:
-            if hint.kind not in ("alcove", "inferred", "crown"):
+            if hint.kind not in ("inferred", "crown", "booth"):
                 continue
             for g in gates:
-                if g.sign or g.button:
+                if g.sign:
                     continue
                 offset = (hint.p - g.p) / g.n
                 if (

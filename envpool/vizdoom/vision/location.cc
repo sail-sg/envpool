@@ -227,23 +227,17 @@ struct Surveyor {
     Consider(sensor);
     Propose(sensor, start);
     Vec best = sensor;
-    float score = -1e9;
+    auto merit = [&](Vec shift) {
+      return Verify(shift).score - Penalty(shift, sensor, start);
+    };
+    float score = merit(sensor);
     for (Vec z : seeds) {
-      float seen = Verify(z).score;
-      float merit = seen - Penalty(z, sensor, start);
-      if (merit > score) {
-        best = z;
-        score = merit;
+      auto a = Verify(z);
+      if (a.score < 2) {
+        continue;
       }
-    }
-    auto scorecard = Verify(best);
-    if (scorecard.score < 2) {
-      return sensor;
-    }
-    for (int it = 0; it < 3; it++) {
-      auto a = (it != 0) ? Verify(best) : scorecard;
-      float prec = .09f / (1 + .03f * std::norm(sensor - best));
-      Vec delta = prec * (sensor - best);
+      float prec = .09f / (1 + .03f * std::norm(sensor - z));
+      Vec delta = prec * (sensor - z);
       a.r += delta.real();
       a.s += delta.imag();
       a.ii += prec;
@@ -251,9 +245,14 @@ struct Surveyor {
       float det = std::max(a.ii * a.jj - a.ij * a.ij, .0001f);
       Vec better = {(a.r * a.jj - a.s * a.ij) / det,
                     (a.s * a.ii - a.r * a.ij) / det};
-      best += better;
-      if (std::norm(better) < .000004f) {
-        break;
+      // Sliding a segment along a wall can increase the overlap, even
+      // when nothing we saw tells us we moved along the wall. Compare
+      // poses after fitting the components the observations constrain.
+      z += better;
+      float value = merit(z);
+      if (value > score) {
+        best = z;
+        score = value;
       }
     }
     return best;

@@ -33,6 +33,36 @@ _ACCEL = (_KEYS[:, 1] * FORWARD + 1j * _KEYS[:, 2] * SIDE) * (
 )
 
 
+_VECTOR = (complex, np.complexfloating)
+
+
+def check_position(z: complex) -> None:
+    # Allow room for the planner to look ahead at the edge of the drawing.
+    if not (
+        isinstance(z, _VECTOR) and abs(z.real) <= 5500 and abs(z.imag) <= 5500
+    ):
+        raise ValueError(
+            f"Expected a finite position inside the drawing, got {z!r}"
+        )
+
+
+def check_heading(z: complex) -> None:
+    if not (isinstance(z, _VECTOR) and math.isclose(abs(z), 1, rel_tol=1e-6)):
+        raise ValueError(f"Expected a unit heading, got {z!r}")
+
+
+def check_motion(estimate: Motion) -> Motion:
+    if not isinstance(estimate, tuple) or len(estimate) != 3:
+        raise ValueError("Expected velocity, position and heading")
+    v, p, h = estimate
+    # The planner's input range, in distance units per four-tic interval.
+    if not (isinstance(v, _VECTOR) and abs(v) < 30000):
+        raise ValueError(f"Velocity outside the planner's range ({v!r})")
+    check_position(p)
+    check_heading(h)
+    return estimate
+
+
 def motor(
     v: complex, rotation: complex, a: np.ndarray, ticks: int = 4
 ) -> Motion:

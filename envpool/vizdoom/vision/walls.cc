@@ -192,18 +192,19 @@ void Survey(const std::uint8_t* rgb, Camera camera, int spacing,
     for (int k = 0; k < n; ++k) {
       int x = std::min(w - 1, (group + k) * spacing + spacing / 2);
       const int* edge = &columns[k * rows];
-      // At range d, a solid texture can change colors at most
-      // 1 + d*n/fy times in n rows. Frequent changes near the
-      // horizon let us see free space even with no reliable range.
+      // A solid wall spanning this band can change color at most once
+      // per texel. Use the closest edges, allowing a pixel for rounding.
       float empty = 0;
-      for (int span : {rows / 64, rows / 14}) {
-        if (span < 2) {
-          continue;
+      int span = rows / 14;
+      int lo = static_cast<int>(camera.cy) - span / 2;
+      const int* a = std::lower_bound(edge, edge + ends[k], lo);
+      int changes = std::lower_bound(a, edge + ends[k], lo + span) - a;
+      for (int delta = 1; delta < changes; delta *= 4) {
+        int closest = span;
+        for (int j = delta; j < changes; ++j) {
+          closest = std::min(closest, a[j] - a[j - delta]);
         }
-        int lo = static_cast<int>(camera.cy) - span / 2;
-        const auto* a = std::lower_bound(edge, edge + ends[k], lo);
-        const auto* b = std::lower_bound(a, edge + ends[k], lo + span);
-        empty = std::max(empty, (b - a - 2) * camera.focal_y / span);
+        empty = std::max(empty, delta * camera.focal_y / (closest + 1));
       }
       lower->push_back(empty);
       for (int start = 0; start + 4 < ends[k];) {

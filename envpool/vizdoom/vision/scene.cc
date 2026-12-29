@@ -26,8 +26,9 @@ namespace vizdoom::vision {
 namespace {
 constexpr float kTau = 6.28318530718f;
 constexpr float kOctant = kTau / 8;
+constexpr float kClearanceSq = 33 * 33;
 
-// In the rooms we've seen, walls meet at multiples of 45 degrees.
+// In the rooms we've seen, most walls meet at multiples of 45 degrees.
 // If two readings are on the same wall, the direction of the line
 // through them gives the direction the player is facing (modulo 45).
 struct Ballot {
@@ -67,10 +68,19 @@ struct Ballot {
     float prior = std::arg(expected);
     float best = 0;
     float turn = 0;
-    float sum = 0;
+    // Some corners are built out of shorter, slanted walls. Their
+    // bearings put a second peak 18.4 degrees away. Crossing such a
+    // room we used to think *we* were turning 18 degrees at a time.
+    for (int i = 1; i < kBins; ++i) {
+      votes[i] += votes[i - 1];
+    }
+    constexpr int slant = kBins * 18.435f / 45 + .5f;
     for (int i = 0; i < kBins; ++i) {
       float d = std::remainder(i * kOctant / kBins - prior, kOctant);
-      float value = (sum += votes[i]) * (1 + .25f / (1 + 9200 * d * d));
+      float oblique =
+          votes[(i + slant) % kBins] + votes[(i + kBins - slant) % kBins];
+      float trust = .65f + .6f / (1 + 9200 * d * d);
+      float value = (votes[i] + .65f * oblique) * trust;
       if (value > best) {
         best = value;
         turn = d;
@@ -93,8 +103,15 @@ void Neighbors(const std::vector<Sample>& samples, int span, F visit) {
     while (b.measurement.column - samples[first].measurement.column > span) {
       ++first;
     }
-    for (int i = first; i < j; ++i) {
-      visit(samples[i], b, i, j);
+    // Up close, the gaps between fence bars can take up half the
+    // screen. Can we fit between them? Use their measured separation.
+    int begin = b.at_eye && std::norm(b.point) < 128 * 128 ? 0 : first;
+    for (int i = begin; i < j; ++i) {
+      const Sample& a = samples[i];
+      if (i >= first ||
+          (a.at_eye && std::norm(a.point - b.point) < kClearanceSq)) {
+        visit(a, b, i, j);
+      }
     }
   }
 }
@@ -175,7 +192,13 @@ Vec Scene::Compass(Vec expected) {
     if (b.measurement.column - a.measurement.column >= gap &&
         a.measurement.last >= camera.cy && b.measurement.last >= camera.cy &&
         a.at_eye && b.at_eye && a.weight * b.weight > .059f) {
-      ballot.Support(a, b);
+      // A monster or a projectile can look like a wall, always
+      // square to the camera, even if we're looking at the room
+      // obliquely. Don't let it turn the compass.
+      if (a.measurement.near > b.measurement.far ||
+          b.measurement.near > a.measurement.far) {
+        ballot.Support(a, b);
+      }
     }
   });
   return ballot.Read(expected, &confidence);
@@ -243,7 +266,7 @@ void Scene::Join() {
         }
         // If two bars are too close for us to fit through, mark the gap
         // as blocked even where we can see the wall in the room beyond.
-        if (std::norm(a.point - b.point) < 33 * 33 &&
+        if (std::norm(a.point - b.point) < kClearanceSq &&
             std::abs(a.perpendicular - b.perpendicular) < 2.1f) {
           end[i] = b.measurement.column;
         }
