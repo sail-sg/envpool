@@ -17,11 +17,14 @@ where the launcher will be when the shot leaves it.
 In PredictPosition the monster walks across the room. You can turn and
 you have a single rocket. Wait until the monster gets into a steady stride,
 aim ahead of it and keep watching after pulling the trigger. You have
-time for one last adjustment. The same speed on screen can mean
-different flight times for the rocket. For slow crossings, the player
-also uses the size of the silhouette before turning to judge that last turn.
-Try `--seed 29099` to see it fire early, before the monster crosses
-the center of the screen.
+time for one last adjustment. Try `--seed 29099` to see the player
+fire before the monster crosses the center of the screen.
+
+Try `--seed 49709` for a longer turn. The player estimates the rocket's
+flight time from the size of the monster before turning. A smaller
+silhouette suggests a longer flight. The player then checks how far
+the monster has walked since the turn began. Here it can let go of
+the turn button and still hit the monster.
 
 ## How often does it work?
 
@@ -33,7 +36,7 @@ standard deviation over complete episodes, including misses and timeouts.
 | Basic | 256 / 256 | 1.039 ± 0.013 | 81.67 ± 8.76 |
 | SimplerBasic | 256 / 256 | 1.039 ± 0.013 | 81.84 ± 8.83 |
 | RocketBasic | 256 / 256 | 1.284 ± 0.136 | 66.84 ± 6.74 |
-| PredictPosition | 249 / 256 | 1.539 ± 0.213 | 0.564 ± 0.575 |
+| PredictPosition | 249 / 256 | 1.540 ± 0.213 | 0.562 ± 0.573 |
 
 The scenario's [original score](https://github.com/Farama-Foundation/ViZDoom/blob/1.3.3/docs/environments/default.md#predict-position)
 makes waiting expensive. In PredictPosition you lose 0.001 per tic and
