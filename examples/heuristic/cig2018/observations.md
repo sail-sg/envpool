@@ -18,7 +18,7 @@ We joined both of these hosts with the same contestant config.
 
 The difference is `viz_nocheat`.
 [The mock host](https://github.com/crowdAI/vizdoom2018-host/blob/6b206aa87a0d69cee5831102f17a47469964ad68/host.py#L45-L56) sets it in every game. The grading host sets
-it for deathmatch. We don't know what the private finals used.
+it for deathmatch. These public host files alone don't establish the settings of the private finals.
 
 We [excluded two early results](https://github.com/sail-sg/envpool/commit/b243937083d4f4ec0f84ef59b356856da2023b89)
 (388/400 and 51/80) because both players used the map, depth and labels.
