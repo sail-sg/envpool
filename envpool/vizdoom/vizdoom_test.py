@@ -160,6 +160,12 @@ class _VizdoomEnvPoolBasicTest(parameterized.TestCase):
         scores = [1 - 0.004 * episode.steps for episode in episodes]
         self.assertGreaterEqual(np.mean(scores), 0.25, episodes)
 
+    def test_predict_position_slow_crossings(self) -> None:
+        # 29016 needs a steady aim at release. On 29099 the player
+        # can fire before the target crosses the center of the screen.
+        for episode in self._first_shot(doom.PredictPosition, (29016, 29099)):
+            self.assertLessEqual(episode.steps, 30, episode)
+
     def test_invalid_scenario_mode_reports_initialization_error(self) -> None:
         """Failed startup must report the engine error without crashing cleanup."""
         with (

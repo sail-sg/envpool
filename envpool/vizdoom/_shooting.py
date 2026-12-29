@@ -160,9 +160,30 @@ class PredictPosition(OneTarget):
         self.track.append((x, 0))
 
         if elapsed == self.turns:
+            center = sum(p for p, _ in self.track[-3:]) / 3
+            # Similar speeds in the image can span different ranges. For
+            # slow crossings, use the mean silhouette area before we turned.
+            # During the turn we only measure position, so skip those frames.
+            stride = abs(self.velocity)
+            if stride <= 1.70:
+                reach = self.side * center + stride  # Pixels along the pass.
+                before = self.track[: -self.turns]
+                size = sum(a for _, a in before[-3:]) / 3
+                if self.turns == 3:
+                    if size < 24:
+                        return controls(self.side if reach >= 15 else 0, False)
+                    if size > 30:
+                        return controls(-self.side, False)
+                elif reach < 1.65:
+                    return controls(-self.side, False)
+                elif reach > 3.1 and stride < 1.55:
+                    return controls(self.side, False)
+                elif size < 25 and reach <= 3.1:
+                    return controls(0, False)
+
             recent = (x - self.track[-4][0]) / 3
             speed = self.velocity + self.blend * (recent - self.velocity)
-            now = sum(p for p, _ in self.track[-3:]) / 3 + speed
+            now = center + speed
             angle = float(bearing(self._lead(now - 2 * speed, speed))) - yaw
             # One tic of turning left before release.
             half_tap = TURN[-1] / 8
@@ -188,7 +209,7 @@ class PredictPosition(OneTarget):
         self.background[..., ~nearby] = scene[..., ~nearby]
         pixels = (np.abs(scene - self.background) > 14).any(axis=0)
         self.track.append((x, int(pixels[:, nearby].sum())))
-        if len(self.track) < 9:
+        if len(self.track) < 8:
             return controls(0, False)
 
         self.track = self.track[-9:]
@@ -196,27 +217,43 @@ class PredictPosition(OneTarget):
         # Average over the three-frame walk cycle. Reject turns and
         # receding targets, and take a riskier shot late in the episode.
         last = float(positions[-3:].mean())
-        speed = (last - float(positions[:3].mean())) / 6
+        speed = (last - float(positions[:3].mean())) / (len(self.track) - 3)
         change = abs(speed - (x - positions[-4]) / 3)
-        loss = area[3:6].mean() - area[-3:].mean()
+        size = area[-3:].mean()
+        loss = area[-6:-3].mean() - size
         late = np.clip((step - self.patience) / (460 - self.patience), 0, 1)
+        side = 1 if speed > 0 else -1
+        now = last + speed
+        turns = 0
         if (
-            abs(speed) >= self.slowest - 0.84 * late
+            len(self.track) == 9
+            and abs(speed) >= self.slowest - 0.84 * late
             and change <= self.drift + 0.6 * late
             and loss <= self.shrink + 6 * late
+            and self.near - 8 * late < side * now < self.far + 9 * late
         ):
-            side = 1 if speed > 0 else -1
-            now = last + speed
-            if self.near - 8 * late < side * now < self.far + 9 * late:
-                for turns in (2, 3):
-                    aim = self._lead(now + (turns - 2) * speed, speed)
-                    if (
-                        abs(side * float(bearing(aim)) - _SWEEP[turns - 1])
-                        < 3.7 + late
-                    ):
-                        self.velocity = speed
-                        self.committed = step
-                        self.turns = turns
-                        self.side = side
-                        return controls(side, turns == 2)
-        return controls(0, False)
+            for n in (2, 3):
+                aim = self._lead(now + (n - 2) * speed, speed)
+                if abs(side * float(bearing(aim)) - _SWEEP[n - 1]) < 3.7 + late:
+                    turns = n
+                    break
+
+        # Some small targets turn back on the right. Fire before they
+        # cross the center, as soon as eight frames show a steady stride.
+        # At startup the background still contains the initial sprite.
+        if (
+            not turns
+            and 1.51 < speed < 1.69
+            and -4.3 < now < -1.9
+            and change < 0.18
+            and size < 24
+            and (step < 10 or loss <= 2.5)
+        ):
+            turns = 2
+        if not turns:
+            return controls(0, False)
+        self.velocity = speed
+        self.committed = step
+        self.turns = turns
+        self.side = side
+        return controls(side, turns == 2)

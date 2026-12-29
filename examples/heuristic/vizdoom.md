@@ -17,7 +17,11 @@ where the launcher will be when the shot leaves it.
 In PredictPosition the monster walks across the room. You can turn and
 you have a single rocket. Wait until the monster gets into a steady stride,
 aim ahead of it and keep watching after pulling the trigger. You have
-time for one last adjustment.
+time for one last adjustment. The same speed on screen can mean
+different flight times for the rocket. For slow crossings, the player
+also uses the size of the silhouette before turning to judge that last turn.
+Try `--seed 29099` to see it fire early, before the monster crosses
+the center of the screen.
 
 ## How often does it work?
 
@@ -29,13 +33,14 @@ standard deviation over complete episodes, including misses and timeouts.
 | Basic | 256 / 256 | 1.039 ± 0.013 | 81.67 ± 8.76 |
 | SimplerBasic | 256 / 256 | 1.039 ± 0.013 | 81.84 ± 8.83 |
 | RocketBasic | 256 / 256 | 1.284 ± 0.136 | 66.84 ± 6.74 |
-| PredictPosition | 229 / 256 | 1.441 ± 0.395 | 0.472 ± 0.653 |
+| PredictPosition | 249 / 256 | 1.539 ± 0.213 | 0.564 ± 0.575 |
 
 The scenario's [original score](https://github.com/Farama-Foundation/ViZDoom/blob/1.3.3/docs/environments/default.md#predict-position)
 makes waiting expensive. In PredictPosition you lose 0.001 per tic and
-gain 1 for a kill. On 20 of the kills the player waited long enough to
-lose the entire point. It missed 20 other shots and never fired on
-seven starts.
+gain 1 for a kill. On 23 of the kills the player waited long enough to
+lose the entire point. All 249 shots killed the monster. On the other
+seven starts the player never fired. In those replays we found no
+Cacodemon in ViZDoom's object list at any decision.
 
 For example, try `--seed 22`. You'll hit the monster and get about
 1.80 from EnvPool. Replaying those actions in the original scenario
