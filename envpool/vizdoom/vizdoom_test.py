@@ -142,6 +142,8 @@ class _VizdoomEnvPoolBasicTest(parameterized.TestCase):
         ("basic", doom.Basic, (56, 57, 9), 9),
         ("grayscale", doom.SimplerBasic, (25, 57, 9, 131), 9),
         ("rocket", doom.RocketBasic, (25, 57, 9), 12),
+        # Catch the monster before it crosses the sight on 29099.
+        ("crossing", doom.PredictPosition, (29016, 29099, 49060, 49709), 30),
     )
     def test_first_shot(
         self, player: type[Heuristic], seeds: tuple[int, ...], deadline: int
@@ -159,14 +161,6 @@ class _VizdoomEnvPoolBasicTest(parameterized.TestCase):
         # Include seed 22, where waiting costs more than the kill.
         scores = [1 - 0.004 * episode.steps for episode in episodes]
         self.assertGreaterEqual(np.mean(scores), 0.25, episodes)
-
-    def test_predict_position_slow_crossings(self) -> None:
-        # Hold steady on 29016 and fire before the center on 29099.
-        # 49060 needs another tap after a short turn. On 49709 the
-        # longer turn already leads the target by enough.
-        seeds = (29016, 29099, 49060, 49709)
-        for episode in self._first_shot(doom.PredictPosition, seeds):
-            self.assertLessEqual(episode.steps, 30, episode)
 
     def test_invalid_scenario_mode_reports_initialization_error(self) -> None:
         """Failed startup must report the engine error without crashing cleanup."""

@@ -128,72 +128,25 @@ class PredictPosition(OneTarget):
     """Lead a crossing monster and correct our aim during launch."""
 
     task = "PredictPosition-v1"
-    flight = 9.15
-    slowest = 1.59
-    drift = 0.19
-    shrink = 2.0
-    near = -1.5
-    far = 12.25
-    blend = 0.5
-    patience = 315
+    drift = 0.2
+    patience = 310
 
     def _reset(self) -> None:
         self.track: list[tuple[float, int]] = []
         self.background: np.ndarray | None = None
         self.committed = -1
         self.turns = self.side = 0
-        self.velocity = 0.0
-        self.area = 0.0
+        self.velocity = self.flight = 0.0
 
-    def _lead(self, x: float, speed: float) -> float:
-        # A diagonal shot has farther to fly. The first two decisions
-        # are spent raising the launcher regardless of the distance.
-        diagonal = math.hypot(1, (x + self.flight * speed) / 42)
-        return x + (2 + (self.flight - 2) * diagonal) * speed
-
-    def _last_turn(self) -> int:
-        """Return the final tap relative to the direction of travel."""
-        # Work in the original view, with positive x along the pass.
-        # The three-frame mean is one decision behind the latest frame.
-        center = self.side * sum(x for x, _ in self.track[-3:]) / 3
-        stride = abs(self.velocity)
-        reach = center + stride
-        recent = self.side * (self.track[-1][0] - self.track[-4][0]) / 3
-        speed = stride + self.blend * (recent - stride)
-
-        if self.turns == 3:
-            # A small target already far across the sight needs the full tap.
-            if reach >= 14.5 and self.area <= 27:
-                return 1
-            # Estimate time to the target plane from its apparent size
-            # before the camera moved. A diagonal shot takes longer.
-            # For launch angle a, 42 sin(a) - reach cos(a) = speed * time.
-            time = (self.flight - 2) * (26 / max(self.area, 1)) ** 0.6
-            time = min(8.6, max(6.1, time))
-            lead = speed * time / math.hypot(42, reach)
-            aim = math.atan2(reach, 42) + math.asin(min(1, max(-1, lead)))
-            # Small angular corrections fitted to left and slowing passes.
-            angle = math.degrees(aim) - _SWEEP[2]
-            angle += 0.15 * (1 - self.side) + 0.5 * (stride - recent)
-        else:
-            # On short turns the target can slow or reverse near the
-            # sight. Check its progress again before releasing the rocket.
-            if reach <= 3.4:
-                if self.area < 18 or stride - recent > 0.5:
-                    return -1
-                if stride <= 1.95:
-                    if reach < 0.8:
-                        return -1
-                    if self.area < 25:
-                        return 0
-            elif stride < 1.68:
-                return 1
-            aim_x = self._lead(center - speed, speed)
-            angle = float(bearing(aim_x)) - _SWEEP[1] + 0.05
-
-        # One tic of turning left before release.
-        half_tap = TURN[-1] / 8
-        return int(angle > half_tap) - int(angle < -half_tap)
+    @staticmethod
+    def _intercept(x: float, speed: float, flight: float) -> float:
+        """Aim in degrees given the monster's projected x at launch."""
+        # Scale the monster's forward distance to 42, as in bearing().
+        # With flight in decisions to that depth, the intercept satisfies
+        # 42 sin(aim) - x cos(aim) = speed * flight.
+        sine = speed * flight / math.hypot(42, x)
+        lead = math.asin(min(1, max(-1, sine)))
+        return float(bearing(x)) + math.degrees(lead)
 
     def _launch(self, x: float | None, elapsed: int) -> np.ndarray:
         yaw = self.side * _SWEEP[elapsed - 1]
@@ -205,7 +158,15 @@ class PredictPosition(OneTarget):
         self.track.append((x, 0))
 
         if elapsed == self.turns:
-            return controls(self.side * self._last_turn(), False)
+            recent = (x - self.track[-4][0]) / 3
+            speed = (self.velocity + recent) / 2
+            # The three-frame mean trails the monster by one decision.
+            now = sum(p for p, _ in self.track[-3:]) / 3 + self.velocity
+            angle = self._intercept(now, speed, self.flight) - yaw
+            # There's time to turn for one more tic before release.
+            half_tap = TURN[-1] / 8
+            turn = int(angle > half_tap) - int(angle < -half_tap)
+            return controls(turn, False)
         return controls(self.side, elapsed == self.turns - 2)
 
     def _act_one(self, obs: np.ndarray, step: int) -> np.ndarray:
@@ -226,56 +187,47 @@ class PredictPosition(OneTarget):
         self.background[..., ~nearby] = scene[..., ~nearby]
         pixels = (np.abs(scene - self.background) > 14).any(axis=0)
         self.track.append((x, int(pixels[:, nearby].sum())))
-        if len(self.track) < 8:
+        if len(self.track) < 7:
             return controls(0, False)
 
         self.track = self.track[-9:]
-        positions, area = np.asarray(self.track).T
-        # Average over the three-frame walk cycle. Reject turns and
-        # receding targets, and take a riskier shot late in the episode.
+        positions, areas = np.asarray(self.track).T
+        area = float(areas[-3:].mean())
+        loss = areas[-6:-3].mean() - area
+        # Reject rapid changes in range. At startup the initial sprite
+        # is still part of our background estimate.
+        if area > 40 or (step >= 10 and not -6 <= loss <= 2.5):
+            return controls(0, False)
+
+        # Measure stride in pixels per decision over the walk cycle.
         last = float(positions[-3:].mean())
         speed = (last - float(positions[:3].mean())) / (len(self.track) - 3)
         change = abs(speed - (x - positions[-4]) / 3)
-        size = area[-3:].mean()
-        loss = area[-6:-3].mean() - size
-        late = 0.95 * np.clip(
-            (step - self.patience) / (460 - self.patience), 0, 1
-        )
         side = 1 if speed > 0 else -1
         now = last + speed
-        turns = 0
-        if (
-            len(self.track) == 9
-            and abs(speed) >= self.slowest - 0.84 * late
-            and change <= min(0.4, self.drift + 0.6 * late)
-            # Reject rapid changes of range even when time is running out.
-            and size <= 44
-            and -5.5 <= loss <= min(3, self.shrink + 6 * late)
-            and self.near - 8 * late < side * now < self.far + 9 * late
-        ):
-            for n in (2, 3):
-                aim = self._lead(now + (n - 2) * speed, speed)
-                if abs(side * float(bearing(aim)) - _SWEEP[n - 1]) < 3.8 + late:
-                    turns = n
-                    break
+        # For a small monster going right, give the rocket a head start
+        # while the monster is still left of the sight.
+        early = speed > 0 and area < 22.5 and now < -0.5
+        min_speed, min_x = (1.4, -6) if early else (1.59, -1.75)
 
-        # Some small targets turn back on the right. Fire before they
-        # cross the center, as soon as eight frames show a steady stride.
-        # At startup the background still contains the initial sprite.
+        # Accept less certain shots as the time limit approaches.
+        late = min(0.5, max(0, (step - self.patience) / 300))
         if (
-            not turns
-            and 1.48 < speed < 1.69
-            and -4.7 < now < -1.4
-            and change < 0.2
-            and size < 22.5
-            and (step < 10 or (speed >= 1.51 and loss <= 2.5))
+            abs(speed) < min_speed - 0.84 * late
+            or change > self.drift + 0.25 * late
+            or side * now <= min_x - 8 * late
         ):
-            turns = 2
-        if not turns:
             return controls(0, False)
-        self.area = float(size)
-        self.velocity = speed
-        self.committed = step
-        self.turns = turns
-        self.side = side
-        return controls(side, turns == 2)
+
+        # Fit both estimates to first shots. A larger silhouette means
+        # a shorter flight and a wider margin for aiming.
+        flight = 7.9 * 25 / max(25, area)
+        tolerance = 0.7 * math.sqrt(area) + late
+        for turns in (2, 3):
+            aim = self._intercept(now + turns * speed, speed, flight)
+            if abs(side * aim - _SWEEP[turns - 1]) < tolerance:
+                self.velocity, self.flight = speed, flight
+                self.committed = step
+                self.turns, self.side = turns, side
+                return controls(side, turns == 2)
+        return controls(0, False)
