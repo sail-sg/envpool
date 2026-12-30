@@ -142,6 +142,8 @@ class _VizdoomEnvPoolBasicTest(parameterized.TestCase):
         ("basic", doom.Basic, (56, 57, 9), 9),
         ("grayscale", doom.SimplerBasic, (25, 57, 9, 131), 9),
         ("rocket", doom.RocketBasic, (25, 57, 9), 12),
+        # Catch the monster before it crosses the sight on 29099.
+        ("crossing", doom.PredictPosition, (29016, 29099, 49060, 49709), 30),
     )
     def test_first_shot(
         self, player: type[Heuristic], seeds: tuple[int, ...], deadline: int

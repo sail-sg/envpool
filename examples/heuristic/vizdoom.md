@@ -5,47 +5,53 @@ launcher with an EnvPool build that includes these players.
 
 ```sh
 python examples/heuristic RocketBasic-v1 --seed 29002 --episodes 1
-python examples/heuristic PredictPosition-v1 --seed 29002 --episodes 1
+python examples/heuristic PredictPosition-v1 --seed 29099 --episodes 1
 ```
 
-The first command should end in about seven decisions with a return
-above 1. Watch the sight between pulling the trigger and seeing the rocket.
-You keep moving. Basic, SimplerBasic and RocketBasic
-[share a controller](../../envpool/vizdoom/_shooting.py) that predicts
-where the launcher will be when the shot leaves it.
+The first command should report a return above 1 in about seven
+decisions. You keep strafing while the launcher rises. Basic,
+SimplerBasic and RocketBasic [share a controller](../../envpool/vizdoom/_shooting.py)
+that predicts where you'll be when the shot leaves the barrel.
 
-In PredictPosition the monster walks across the room. You can turn and
-you have a single rocket. Wait until the monster gets into a steady stride,
-aim ahead of it and keep watching after pulling the trigger. You have
-time for one last adjustment.
+The second command should report a return of 1.50 in 22 decisions.
+The monster is still on your left when the player turns right and
+pulls the trigger. The monster's apparent size tells you how long
+the rocket will take to reach it. Measure its stride over a few
+frames and you can aim where it'll be when the rocket arrives.
+
+Try changing one button. On this seed, wait ten decisions. Press
+Right + Fire, Right, then Left for one decision each and let go.
+You'll get the kill. Keep turning right on that last tap and the
+monster survives. You can still adjust your aim while the launcher rises.
 
 ## How often does it work?
 
-Each row uses seeds 29000–29255. Both columns report the mean ± one
-standard deviation over complete episodes, including misses and timeouts.
+For the three Basic tasks we used seeds 29000–29255. For PredictPosition
+we developed on those starts and tested the frozen player on seeds
+4640000–4644095. Both scores are mean ± one standard deviation over
+complete episodes, including misses and timeouts.
 
 | Task | First-shot kills | EnvPool return | Scenario return |
 | --- | ---: | ---: | ---: |
 | Basic | 256 / 256 | 1.039 ± 0.013 | 81.67 ± 8.76 |
 | SimplerBasic | 256 / 256 | 1.039 ± 0.013 | 81.84 ± 8.83 |
 | RocketBasic | 256 / 256 | 1.284 ± 0.136 | 66.84 ± 6.74 |
-| PredictPosition | 229 / 256 | 1.441 ± 0.395 | 0.472 ± 0.653 |
+| PredictPosition | 3878 / 4096 | 1.506 ± 0.295 | 0.527 ± 0.628 |
 
-The scenario's [original score](https://github.com/Farama-Foundation/ViZDoom/blob/1.3.3/docs/environments/default.md#predict-position)
-makes waiting expensive. In PredictPosition you lose 0.001 per tic and
-gain 1 for a kill. On 20 of the kills the player waited long enough to
-lose the entire point. It missed 20 other shots and never fired on
-seven starts.
+In PredictPosition, the monster survived in 218 games. 114 of them
+timed out. In the other 104 the player damaged the monster 48 times
+and missed it entirely 56 times.
 
-For example, try `--seed 22`. You'll hit the monster and get about
-1.80 from EnvPool. Replaying those actions in the original scenario
-gives **−0.768**. The kill took 442 decisions.
+Try `--seed 22` to see why there are two scores. EnvPool awards points
+for damage as well as the kill, and the return is **1.80**. The
+[original scenario](https://github.com/Farama-Foundation/ViZDoom/blob/1.3.3/docs/environments/default.md#predict-position)
+pays 1 for a kill and charges 0.001 per tic. After 442 decisions the
+same kill scores **−0.768**.
 
-EnvPool pays separately for a kill, damage, ammo and other events. To
-verify the kills we replayed the actions in ViZDoom 1.3.3 and checked
-the scenario rewards, the screen at every decision and how each game
-ended. Both runs used Freedoom and EnvPool's 525-decision limit
-(60 seconds). Match the time limit before comparing scores with a paper.
+For the scenario column we replayed the actions in ViZDoom 1.3.3 and
+checked the screen at each decision, the kills and how each game ended.
+Both runs used Freedoom and EnvPool's limit of 525 four-tic decisions
+(60 seconds). Match that limit before comparing scores.
 
 All four players see the default stack of images and the decision count.
 You can also [try the 2018 competition camera](cig2018/observations.md)
