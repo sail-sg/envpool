@@ -252,10 +252,10 @@ Data Output Format
    * - function
      - gym / gymnasium
      - dm
-   * - reset
+   * - ``reset``
      - ``(obs, info)``
      - ``TimeStep`` with ``step_type=FIRST``
-   * - step or recv
+   * - ``step`` or ``recv``
      - ``(obs, rew, terminated, truncated, info)``
      - ``TimeStep(step_type, reward, discount, observation)``
 
