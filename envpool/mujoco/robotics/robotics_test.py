@@ -417,8 +417,12 @@ def _assert_same_seed_rollout(
     for task_id in task_ids:
         with test_case.subTest(task_id=task_id):
             env0 = make_gymnasium(task_id, num_envs=2, seed=0)
-            env1 = make_gymnasium(task_id, num_envs=2, seed=0)
+            # Replay with one frame explicitly requested.
+            env1 = make_gymnasium(task_id, num_envs=2, seed=0, frame_stack=1)
             try:
+                _assert_space_equal(
+                    env0.observation_space, env1.observation_space
+                )
                 _assert_goal_obs_equal(env0.reset()[0], env1.reset()[0])
                 env0.action_space.seed(1)
                 for _ in range(num_steps):
@@ -737,47 +741,6 @@ class _GymnasiumRoboticsFetchEnvPoolTest(absltest.TestCase):
             )
         finally:
             env.close()
-
-    def test_frame_stack_one_matches_default(self) -> None:
-        spec0 = make_spec("FetchReach-v4")
-        spec1 = make_spec("FetchReach-v4", frame_stack=1)
-        obs_space0 = cast(gym.spaces.Dict, spec0.observation_space)
-        obs_space1 = cast(gym.spaces.Dict, spec1.observation_space)
-        self.assertEqual(
-            obs_space0.spaces["observation"].shape,
-            obs_space1.spaces["observation"].shape,
-        )
-        self.assertEqual(
-            obs_space0.spaces["achieved_goal"].shape,
-            obs_space1.spaces["achieved_goal"].shape,
-        )
-        self.assertEqual(
-            obs_space0.spaces["desired_goal"].shape,
-            obs_space1.spaces["desired_goal"].shape,
-        )
-
-        env0 = make_gymnasium("FetchReach-v4", num_envs=1, seed=0)
-        env1 = make_gymnasium(
-            "FetchReach-v4", num_envs=1, seed=0, frame_stack=1
-        )
-        try:
-            obs0, _ = env0.reset()
-            obs1, _ = env1.reset()
-            _assert_goal_obs_equal(obs0, obs1)
-
-            action = np.zeros(
-                (1,) + spec0.action_space.shape, dtype=spec0.action_space.dtype
-            )
-            obs0, _, _, _, _ = env0.step(
-                action, np.asarray([0], dtype=np.int32)
-            )
-            obs1, _, _, _, _ = env1.step(
-                action, np.asarray([0], dtype=np.int32)
-            )
-            _assert_goal_obs_equal(obs0, obs1)
-        finally:
-            env0.close()
-            env1.close()
 
 
 class _GymnasiumRoboticsHandEnvPoolTest(absltest.TestCase):
@@ -1101,47 +1064,6 @@ class _GymnasiumRoboticsPointMazeEnvPoolTest(absltest.TestCase):
             )
         finally:
             env.close()
-
-    def test_frame_stack_one_matches_default(self) -> None:
-        spec0 = make_spec("PointMaze_UMaze-v3")
-        spec1 = make_spec("PointMaze_UMaze-v3", frame_stack=1)
-        obs_space0 = cast(gym.spaces.Dict, spec0.observation_space)
-        obs_space1 = cast(gym.spaces.Dict, spec1.observation_space)
-        self.assertEqual(
-            obs_space0.spaces["observation"].shape,
-            obs_space1.spaces["observation"].shape,
-        )
-        self.assertEqual(
-            obs_space0.spaces["achieved_goal"].shape,
-            obs_space1.spaces["achieved_goal"].shape,
-        )
-        self.assertEqual(
-            obs_space0.spaces["desired_goal"].shape,
-            obs_space1.spaces["desired_goal"].shape,
-        )
-
-        env0 = make_gymnasium("PointMaze_UMaze-v3", num_envs=1, seed=0)
-        env1 = make_gymnasium(
-            "PointMaze_UMaze-v3", num_envs=1, seed=0, frame_stack=1
-        )
-        try:
-            obs0, _ = env0.reset()
-            obs1, _ = env1.reset()
-            _assert_goal_obs_equal(obs0, obs1)
-
-            action = np.zeros(
-                (1,) + spec0.action_space.shape, dtype=spec0.action_space.dtype
-            )
-            obs0, _, _, _, _ = env0.step(
-                action, np.asarray([0], dtype=np.int32)
-            )
-            obs1, _, _, _, _ = env1.step(
-                action, np.asarray([0], dtype=np.int32)
-            )
-            _assert_goal_obs_equal(obs0, obs1)
-        finally:
-            env0.close()
-            env1.close()
 
 
 class _GymnasiumRoboticsKitchenEnvPoolTest(absltest.TestCase):
