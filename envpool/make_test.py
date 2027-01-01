@@ -539,31 +539,51 @@ class _MakeTest(parameterized.TestCase):
     def test_pointmaze_goal_at_time_limit(self, continuing: bool) -> None:
         task = "PointMaze_Open-v3"
         options: dict[str, Any] = {
-            "continuing_task": continuing,
             "num_envs": 2,
             "seed": [0, 0],
-            "position_noise_range": 0.0,
-            "frame_skip": 120,
-            "max_episode_steps": 1,
+            "continuing_task": continuing,
         }
+        with closing(envpool.make_dm(task, **options)) as dm:
+            start = dm.reset().observation
+            delta = start.desired_goal - start.achieved_goal
+            push = (delta / np.abs(delta).max()).astype(np.float32)
+            moves = []
+            for i in range(dm.spec.config.max_episode_steps):
+                move = push.copy()
+                if i == 0:
+                    move[1] = 0  # The second ball follows one step behind.
+                moves.append(move)
+                finish = dm.step(move)
+                if finish.reward[0]:
+                    break
+            np.testing.assert_array_equal(finish.reward, [1, 0])
+            np.testing.assert_array_equal(finish.discount, [continuing, 1])
+            self.assertEqual(dm.step(push).reward[1], 1)
+
+        # Cut between the two payoffs. The first ball scores on the deadline.
+        options["max_episode_steps"] = len(moves)
         with (
-            closing(envpool.make_gymnasium(task, **options)) as env,
+            closing(envpool.make_gymnasium(task, **options)) as gym,
             closing(envpool.make_dm(task, **options)) as dm,
         ):
-            obs, _ = env.reset()
+            gym.reset()
             dm.reset()
-            # Over 120 frames, displacement is about 16 times the input.
-            delta = obs["desired_goal"] - obs["achieved_goal"]
-            action = (delta / 16).astype(np.float32)
-            action[1] = 0  # Only the first ball rolls to the goal.
-            _, reward, term, trunc, _ = env.step(action)
-            last = dm.step(action)
-            np.testing.assert_array_equal(reward, [1, 0])
-            np.testing.assert_array_equal(last.reward, reward)
+            for move in moves:
+                obs, reward, term, trunc, _ = gym.step(move)
+                last = dm.step(move)
             np.testing.assert_array_equal(term, [not continuing, False])
             self.assertTrue(trunc.all())
-            self.assertTrue(last.last().all())
-            np.testing.assert_array_equal(last.discount, ~term)
+            np.testing.assert_array_equal(reward, finish.reward)
+            for key in obs:
+                np.testing.assert_equal(
+                    obs[key], getattr(finish.observation, key)
+                )
+
+            # Only step_type may change when the deadline moves.
+            np.testing.assert_equal(
+                last, finish._replace(step_type=dm_env.StepType.LAST)
+            )
+            self.assertTrue(dm.step(push).first().all())
 
     def test_make_gymnasium_robotics(self) -> None:
         task_ids = sorted(
