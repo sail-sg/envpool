@@ -379,28 +379,6 @@ def _kitchen_task_list_to_mask(tasks: list[str]) -> np.ndarray:
     return mask
 
 
-def _assert_make_registered_envs(
-    test_case: absltest.TestCase,
-    task_ids: list[str],
-) -> None:
-    for task_id in task_ids:
-        with test_case.subTest(task_id=task_id):
-            spec = make_spec(task_id)
-            test_case.assertIsNotNone(spec.observation_space)
-            test_case.assertIsNotNone(spec.action_space)
-
-            env_dm = make_dm(task_id)
-            env_gymnasium = make_gymnasium(task_id)
-            try:
-                test_case.assertIsInstance(env_dm, dm_env.Environment)
-                test_case.assertIsInstance(env_gymnasium, gym.Env)
-                env_dm.reset()
-                env_gymnasium.reset()
-            finally:
-                env_dm.close()
-                env_gymnasium.close()
-
-
 def _assert_space_alignment(
     test_case: absltest.TestCase,
     task_ids: list[str],
@@ -559,9 +537,6 @@ class _GymnasiumRoboticsFetchEnvPoolTest(absltest.TestCase):
         )
         self.assertEqual(task_ids, sorted(_FETCH_ENVS))
         self.assertLen(task_ids, 16)
-
-    def test_make_registered_fetch_envs(self) -> None:
-        _assert_make_registered_envs(self, _FETCH_ENVS)
 
     def test_space_alignment(self) -> None:
         _assert_space_alignment(self, _FETCH_ENVS)
@@ -813,9 +788,6 @@ class _GymnasiumRoboticsHandEnvPoolTest(absltest.TestCase):
         self.assertEqual(task_ids, sorted(_HAND_ENVS))
         self.assertLen(task_ids, 112)
 
-    def test_make_registered_hand_envs(self) -> None:
-        _assert_make_registered_envs(self, _HAND_ENVS)
-
     def test_space_alignment(self) -> None:
         _assert_space_alignment(self, _HAND_ENVS)
 
@@ -928,9 +900,6 @@ class _GymnasiumRoboticsAdroitEnvPoolTest(absltest.TestCase):
         self.assertEqual(task_ids, sorted(_ADROIT_ENVS))
         self.assertLen(task_ids, 8)
 
-    def test_make_registered_adroit_envs(self) -> None:
-        _assert_make_registered_envs(self, _ADROIT_ENVS)
-
     def test_space_alignment(self) -> None:
         _assert_space_alignment(self, _ADROIT_ENVS)
 
@@ -1018,9 +987,6 @@ class _GymnasiumRoboticsPointMazeEnvPoolTest(absltest.TestCase):
         )
         self.assertEqual(task_ids, sorted(_POINT_MAZE_ENVS))
         self.assertLen(task_ids, 20)
-
-    def test_make_registered_point_maze_envs(self) -> None:
-        _assert_make_registered_envs(self, _POINT_MAZE_ENVS)
 
     def test_space_alignment(self) -> None:
         _assert_space_alignment(self, _POINT_MAZE_ENVS)
@@ -1187,9 +1153,6 @@ class _GymnasiumRoboticsKitchenEnvPoolTest(absltest.TestCase):
         )
         self.assertEqual(task_ids, sorted(_KITCHEN_ENVS))
         self.assertLen(task_ids, 1)
-
-    def test_make_registered_kitchen_envs(self) -> None:
-        _assert_make_registered_envs(self, _KITCHEN_ENVS)
 
     def test_space_alignment(self) -> None:
         env0 = _make_upstream_env("FrankaKitchen-v1")

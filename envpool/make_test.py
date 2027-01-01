@@ -359,7 +359,9 @@ class _MakeTest(parameterized.TestCase):
     def check_public_resets(self, env_list: list[str]) -> None:
         for task_id in env_list:
             with self.subTest(task=task_id):
-                envpool.make_spec(task_id)
+                spec = envpool.make_spec(task_id)
+                self.assertIsNotNone(spec.observation_space)
+                self.assertIsNotNone(spec.action_space)
                 with closing(envpool.make_dm(task_id)) as dm:
                     self.assertIsInstance(dm, dm_env.Environment)
                     self.assertTrue(np.all(dm.reset().first()))
@@ -510,6 +512,58 @@ class _MakeTest(parameterized.TestCase):
             pool.reset()
             with self.assertRaisesRegex(RuntimeError, "render not implemented"):
                 pool.render()
+
+    @parameterized.parameters(
+        "AdroitHandHammer-v1",
+        "FetchReach-v4",
+        "HandReach-v3",
+        "FrankaKitchen-v1",
+        "MetaWorld/Reach-v3",
+        "motorFingerReachFixed-v0",
+        # With an empty task list, Kitchen should terminate on the first action.
+        {"task": "FrankaKitchen-v1", "discount": 0, "tasks_to_complete": []},
+    )
+    def test_robotics_discount_at_time_limit(
+        self, task: str, discount: int = 1, **kwargs: Any
+    ) -> None:
+        with closing(
+            envpool.make_dm(task, max_episode_steps=1, **kwargs)
+        ) as dm:
+            self.assertEqual(dm.reset().discount[0], 1)
+            spec = dm.action_spec()
+            last = dm.step(np.zeros((1, *spec.shape), spec.dtype))
+            self.assertTrue(last.last()[0])
+            self.assertEqual(last.discount[0], discount)
+
+    @parameterized.parameters(False, True)
+    def test_pointmaze_goal_at_time_limit(self, continuing: bool) -> None:
+        task = "PointMaze_Open-v3"
+        options: dict[str, Any] = {
+            "continuing_task": continuing,
+            "num_envs": 2,
+            "seed": [0, 0],
+            "position_noise_range": 0.0,
+            "frame_skip": 120,
+            "max_episode_steps": 1,
+        }
+        with (
+            closing(envpool.make_gymnasium(task, **options)) as env,
+            closing(envpool.make_dm(task, **options)) as dm,
+        ):
+            obs, _ = env.reset()
+            dm.reset()
+            # Over 120 frames, displacement is about 16 times the input.
+            delta = obs["desired_goal"] - obs["achieved_goal"]
+            action = (delta / 16).astype(np.float32)
+            action[1] = 0  # Only the first ball rolls to the goal.
+            _, reward, term, trunc, _ = env.step(action)
+            last = dm.step(action)
+            np.testing.assert_array_equal(reward, [1, 0])
+            np.testing.assert_array_equal(last.reward, reward)
+            np.testing.assert_array_equal(term, [not continuing, False])
+            self.assertTrue(trunc.all())
+            self.assertTrue(last.last().all())
+            np.testing.assert_array_equal(last.discount, ~term)
 
     def test_make_gymnasium_robotics(self) -> None:
         task_ids = sorted(

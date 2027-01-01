@@ -85,7 +85,8 @@ class HandEnvFns {
         "info:qacc_warmstart0"_.Bind(Spec<mjtNum>({qvel_dim})),
         "info:goal0"_.Bind(Spec<mjtNum>({goal_dim})),
 #endif
-        "info:distance"_.Bind(Spec<mjtNum>({-1}, {0.0, inf})));
+        "info:distance"_.Bind(Spec<mjtNum>({-1}, {0.0, inf})),
+        TerminationSpec(conf));
   }
 
   template <typename Config>
@@ -99,10 +100,9 @@ using HandPixelEnvFns = PixelObservationEnvFns<HandEnvFns>;
 using HandPixelEnvSpec = EnvSpec<HandPixelEnvFns>;
 
 template <typename EnvSpecT, bool kFromPixels>
-class HandEnvBase : public Env<EnvSpecT>, public MujocoRobotEnv {
+class HandEnvBase : public TimeLimitEnv<EnvSpecT>, public MujocoRobotEnv {
  protected:
-  using Base = Env<EnvSpecT>;
-  using Base::Allocate;
+  using Base = TimeLimitEnv<EnvSpecT>;
   using Base::gen_;
   using Base::spec_;
 
@@ -180,14 +180,11 @@ class HandEnvBase : public Env<EnvSpecT>, public MujocoRobotEnv {
  public:
   using Spec = EnvSpecT;
   using Action = typename Base::Action;
-  using State = typename Base::State;
 
   HandEnvBase(const Spec& spec, int env_id)
-      : Env<EnvSpecT>(spec, env_id),
+      : Base(spec, env_id),
         MujocoRobotEnv(spec.config["base_path"_], spec.config["xml_file"_],
-                       spec.config["frame_skip"_],
-                       spec.config["max_episode_steps"_],
-                       spec.config["frame_stack"_],
+                       spec.config["frame_skip"_], spec.config["frame_stack"_],
                        RenderWidthOrDefault<kFromPixels>(spec.config),
                        RenderHeightOrDefault<kFromPixels>(spec.config),
                        RenderCameraIdOrDefault<kFromPixels>(spec.config)),
@@ -224,24 +221,18 @@ class HandEnvBase : public Env<EnvSpecT>, public MujocoRobotEnv {
     }
   }
 
-  bool IsDone() override { return done_; }
-
   void Reset() override {
-    done_ = false;
-    elapsed_step_ = 0;
     while (!ResetSim()) {
     }
     goal_ = SampleGoal();
     CaptureResetState();
-    WriteState(0.0F, true);
+    WriteState(0.0F);
   }
 
   void Step(const Action& action) override {
     SetHandAction(static_cast<const float*>(action["action"_].Data()));
     DoSimulation();
-    ++elapsed_step_;
-    done_ = elapsed_step_ >= max_episode_steps_;
-    WriteState(static_cast<float>(ComputeReward(AchievedGoal(), goal_)), false);
+    WriteState(static_cast<float>(ComputeReward(AchievedGoal(), goal_)));
   }
 
  protected:
@@ -795,9 +786,9 @@ class HandEnvBase : public Env<EnvSpecT>, public MujocoRobotEnv {
     }
   }
 
-  void WriteState(float reward, bool reset) {
-    auto state = Allocate();
-    state["reward"_] = reward;
+  void WriteState(float reward) {
+    const bool reset = this->CurrentStep() == 0;
+    auto state = this->Transition(reward, false);
     std::vector<mjtNum> achieved_goal = AchievedGoal();
     if constexpr (kFromPixels) {
       auto obs_pixels = state["obs:pixels"_];

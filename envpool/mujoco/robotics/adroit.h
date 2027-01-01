@@ -50,24 +50,19 @@ class AdroitEnvFns {
   template <typename Config>
   static decltype(auto) StateSpec(const Config& conf) {
     mjtNum inf = std::numeric_limits<mjtNum>::infinity();
-#ifdef ENVPOOL_TEST
     return MakeDict(
         "obs"_.Bind(StackSpec(Spec<mjtNum>({conf["obs_dim"_]}, {-inf, inf}),
                               conf["frame_stack"_])),
         "info:success"_.Bind(Spec<mjtNum>({-1}, {0.0, 1.0})),
         "info:distance"_.Bind(Spec<mjtNum>({-1}, {0.0, inf})),
+#ifdef ENVPOOL_TEST
         "info:qpos0"_.Bind(Spec<mjtNum>({conf["qpos_dim"_]})),
         "info:qvel0"_.Bind(Spec<mjtNum>({conf["qvel_dim"_]})),
         "info:qacc0"_.Bind(Spec<mjtNum>({conf["qvel_dim"_]})),
         "info:qacc_warmstart0"_.Bind(Spec<mjtNum>({conf["qvel_dim"_]})),
-        "info:extra0"_.Bind(Spec<mjtNum>({conf["reset_dim"_]})));
-#else
-    return MakeDict(
-        "obs"_.Bind(StackSpec(Spec<mjtNum>({conf["obs_dim"_]}, {-inf, inf}),
-                              conf["frame_stack"_])),
-        "info:success"_.Bind(Spec<mjtNum>({-1}, {0.0, 1.0})),
-        "info:distance"_.Bind(Spec<mjtNum>({-1}, {0.0, inf})));
+        "info:extra0"_.Bind(Spec<mjtNum>({conf["reset_dim"_]})),
 #endif
+        TerminationSpec(conf));
   }
 
   template <typename Config>
@@ -82,10 +77,9 @@ using AdroitPixelEnvFns = PixelObservationEnvFns<AdroitEnvFns>;
 using AdroitPixelEnvSpec = EnvSpec<AdroitPixelEnvFns>;
 
 template <typename EnvSpecT, bool kFromPixels>
-class AdroitEnvBase : public Env<EnvSpecT>, public MujocoRobotEnv {
+class AdroitEnvBase : public TimeLimitEnv<EnvSpecT>, public MujocoRobotEnv {
  protected:
-  using Base = Env<EnvSpecT>;
-  using Base::Allocate;
+  using Base = TimeLimitEnv<EnvSpecT>;
   using Base::gen_;
   using Base::spec_;
 
@@ -133,14 +127,11 @@ class AdroitEnvBase : public Env<EnvSpecT>, public MujocoRobotEnv {
  public:
   using Spec = EnvSpecT;
   using Action = typename Base::Action;
-  using State = typename Base::State;
 
   AdroitEnvBase(const Spec& spec, int env_id)
-      : Env<EnvSpecT>(spec, env_id),
+      : Base(spec, env_id),
         MujocoRobotEnv(spec.config["base_path"_], spec.config["xml_file"_],
-                       spec.config["frame_skip"_],
-                       spec.config["max_episode_steps"_],
-                       spec.config["frame_stack"_],
+                       spec.config["frame_skip"_], spec.config["frame_stack"_],
                        RenderWidthOrDefault<kFromPixels>(spec.config),
                        RenderHeightOrDefault<kFromPixels>(spec.config),
                        RenderCameraIdOrDefault<kFromPixels>(spec.config)),
@@ -161,15 +152,11 @@ class AdroitEnvBase : public Env<EnvSpecT>, public MujocoRobotEnv {
     InitializeRobotEnv();
   }
 
-  bool IsDone() override { return done_; }
-
   void Reset() override {
-    done_ = false;
-    elapsed_step_ = 0;
     ResetTaskState();
     CaptureResetState();
     CaptureTaskState();
-    WriteState(0.0, 0.0, false, true);
+    WriteState({});
   }
 
   void Step(const Action& action) override {
@@ -181,11 +168,7 @@ class AdroitEnvBase : public Env<EnvSpecT>, public MujocoRobotEnv {
       data_->ctrl[i] = act_mean_[i] + value * act_rng_[i];
     }
     DoSimulation();
-    ++elapsed_step_;
-    done_ = elapsed_step_ >= max_episode_steps_;
-    auto reward_info = ComputeRewardInfo();
-    WriteState(reward_info.reward, reward_info.distance, reward_info.success,
-               false);
+    WriteState(ComputeRewardInfo());
   }
 
  protected:
@@ -648,9 +631,9 @@ class AdroitEnvBase : public Env<EnvSpecT>, public MujocoRobotEnv {
     throw std::runtime_error("Unknown Adroit task type.");
   }
 
-  void WriteState(mjtNum reward, mjtNum distance = 0.0, bool success = false,
-                  bool reset = false) {
-    State state = Allocate();
+  void WriteState(const RewardInfo& result) {
+    const bool reset = this->CurrentStep() == 0;
+    auto state = this->Transition(result.reward, false);
     if constexpr (kFromPixels) {
       auto obs_pixels = state["obs:pixels"_];
       AssignPixelObservation("obs:pixels", &obs_pixels, reset);
@@ -662,8 +645,8 @@ class AdroitEnvBase : public Env<EnvSpecT>, public MujocoRobotEnv {
       auto obs_state = state["obs"_];
       AssignObservation("obs", &obs_state, obs.data(), obs.size(), reset);
     }
-    state["info:success"_] = success ? 1.0 : 0.0;
-    state["info:distance"_] = distance;
+    state["info:success"_] = result.success ? 1.0 : 0.0;
+    state["info:distance"_] = result.distance;
 #ifdef ENVPOOL_TEST
     state["info:qpos0"_].Assign(qpos0_.data(), qpos0_.size());
     state["info:qvel0"_].Assign(qvel0_.data(), qvel0_.size());
@@ -672,7 +655,6 @@ class AdroitEnvBase : public Env<EnvSpecT>, public MujocoRobotEnv {
                                           qacc_warmstart0_.size());
     state["info:extra0"_].Assign(extra0_.data(), extra0_.size());
 #endif
-    state["reward"_] = static_cast<float>(reward);
   }
 };
 

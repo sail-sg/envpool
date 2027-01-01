@@ -264,11 +264,20 @@ Data Output Format
    * - reset
      - ``(obs, info)`` where ``obs`` is an obs array or dict and
        ``info["env_id"]`` stores the finished env ids
-     - env_id -> TimeStep(FIRST, obs|info|env_id, rew=0, discount or 1)
+     - ``TimeStep`` with ``step_type=FIRST``
    * - step
      - ``(obs, rew, terminated, truncated, info)`` where
        ``info["env_id"]`` stores the finished env ids
-     - TimeStep(StepType, obs|info|env_id, rew, discount or 1 - done)
+     - ``TimeStep(step_type, reward, discount, observation)``
+
+With ``make_dm``, you can find info such as ``env_id`` in the observation.
+Check the discount even when ``last()`` is true.
+
+For example, suppose time runs out in two PointMaze environments with
+``continuing_task=False``. One ball reaches the goal on that step. Its
+discount is 0. The other is still rolling. Its discount is 1, so you can
+bootstrap from its final observation. In Gymnasium both environments
+report ``truncated=True``, and only the first reports ``terminated=True``.
 
 In asynchronous mode, start with ``env.async_reset()``. Use ``env.recv()`` to
 get the next batch and ``env.send()`` to submit actions for those environment IDs.
