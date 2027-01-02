@@ -1,0 +1,30 @@
+{
+  "comparison_set": 3847,
+  "development": {
+    "bytes": 44221660,
+    "sha256": "1373a6d5206e25e6ca59566b3917a287b1495bba48752df50008210c90a6e942"
+  },
+  "final": {
+    "count": 10,
+    "manifest_sha256": "29102b27776a4ddeb0d47a530e976e97076f2d6f1660ca4ff6390ed78f9ca7eb"
+  },
+  "max_retained": 0.4921875,
+  "minhash_threshold": 0.5,
+  "rejected": 1,
+  "sealed": {
+    "bytes": 6048760,
+    "sha256": "a0c30186940ff50a3417eab30f917795a823c6848aef2c00d0153fcff30ca608"
+  },
+  "test": {
+    "count": 50,
+    "manifest_sha256": "3f14a1af1c38817a83c0d797e3117e0cd5a5f5fcd5f9c44c1ddeae5351be815e"
+  },
+  "train": {
+    "count": 400,
+    "manifest_sha256": "25201b0ca518cc6573345bfb9affc12e440d4ce36fa54e03b74c5df48611187b"
+  },
+  "val": {
+    "count": 50,
+    "manifest_sha256": "d3b003ff8a20af5d5f8e84a046ad2c09a3ddf9b0389d721e9e3504c8bb0a61ed"
+  }
+}

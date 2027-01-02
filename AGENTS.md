@@ -377,6 +377,10 @@ and public outcomes such as lives remaining. Don't use environment source
 code, ROM disassembly or internal state, even offline to choose starting
 parameters. This includes internal state exposed through `info`, such
 as Atari RAM. Its use in simulator alignment tests is covered above.
+Trace inherited parameters and templates back to the experiments that
+produced them. If a fit used a disallowed input, discard it and redo the
+measurement before tuning. For example, you can [calibrate a Doom turn](examples/heuristic/vizdoom.md#how-far-did-i-turn)
+by turning until you see the same wall again.
 
 Where feasible, use the same episode for determinism, alignment and scoring.
 Run seeds `[a, a, b, c, ...]`, check the two copies of `a` step by step,
@@ -410,10 +414,13 @@ actual progress verified on screen (e.g. sections cleared in Entombed).
 2. **Iterate to convergence.** Refine both the rules and their parameters.
    Compare candidates on the same development seeds. When a change fixes a
    failed start, also try it on a start the previous policy handled well.
-   Count each comparable full episode once, including ones you
-   already played while screening candidates. Keep scores from
-   mid-game practice separate. Confirm gains across starts. Stop early only if the policy demonstrably
-   attains the optimum.
+   Count each comparable full episode once, including ones you played
+   while screening candidates. Keep mid-game practice scores separate.
+   [Time the shared opening](examples/heuristic/cig2018/README.md#faster-experiments)
+   in a speedrun. Sometimes a candidate has already lost before
+   it could press a different button.
+   Confirm gains across starts. Stop early only if the policy
+   demonstrably attains the optimum.
    Otherwise require at least 100 consecutive iterations without a confirmed
    gain for each task and mode. Count each rule revision or search generation
    once. Replaying an unchanged policy does not count. Reset the count

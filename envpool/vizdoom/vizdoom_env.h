@@ -21,6 +21,7 @@
 #include <array>
 #include <cctype>
 #include <deque>
+#include <limits>
 #include <map>
 #include <memory>
 #include <string>
@@ -61,6 +62,7 @@ inline std::string MergePath(const std::string& base_path,
 
 class VizdoomEnvFns {
  public:
+  static constexpr double kInf = std::numeric_limits<double>::infinity();
   static decltype(auto) DefaultConfig() {
     return MakeDict(
         "img_height"_.Bind(84), "img_width"_.Bind(84), "stack_num"_.Bind(4),
@@ -101,42 +103,48 @@ class VizdoomEnvFns {
   static decltype(auto) StateSpec(const Config& conf) {
     DoomGame dg;
     dg.loadConfig(conf["cfg_path"_]);
+    const auto variable = [] { return Spec<double>({-1}, {-kInf, kInf}); };
     return MakeDict(
         TerminationSpec(conf),
         "obs"_.Bind(Spec<uint8_t>({conf["stack_num"_] * dg.getScreenChannels(),
                                    conf["img_height"_], conf["img_width"_]},
                                   {0, 255})),
-        "info:AMMO2"_.Bind(Spec<double>({-1})),
-        "info:AMMO3"_.Bind(Spec<double>({-1})),
-        "info:AMMO4"_.Bind(Spec<double>({-1})),
-        "info:AMMO5"_.Bind(Spec<double>({-1})),
-        "info:AMMO6"_.Bind(Spec<double>({-1})),
-        "info:AMMO7"_.Bind(Spec<double>({-1})),
-        "info:ARMOR"_.Bind(Spec<double>({-1})),
-        "info:DAMAGECOUNT"_.Bind(Spec<double>({-1})),
-        "info:DEATHCOUNT"_.Bind(Spec<double>({-1})),
-        "info:FRAGCOUNT"_.Bind(Spec<double>({-1})),
-        "info:HEALTH"_.Bind(Spec<double>({-1})),
-        "info:HITCOUNT"_.Bind(Spec<double>({-1})),
-        "info:KILLCOUNT"_.Bind(Spec<double>({-1})),
-        "info:SELECTED_WEAPON"_.Bind(Spec<double>({-1})),
-        "info:SELECTED_WEAPON_AMMO"_.Bind(Spec<double>({-1})),
+        "info:AMMO2"_.Bind(variable()), "info:AMMO3"_.Bind(variable()),
+        "info:AMMO4"_.Bind(variable()), "info:AMMO5"_.Bind(variable()),
+        "info:AMMO6"_.Bind(variable()), "info:AMMO7"_.Bind(variable()),
+        "info:ARMOR"_.Bind(variable()), "info:DAMAGECOUNT"_.Bind(variable()),
+        "info:DEATHCOUNT"_.Bind(variable()), "info:FRAGCOUNT"_.Bind(variable()),
+        "info:HEALTH"_.Bind(variable()), "info:HITCOUNT"_.Bind(variable()),
+        "info:KILLCOUNT"_.Bind(variable()),
+        "info:SELECTED_WEAPON"_.Bind(variable()),
+        "info:SELECTED_WEAPON_AMMO"_.Bind(variable()),
 #ifdef ENVPOOL_TEST
-        "info:POSITION_Y"_.Bind(Spec<double>({-1})),
+        "info:POSITION_Y"_.Bind(variable()),
 #endif
-        "info:USER2"_.Bind(Spec<double>({-1})));
+        "info:USER2"_.Bind(variable()));
   }
   template <typename Config>
   static decltype(auto) ActionSpec(const Config& conf) {
     DoomGame dg;
     dg.loadConfig(conf["cfg_path"_]);
+    const auto buttons = dg.getAvailableButtons();
     if (!conf["use_combined_action"_]) {
-      return MakeDict("action"_.Bind(Spec<double>(
-          {-1, static_cast<int>(dg.getAvailableButtons().size())})));
+      std::vector<double> low(buttons.size());
+      std::vector<double> high(buttons.size(), 1.0);
+      for (std::size_t i = 0; i < buttons.size(); ++i) {
+        if (isDeltaButton(buttons[i])) {
+          const double limit = dg.getButtonMaxValue(buttons[i]);
+          // ViZDoom uses zero to mean no limit on a delta button.
+          high[i] = limit > 0 ? limit : kInf;
+          low[i] = -high[i];
+        }
+      }
+      const auto n = static_cast<int>(buttons.size());
+      Spec<double> raw({-1, n}, {std::move(low), std::move(high)});
+      return MakeDict("action"_.Bind(std::move(raw)));
     }
-    const auto action_set =
-        BuildActionSet(dg.getAvailableButtons(), conf["force_speed"_],
-                       conf["delta_button_config"_]);
+    const auto action_set = BuildActionSet(buttons, conf["force_speed"_],
+                                           conf["delta_button_config"_]);
     return MakeDict("action"_.Bind(
         MarkDiscrete(Spec<double>({-1}, {0.0, action_set.size() - 1.0}))));
   }

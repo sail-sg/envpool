@@ -122,6 +122,7 @@ py_library(
         "//envpool/toy_text",
         "//envpool/toy_text:heuristic",
         "//envpool/vizdoom",
+        "//envpool/vizdoom:heuristic",
         "//envpool/xminigrid",
     ],
 )

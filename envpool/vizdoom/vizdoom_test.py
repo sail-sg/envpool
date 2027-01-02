@@ -14,7 +14,10 @@
 """Unit tests for vizdoom environments."""
 
 import os
-from contextlib import chdir, closing
+import socket
+from collections.abc import Iterator
+from contextlib import chdir, closing, contextmanager
+from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
@@ -22,11 +25,17 @@ import numpy as np
 from absl.testing import absltest, parameterized
 
 import envpool.vizdoom.registration  # noqa: F401
+from envpool.heuristic import Episode, Heuristic
+from envpool.heuristic_test_utils import check_heuristic
+from envpool.python.protocol import GymnasiumStepReturn
 from envpool.python.seed_test_utils import (
     check_seeded_rollouts,
     registered_task_ids,
 )
 from envpool.registration import make_dm, make_gym, make_spec
+from envpool.vizdoom import heuristic as doom
+from envpool.vizdoom.speedrun import _hud
+from envpool.vizdoom.speedrun._sight import View
 
 _COUNTERS = (
     "HEALTH",
@@ -38,6 +47,18 @@ _COUNTERS = (
     "FRAGCOUNT",
     "AMMO2",
 )
+
+
+def _photograph(name: str) -> np.ndarray:
+    photo = Path(__file__).with_name("testdata") / "on_the_way_out.npz"
+    with np.load(photo) as f:
+        return np.take(f["palette"], f[name], axis=1)
+
+
+def _buttons(space: Any, action: np.ndarray) -> np.ndarray:
+    # Any nonzero value presses a binary button. Continuous sampling
+    # would hold every button on every step. Deltas can have either sign.
+    return np.where(space.low == 0, np.rint(action), action)
 
 
 def _different_game(left: Any, right: Any, slot: int) -> bool:
@@ -61,6 +82,14 @@ def _different_game(left: Any, right: Any, slot: int) -> bool:
     )
 
 
+@contextmanager
+def _temporary_workdir() -> Iterator[None]:
+    with TemporaryDirectory() as directory, chdir(directory):
+        # All games write to this directory, even on their first reset.
+        Path("_vizdoom").mkdir()
+        yield
+
+
 class _VizdoomEnvPoolBasicTest(parameterized.TestCase):
     @parameterized.named_parameters([
         (task_id.replace("-", "_"), task_id)
@@ -73,19 +102,65 @@ class _VizdoomEnvPoolBasicTest(parameterized.TestCase):
             # The custom factory requires caller-supplied scenario files.
             basic = make_spec("Basic-v1").config
             kwargs = {"cfg_path": basic.cfg_path, "wad_path": basic.wad_path}
-        # The engine writes _vizdoom in cwd, as in the render test harness.
-        with (
-            TemporaryDirectory(prefix="vizdoom-seed-") as directory,
-            chdir(directory),
-        ):
+        with _temporary_workdir():
             check_seeded_rollouts(
                 self,
                 task_id,
                 info_keys=(*_COUNTERS, "POSITION_Y"),
                 different=_different_game,
                 extra_resets=8,
+                transform_sample=_buttons,
                 **kwargs,
             )
+
+    def _first_shot(
+        self, player: type[Heuristic], seeds: tuple[int, ...]
+    ) -> list[Episode]:
+        # Include the duplicated seed when counting shots.
+        triggers = np.zeros(len(seeds) + 1, int)
+
+        def count(action: np.ndarray, ids: np.ndarray) -> None:
+            triggers[ids] += action[:, 2] != 0
+
+        def check_kill(transition: GymnasiumStepReturn) -> None:
+            _, _, ended, _, info = transition
+            # A miss in PredictPosition can also end the episode.
+            np.testing.assert_array_equal(info["KILLCOUNT"][ended], 1)
+
+        with _temporary_workdir():
+            episodes = check_heuristic(
+                player(), seeds, record_action=count, record_step=check_kill
+            )
+
+        np.testing.assert_array_equal(triggers, 1)
+        for episode in episodes:
+            self.assertEqual(episode.outcome, "ended", episode)
+            self.assertGreater(episode.score, 1, episode)
+        return episodes
+
+    @parameterized.named_parameters(
+        ("basic", doom.Basic, (56, 57, 9), 9),
+        ("grayscale", doom.SimplerBasic, (25, 57, 9, 131), 9),
+        ("rocket", doom.RocketBasic, (25, 57, 9), 12),
+        # Catch the monster before it crosses the sight on 29099.
+        ("crossing", doom.PredictPosition, (29016, 29099, 49060, 49709), 30),
+    )
+    def test_first_shot(
+        self, player: type[Heuristic], seeds: tuple[int, ...], deadline: int
+    ) -> None:
+        for episode in self._first_shot(player, seeds):
+            self.assertLessEqual(episode.steps, deadline, episode)
+
+    def test_predict_position(self) -> None:
+        """Hit early on both sides of the range. Also score a late shot."""
+        episodes = self._first_shot(doom.PredictPosition, (25, 31, 22))
+        for episode in episodes[:2]:
+            self.assertLessEqual(episode.steps, 75, episode)
+        # The original scenario pays 1 and charges .001 per tic waited.
+        # Charge all four tics even if the final action ended early.
+        # Include seed 22, where waiting costs more than the kill.
+        scores = [1 - 0.004 * episode.steps for episode in episodes]
+        self.assertGreaterEqual(np.mean(scores), 0.25, episodes)
 
     def test_invalid_scenario_mode_reports_initialization_error(self) -> None:
         """Failed startup must report the engine error without crashing cleanup."""
@@ -191,6 +266,89 @@ class _VizdoomEnvPoolBasicTest(parameterized.TestCase):
         ) as env:
             assert env.action_space.n * 2 == action_num
 
+    @parameterized.parameters(
+        ("at_the_exit", 3, 1, 21),  # Move forward between the signs.
+        ("at_the_keypad", 1, -8, 44),  # Touch the green switch (Use).
+    )
+    def test_approach_exit(
+        self, view: str, button: int, left: int, right: int
+    ) -> None:
+        """One look on train 159 and 049 (tics 333 and 1897)."""
+        action = doom.CIG2018()(_photograph(view), 0)
+        self.assertTrue(action[button])
+        # After four tics, face between the visible edges (degrees).
+        self.assertBetween(4 * action[7], left, right)
+
+    def test_bearing_when_a_monster_charges(self) -> None:
+        # Train 117, tic 211. We had just seen this switch wall facing +Y.
+        # At columns 1501 and 1867 its lamps look 247 and 359 pixels tall.
+        # That puts its normal 69-71 degrees to our right. The monster
+        # filling the left of the screen used to turn our compass to zero.
+        image = _photograph("in_front_of_the_lever")
+        after_turn = np.exp(1j * np.deg2rad(20.1))
+        facing = View(image, 0j, after_turn).heading
+        self.assertAlmostEqual(np.angle(facing, deg=True) + 70, 90, delta=2)
+
+    @parameterized.parameters("MAP01", "MAP02")
+    def test_finish_after_dying(self, wing: str) -> None:
+        """In co-op we can still finish after a death."""
+        with socket.socket(type=socket.SOCK_DGRAM) as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        wad = Path(__file__).absolute().parent / "testdata" / "choose.wad"
+        cfg = Path(_hud.__file__).absolute().with_name("contestant.cfg")
+        self.enterContext(_temporary_workdir())
+        with closing(
+            make_gym(
+                "VizdoomCustom-v1",
+                cfg_path=str(cfg),
+                wad_path=str(wad),
+                map_id=wing,
+                game_args=f"-host 1 -port {port} -nomusic +sv_noautoaim 1 +viz_nocheat 1",
+                num_envs=1,
+                seed=10,
+                img_height=1080,
+                img_width=1920,
+                stack_num=1,
+                episodic_life=False,
+                force_speed=False,
+                frame_skip=2,
+                max_episode_steps=245,
+            )
+        ) as env:
+            obs, _ = env.reset()
+            pending = np.zeros(env.action_space.shape, np.float32)
+            # Let the lava at the start kill us.
+            while _hud.read(obs[0, :, 2::3, 1::3]).health:
+                obs, _, end, limit, _ = env.step(pending[None])
+                self.assertFalse(end or limit)
+            play = doom.CIG2018()
+            lives: list[bool] = []
+            shells: list[int] = []
+            decision = 0
+            while True:
+                action = play(obs[0], decision)
+                if not lives or lives[-1] != play.dead:
+                    lives.append(play.dead)
+                panel = _hud.read(obs[0, :, 2::3, 1::3])
+                if panel.weapons[3]:
+                    shells.append(panel.shells)
+                # Allow two tics between seeing a frame and acting on it.
+                for buttons in (pending, action):
+                    obs, _, end, limit, _ = env.step(buttons[None])
+                    self.assertFalse(
+                        limit, "Didn't finish within 14 s of spawning"
+                    )
+                    if end:
+                        self.assertEqual(lives, [True, False])
+                        self.assertTrue(
+                            np.any(np.diff(shells) < 0),
+                            "Didn't take and use the shotgun",
+                        )
+                        return
+                decision += 1
+                pending = action
+
     def test_delta_actions_match_raw_controls(self) -> None:
         task = "Deathmatch-v1"
         base = make_spec(task, use_combined_action=True).action_spec()
@@ -199,11 +357,21 @@ class _VizdoomEnvPoolBasicTest(parameterized.TestCase):
             "MOVE_LEFT_RIGHT_DELTA": (3, -30, 30),
             "MOVE_UP_DOWN_DELTA": (2, -1, 1),  # Unavailable on this map.
         }
+        self.enterContext(_temporary_workdir())
+        original = Path(make_spec(task).config.cfg_path).read_text()
+        path = Path("bounded.cfg").resolve()
+        path.write_text(
+            original + "\nbutton_max_value = MOVE_LEFT_RIGHT_DELTA 30\n"
+        )
+        cfg = str(path)
         with (
-            closing(make_gym(task, delta_button_config=deltas)) as raw,
+            closing(make_gym(task, cfg_path=cfg)) as raw,
             closing(
                 make_gym(
-                    task, use_combined_action=True, delta_button_config=deltas
+                    task,
+                    cfg_path=cfg,
+                    use_combined_action=True,
+                    delta_button_config=deltas,
                 )
             ) as combined,
         ):
@@ -212,9 +380,12 @@ class _VizdoomEnvPoolBasicTest(parameterized.TestCase):
             raw.reset()
             combined.reset()
             buttons = np.zeros((1, 20))
+            buttons[0, -1] = -31
+            self.assertNotIn(buttons[0], raw.action_space)
             for index, look, move in ((0, -10, -30), (2, -10, 30), (4, 10, 0)):
                 # The final three controls in deathmatch.cfg are look, turn, move.
                 buttons[0, -3:] = look, 0, move
+                self.assertIn(buttons[0], raw.action_space)
                 expected = raw.step(buttons)[0]
                 actual = combined.step(np.array([index]))[0]
                 np.testing.assert_array_equal(actual, expected)
@@ -253,6 +424,7 @@ class _VizdoomEnvPoolBasicTest(parameterized.TestCase):
                 ts = env.step(np.array([0]))
                 self.assertEqual(ts.observation.obs.shape[1], channels)
                 self.assertTrue(ts.last()[0])
+                env.observation_spec().AMMO7.validate(ts.observation.AMMO7[0])
                 self.assertEqual(ts.discount[0], 1)
 
     def test_action_spec(self) -> None:

@@ -236,6 +236,7 @@ def check_seeded_rollouts(
     expect_different: bool = True,
     different: Callable[[Any, Any, int], bool] | None = None,
     extra_resets: int = 0,
+    transform_sample: Callable[[Any, np.ndarray], np.ndarray] | None = None,
     **kwargs: Any,
 ) -> None:
     """Replay identical actions and check both seed and parallel variation."""
@@ -259,6 +260,8 @@ def check_seeded_rollouts(
                 )
             for step_index in range(64):
                 action = _sample_action(pools[0], obs, info, rng)
+                if transform_sample is not None:
+                    action = transform_sample(pools[0].action_space, action)
                 steps = [pool.step(action) for pool in pools]
                 states = [
                     (_state(s[0], s[4], info_keys), s[1:4]) for s in steps
