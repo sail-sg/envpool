@@ -78,7 +78,8 @@ class MetaWorldEnvFns {
                     "info:mocap_pos0"_.Bind(Spec<mjtNum>({3})),
                     "info:mocap_quat0"_.Bind(Spec<mjtNum>({4})),
 #endif
-                    "info:task_id"_.Bind(Spec<int>({-1})));
+                    "info:task_id"_.Bind(Spec<int>({-1})),
+                    TerminationSpec(conf));
   }
 
   template <typename Config>
@@ -102,11 +103,10 @@ struct RewardInfo {
 };
 
 template <typename EnvSpecT, bool kFromPixels>
-class MetaWorldEnvBase : public Env<EnvSpecT>,
+class MetaWorldEnvBase : public TimeLimitEnv<EnvSpecT>,
                          public gymnasium_robotics::MujocoRobotEnv {
  protected:
-  using Base = Env<EnvSpecT>;
-  using Base::Allocate;
+  using Base = TimeLimitEnv<EnvSpecT>;
   using Base::gen_;
   using Base::spec_;
 
@@ -156,14 +156,13 @@ class MetaWorldEnvBase : public Env<EnvSpecT>,
   using Action = typename Base::Action;
 
   MetaWorldEnvBase(const Spec& spec, int env_id)
-      : Env<EnvSpecT>(spec, env_id),
+      : Base(spec, env_id),
         gymnasium_robotics::MujocoRobotEnv(
             spec.config["base_path"_],
             ModelPath(
                 spec.config["base_path"_],
                 GetTaskDef(std::string(spec.config["task_name"_])).xml_file),
-            spec.config["frame_skip"_], spec.config["max_episode_steps"_],
-            spec.config["frame_stack"_],
+            spec.config["frame_skip"_], spec.config["frame_stack"_],
             RenderWidthOrDefault<kFromPixels>(spec.config),
             RenderHeightOrDefault<kFromPixels>(spec.config),
             RenderCameraIdOrDefault<kFromPixels>(spec.config)),
@@ -180,16 +179,12 @@ class MetaWorldEnvBase : public Env<EnvSpecT>,
     prev_obs_ = CurrentObsNoGoal();
   }
 
-  bool IsDone() override { return done_; }
-
   void Reset() override {
-    done_ = false;
-    elapsed_step_ = 0;
     ResetToInitialState();
     ResetModel();
     CaptureTaskResetState();
     prev_obs_ = CurrentObsNoGoal();
-    WriteState(ComputeReward({0.0, 0.0, 0.0, 0.0}), true);
+    WriteState(ComputeReward({0.0, 0.0, 0.0, 0.0}));
   }
 
   void Step(const Action& action) override {
@@ -201,11 +196,9 @@ class MetaWorldEnvBase : public Env<EnvSpecT>,
       data_->ctrl[1] = -act[3];
     }
     DoSimulation();
-    ++elapsed_step_;
-    done_ = elapsed_step_ >= max_episode_steps_;
     PositionTargetSites();
     mj_forward(model_, data_);
-    WriteState(ComputeReward(act), false);
+    WriteState(ComputeReward(act));
   }
 
  protected:
@@ -2691,9 +2684,9 @@ class MetaWorldEnvBase : public Env<EnvSpecT>,
     }
   }
 
-  void WriteState(const RewardInfo& reward_info, bool reset) {
-    auto state = Allocate();
-    state["reward"_] = static_cast<float>(reward_info.reward);
+  void WriteState(const RewardInfo& reward_info) {
+    const bool reset = this->CurrentStep() == 0;
+    auto state = this->Transition(reward_info.reward, false);
     if constexpr (kFromPixels) {
       auto obs_pixels = state["obs:pixels"_];
       AssignPixelObservation("obs:pixels", &obs_pixels, reset);

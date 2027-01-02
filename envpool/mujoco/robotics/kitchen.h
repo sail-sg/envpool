@@ -147,7 +147,6 @@ class KitchenEnvFns {
   static decltype(auto) StateSpec(const Config& conf) {
     (void)conf;
     mjtNum inf = std::numeric_limits<mjtNum>::infinity();
-#ifdef ENVPOOL_TEST
     return MakeDict(
         "obs:observation"_.Bind(
             StackSpec(Spec<mjtNum>({59}, {-inf, inf}), conf["frame_stack"_])),
@@ -185,48 +184,13 @@ class KitchenEnvFns {
             Spec<int>({kitchen_internal::kTaskCount}, {0, 1})),
         "info:episode_task_completions"_.Bind(
             Spec<int>({kitchen_internal::kTaskCount}, {0, 1})),
+#ifdef ENVPOOL_TEST
         "info:qpos0"_.Bind(Spec<mjtNum>({30}, {-inf, inf})),
         "info:qvel0"_.Bind(Spec<mjtNum>({29}, {-inf, inf})),
         "info:qacc0"_.Bind(Spec<mjtNum>({29}, {-inf, inf})),
-        "info:qacc_warmstart0"_.Bind(Spec<mjtNum>({29}, {-inf, inf})));
-#else
-    return MakeDict("obs:observation"_.Bind(StackSpec(
-                        Spec<mjtNum>({59}, {-inf, inf}), conf["frame_stack"_])),
-                    "obs:desired_goal:bottom burner"_.Bind(StackSpec(
-                        Spec<mjtNum>({2}, {-inf, inf}), conf["frame_stack"_])),
-                    "obs:desired_goal:top burner"_.Bind(StackSpec(
-                        Spec<mjtNum>({2}, {-inf, inf}), conf["frame_stack"_])),
-                    "obs:desired_goal:light switch"_.Bind(StackSpec(
-                        Spec<mjtNum>({2}, {-inf, inf}), conf["frame_stack"_])),
-                    "obs:desired_goal:slide cabinet"_.Bind(StackSpec(
-                        Spec<mjtNum>({1}, {-inf, inf}), conf["frame_stack"_])),
-                    "obs:desired_goal:hinge cabinet"_.Bind(StackSpec(
-                        Spec<mjtNum>({2}, {-inf, inf}), conf["frame_stack"_])),
-                    "obs:desired_goal:microwave"_.Bind(StackSpec(
-                        Spec<mjtNum>({1}, {-inf, inf}), conf["frame_stack"_])),
-                    "obs:desired_goal:kettle"_.Bind(StackSpec(
-                        Spec<mjtNum>({7}, {-inf, inf}), conf["frame_stack"_])),
-                    "obs:achieved_goal:bottom burner"_.Bind(StackSpec(
-                        Spec<mjtNum>({2}, {-inf, inf}), conf["frame_stack"_])),
-                    "obs:achieved_goal:top burner"_.Bind(StackSpec(
-                        Spec<mjtNum>({2}, {-inf, inf}), conf["frame_stack"_])),
-                    "obs:achieved_goal:light switch"_.Bind(StackSpec(
-                        Spec<mjtNum>({2}, {-inf, inf}), conf["frame_stack"_])),
-                    "obs:achieved_goal:slide cabinet"_.Bind(StackSpec(
-                        Spec<mjtNum>({1}, {-inf, inf}), conf["frame_stack"_])),
-                    "obs:achieved_goal:hinge cabinet"_.Bind(StackSpec(
-                        Spec<mjtNum>({2}, {-inf, inf}), conf["frame_stack"_])),
-                    "obs:achieved_goal:microwave"_.Bind(StackSpec(
-                        Spec<mjtNum>({1}, {-inf, inf}), conf["frame_stack"_])),
-                    "obs:achieved_goal:kettle"_.Bind(StackSpec(
-                        Spec<mjtNum>({7}, {-inf, inf}), conf["frame_stack"_])),
-                    "info:tasks_to_complete"_.Bind(
-                        Spec<int>({kitchen_internal::kTaskCount}, {0, 1})),
-                    "info:step_task_completions"_.Bind(
-                        Spec<int>({kitchen_internal::kTaskCount}, {0, 1})),
-                    "info:episode_task_completions"_.Bind(
-                        Spec<int>({kitchen_internal::kTaskCount}, {0, 1})));
+        "info:qacc_warmstart0"_.Bind(Spec<mjtNum>({29}, {-inf, inf})),
 #endif
+        TerminationSpec(conf));
   }
 
   template <typename Config>
@@ -241,10 +205,9 @@ using KitchenPixelEnvFns = PixelObservationEnvFns<KitchenEnvFns>;
 using KitchenPixelEnvSpec = EnvSpec<KitchenPixelEnvFns>;
 
 template <typename EnvSpecT, bool kFromPixels>
-class KitchenEnvBase : public Env<EnvSpecT>, public MujocoRobotEnv {
+class KitchenEnvBase : public TimeLimitEnv<EnvSpecT>, public MujocoRobotEnv {
  protected:
-  using Base = Env<EnvSpecT>;
-  using Base::Allocate;
+  using Base = TimeLimitEnv<EnvSpecT>;
   using Base::gen_;
   using Base::spec_;
 
@@ -265,11 +228,9 @@ class KitchenEnvBase : public Env<EnvSpecT>, public MujocoRobotEnv {
   using State = typename Base::State;
 
   KitchenEnvBase(const Spec& spec, int env_id)
-      : Env<EnvSpecT>(spec, env_id),
+      : Base(spec, env_id),
         MujocoRobotEnv(spec.config["base_path"_], spec.config["xml_file"_],
-                       spec.config["frame_skip"_],
-                       spec.config["max_episode_steps"_],
-                       spec.config["frame_stack"_],
+                       spec.config["frame_skip"_], spec.config["frame_stack"_],
                        RenderWidthOrDefault<kFromPixels>(spec.config),
                        RenderHeightOrDefault<kFromPixels>(spec.config),
                        RenderCameraIdOrDefault<kFromPixels>(spec.config)),
@@ -282,17 +243,13 @@ class KitchenEnvBase : public Env<EnvSpecT>, public MujocoRobotEnv {
     SetupInitialState();
   }
 
-  bool IsDone() override { return done_; }
-
   void Reset() override {
-    done_ = false;
-    elapsed_step_ = 0;
     ResetToInitialState();
     tasks_to_complete_ = initial_tasks_;
     step_task_completions_.fill(0);
     episode_task_completions_.fill(0);
     CaptureResetState();
-    WriteState(0.0, true);
+    WriteState(0.0);
   }
 
   void Step(const Action& action) override {
@@ -312,11 +269,7 @@ class KitchenEnvBase : public Env<EnvSpecT>, public MujocoRobotEnv {
     }
     DoSimulation();
     mj_rnePostConstraint(model_, data_);
-    ++elapsed_step_;
-    mjtNum reward = UpdateTaskCompletions();
-    done_ = elapsed_step_ >= max_episode_steps_ ||
-            (terminate_on_tasks_completed_ && AllTasksCompleted());
-    WriteState(reward, false);
+    WriteState(UpdateTaskCompletions());
   }
 
  protected:
@@ -500,8 +453,11 @@ class KitchenEnvBase : public Env<EnvSpecT>, public MujocoRobotEnv {
     }
   }
 
-  void WriteState(mjtNum reward, bool reset) {
-    State state = Allocate();
+  void WriteState(mjtNum reward) {
+    const bool reset = this->CurrentStep() == 0;
+    const bool terminated =
+        !reset && terminate_on_tasks_completed_ && AllTasksCompleted();
+    auto state = this->Transition(reward, terminated);
     if constexpr (kFromPixels) {
       auto obs_pixels = state["obs:pixels"_];
       AssignPixelObservation("obs:pixels", &obs_pixels, reset);
@@ -547,7 +503,6 @@ class KitchenEnvBase : public Env<EnvSpecT>, public MujocoRobotEnv {
     state["info:qacc_warmstart0"_].Assign(qacc_warmstart0_.data(),
                                           qacc_warmstart0_.size());
 #endif
-    state["reward"_] = static_cast<float>(reward);
   }
 };
 

@@ -57,7 +57,6 @@ class PointMazeEnvFns {
   static decltype(auto) StateSpec(const Config& conf) {
     (void)conf;
     mjtNum inf = std::numeric_limits<mjtNum>::infinity();
-#ifdef ENVPOOL_TEST
     return MakeDict("obs:observation"_.Bind(StackSpec(
                         Spec<mjtNum>({4}, {-inf, inf}), conf["frame_stack"_])),
                     "obs:achieved_goal"_.Bind(StackSpec(
@@ -66,21 +65,14 @@ class PointMazeEnvFns {
                         Spec<mjtNum>({2}, {-inf, inf}), conf["frame_stack"_])),
                     "info:success"_.Bind(Spec<mjtNum>({-1}, {0.0, 1.0})),
                     "info:distance"_.Bind(Spec<mjtNum>({-1}, {0.0, inf})),
+#ifdef ENVPOOL_TEST
                     "info:qpos0"_.Bind(Spec<mjtNum>({2})),
                     "info:qvel0"_.Bind(Spec<mjtNum>({2})),
                     "info:qacc0"_.Bind(Spec<mjtNum>({2})),
                     "info:qacc_warmstart0"_.Bind(Spec<mjtNum>({2})),
-                    "info:goal0"_.Bind(Spec<mjtNum>({2})));
-#else
-    return MakeDict("obs:observation"_.Bind(StackSpec(
-                        Spec<mjtNum>({4}, {-inf, inf}), conf["frame_stack"_])),
-                    "obs:achieved_goal"_.Bind(StackSpec(
-                        Spec<mjtNum>({2}, {-inf, inf}), conf["frame_stack"_])),
-                    "obs:desired_goal"_.Bind(StackSpec(
-                        Spec<mjtNum>({2}, {-inf, inf}), conf["frame_stack"_])),
-                    "info:success"_.Bind(Spec<mjtNum>({-1}, {0.0, 1.0})),
-                    "info:distance"_.Bind(Spec<mjtNum>({-1}, {0.0, inf})));
+                    "info:goal0"_.Bind(Spec<mjtNum>({2})),
 #endif
+                    TerminationSpec(conf));
   }
 
   template <typename Config>
@@ -95,10 +87,9 @@ using PointMazePixelEnvFns = PixelObservationEnvFns<PointMazeEnvFns>;
 using PointMazePixelEnvSpec = EnvSpec<PointMazePixelEnvFns>;
 
 template <typename EnvSpecT, bool kFromPixels>
-class PointMazeEnvBase : public Env<EnvSpecT>, public MujocoRobotEnv {
+class PointMazeEnvBase : public TimeLimitEnv<EnvSpecT>, public MujocoRobotEnv {
  protected:
-  using Base = Env<EnvSpecT>;
-  using Base::Allocate;
+  using Base = TimeLimitEnv<EnvSpecT>;
   using Base::gen_;
   using Base::spec_;
 
@@ -119,17 +110,14 @@ class PointMazeEnvBase : public Env<EnvSpecT>, public MujocoRobotEnv {
  public:
   using Spec = EnvSpecT;
   using Action = typename Base::Action;
-  using State = typename Base::State;
 
   PointMazeEnvBase(const Spec& spec, int env_id)
-      : Env<EnvSpecT>(spec, env_id),
+      : Base(spec, env_id),
         MujocoRobotEnv(spec.config["base_path"_],
                        BuildMazeXml(spec.config["maze_map"_],
                                     spec.config["maze_size_scaling"_],
                                     spec.config["maze_height"_]),
-                       spec.config["frame_skip"_],
-                       spec.config["max_episode_steps"_],
-                       spec.config["frame_stack"_],
+                       spec.config["frame_skip"_], spec.config["frame_stack"_],
                        RenderWidthOrDefault<kFromPixels>(spec.config),
                        RenderHeightOrDefault<kFromPixels>(spec.config),
                        RenderCameraIdOrDefault<kFromPixels>(spec.config)),
@@ -149,11 +137,7 @@ class PointMazeEnvBase : public Env<EnvSpecT>, public MujocoRobotEnv {
 
   ~PointMazeEnvBase() override = default;
 
-  bool IsDone() override { return done_; }
-
   void Reset() override {
-    done_ = false;
-    elapsed_step_ = 0;
     goal_ = AddNoise(SampleGoal());
     UpdateTargetSitePos();
     reset_pos_ = AddNoise(SampleResetPos());
@@ -164,7 +148,7 @@ class PointMazeEnvBase : public Env<EnvSpecT>, public MujocoRobotEnv {
     CaptureResetState();
     auto achieved_goal = AchievedGoal();
     mjtNum distance = GoalDistance(achieved_goal, goal_);
-    WriteState(0.0, distance, distance <= 0.45, true);
+    WriteState(0.0, distance, distance <= 0.45);
   }
 
   void Step(const Action& action) override {
@@ -181,7 +165,6 @@ class PointMazeEnvBase : public Env<EnvSpecT>, public MujocoRobotEnv {
         std::clamp(static_cast<mjtNum>(act[1]), static_cast<mjtNum>(-1.0),
                    static_cast<mjtNum>(1.0));
     DoSimulation();
-    ++elapsed_step_;
 
     auto achieved_goal = AchievedGoal();
     mjtNum distance = GoalDistance(achieved_goal, goal_);
@@ -190,9 +173,7 @@ class PointMazeEnvBase : public Env<EnvSpecT>, public MujocoRobotEnv {
     if (sparse_reward_) {
       reward = success ? 1.0 : 0.0;
     }
-    bool terminated = !continuing_task_ && success;
-    done_ = terminated || elapsed_step_ >= max_episode_steps_;
-    WriteState(reward, distance, success, false);
+    WriteState(reward, distance, success);
     UpdateGoal(achieved_goal);
   }
 
@@ -507,8 +488,10 @@ class PointMazeEnvBase : public Env<EnvSpecT>, public MujocoRobotEnv {
     UpdateTargetSitePos();
   }
 
-  void WriteState(mjtNum reward, mjtNum distance, bool success, bool reset) {
-    State state = Allocate();
+  void WriteState(mjtNum reward, mjtNum distance, bool success) {
+    const bool reset = this->CurrentStep() == 0;
+    const bool terminated = !reset && !continuing_task_ && success;
+    auto state = this->Transition(reward, terminated);
     auto achieved_goal = AchievedGoal();
     if constexpr (kFromPixels) {
       auto obs_pixels = state["obs:pixels"_];
@@ -538,7 +521,6 @@ class PointMazeEnvBase : public Env<EnvSpecT>, public MujocoRobotEnv {
                                           qacc_warmstart0_.size());
     state["info:goal0"_].Assign(goal_.data(), goal_.size());
 #endif
-    state["reward"_] = static_cast<float>(reward);
   }
 };
 

@@ -82,28 +82,19 @@ to get the desired spec.
 Extended API
 ------------
 
-We mainly change two functions' semantic: ``reset`` and ``step``, meanwhile
-add another two primitives ``send`` and ``recv``:
+In a synchronous pool, use ``env.reset()`` and ``env.step(action)``.
+To work with a subset of the environments, pass an array of their IDs
+as the ``env_id`` argument to either call.
 
-* ``reset(id: Union[np.ndarray, None]) -> TimeStep``: reset the given ``id``
-  envs and return the corresponding observation;
-* ``async_reset() -> None``: it only sends the reset command to the executor
-  and return nothing;
-* ``send(action: Any, env_id: Optional[np.ndarray] = None) -> None``: send the
-  action with corresponding env ids to executor (thread pool). ``action`` can
-  be numpy array (single observation) or a dict (multiple observations);
-* ``recv() -> Union[TimeStep, Tuple[Any, np.ndarray, np.ndarray, np.ndarray]]``
-  : receive the finished env ids (in ``timestep.observation.obs.env_id`` (dm)
-  or ``info["env_id"]`` (gym / gymnasium)) and corresponding result from
-  executor;
-* ``step(action: Any, env_id: Optional[np.ndarray] = None) -> Union[TimeStep,
-  Tuple[Any, np.ndarray, np.ndarray, Any]]``: given an action, an env (maybe
-  with player) id list where ``len(action) == len(env_id)``, the envpool will
-  put these requests into a thread pool; then, if it reaches certain
-  conditions (explain later), it will return the env id list ``env_id`` and
-  result that finished stepping.
+In an asynchronous pool, call ``env.async_reset()`` once to send a
+reset to every environment. Then repeat the following.
 
-In short, ``step(action, env_id)`` == ``send(action, env_id); return recv()``
+1. Call ``env.recv()`` to get a batch of results.
+2. Read the environment IDs in that batch and choose actions for them.
+3. Call ``env.send(action, env_id)`` with those IDs.
+
+``step`` calls ``send`` followed by ``recv``. See :ref:`output_format`
+for the return values and where to find the IDs.
 
 
 Rendering
@@ -261,32 +252,34 @@ Data Output Format
    * - function
      - gym / gymnasium
      - dm
-   * - reset
-     - ``(obs, info)`` where ``obs`` is an obs array or dict and
-       ``info["env_id"]`` stores the finished env ids
-     - env_id -> TimeStep(FIRST, obs|info|env_id, rew=0, discount or 1)
-   * - step
-     - ``(obs, rew, terminated, truncated, info)`` where
-       ``info["env_id"]`` stores the finished env ids
-     - TimeStep(StepType, obs|info|env_id, rew, discount or 1 - done)
+   * - ``reset``
+     - ``(obs, info)``
+     - ``TimeStep`` with ``step_type=FIRST``
+   * - ``step`` or ``recv``
+     - ``(obs, rew, terminated, truncated, info)``
+     - ``TimeStep(step_type, reward, discount, observation)``
 
-In asynchronous mode, start with ``env.async_reset()``. Use ``env.recv()`` to
-get the next batch and ``env.send()`` to submit actions for those environment IDs.
+To identify the environments in this batch, read ``info["env_id"]``
+in Gymnasium or ``timestep.observation.env_id`` in dm_env.
+To see which episodes ended, use ``terminated | truncated`` or
+``timestep.last()``, respectively.
+
+Two environments can both return ``LAST`` with different discounts.
+See the two balls in the `Auto Reset`_ example.
 
 
 Batch Size
 ----------
 
-In asynchronous setting, ``batch_size`` means when the finished stepping
-thread number >= ``batch_size``, we return the result. The figure below
-demonstrate this idea (``waitnum`` is the same as ``batch_size``):
+In an asynchronous pool, ``recv()`` waits for ``batch_size`` environment
+results. In the diagram, ``waitnum`` means ``batch_size``.
 
 .. image:: ../_static/images/async.png
     :width: 500px
     :align: center
 
-The synchronous step is a special case by using the above API:
-``batch_size == num_envs``, ``id`` is always all envs' id.
+In a synchronous pool (``batch_size == num_envs``), a step waits for
+all the environments you asked to step.
 
 
 Auto Reset
@@ -297,29 +290,21 @@ The ``AutoReset`` variants of :doc:`Craftax <../env/craftax>` reset on the
 terminal step itself. With Gymnasium 1.1 or later, check
 ``env.metadata["autoreset_mode"]`` to see which behavior a pool uses.
 
-With the default behavior and ``max_episode_steps = 3``, five consecutive
-calls to ``env.step(action)`` work as follows.
+Suppose two balls are rolling toward their goals in ``PointMaze_Open-v3``
+with ``continuing_task=False``. One scores just as time runs out.
+The other is one push behind. Here's what you get if you keep calling
+``step(action)`` on a fresh pool.
 
-1. the first call would trigger ``env.reset()`` and return with
-   ``done = False`` and ``reward = 0``, i.e., the action will be discarded;
-2. the second call would trigger ``env.step(action)`` and elapsed step is 1;
-3. the third call would trigger ``env.step(action)`` and elapsed step is 2;
-4. the fourth call would trigger ``env.step(action)`` and elapsed step is 3.
-   At this time it returns ``truncated = True``;
-5. the fifth call would trigger ``env.reset()`` since the last episode has
-   finished, and return with ``done = False`` and ``reward = 0``, i.e., the
-   action will be discarded.
+========================  ======  ==========  =========  =========  ========
+What happens              Reward  terminated  truncated  Step type  Discount
+========================  ======  ==========  =========  =========  ========
+First call (both reset)   0       False       False      FIRST      1
+Both roll                 0       False       False      MID        1
+Deadline, first ball      +1      True        True       LAST       0
+Deadline, second ball     0       False       True       LAST       1
+Next call (both reset)    0       False       False      FIRST      1
+========================  ======  ==========  =========  =========  ========
 
-+---+-------------+-------------+---------+-----------------------+
-| # | User Call   | Actual      | Elapsed | Misc                  |
-+===+=============+=============+=========+=======================+
-| 1 | env.step(a) | env.reset() | 0       |                       |
-+---+-------------+-------------+---------+-----------------------+
-| 2 | env.step(a) | env.step(a) | 1       |                       |
-+---+-------------+-------------+---------+-----------------------+
-| 3 | env.step(a) | env.step(a) | 2       |                       |
-+---+-------------+-------------+---------+-----------------------+
-| 4 | env.step(a) | env.step(a) | 3       | Hit max_episode_steps |
-+---+-------------+-------------+---------+-----------------------+
-| 5 | env.step(a) | env.reset() | 0       |                       |
-+---+-------------+-------------+---------+-----------------------+
+Use the second ball's ``LAST`` observation to bootstrap. It still shows
+the ball one push away from +1. On the next call the pool ignores the
+action and returns the start of a new episode.

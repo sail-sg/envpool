@@ -116,8 +116,7 @@ class MyoSuiteEnvFns {
     return MakeDict(
         "obs"_.Bind(StackSpec(Spec<mjtNum>({task.obs_dim}, {-inf, inf}),
                               conf["frame_stack"_])),
-        "terminated"_.Bind(Spec<bool>({})),
-        "info:task_id"_.Bind(Spec<int>({-1})),
+        TerminationSpec(conf), "info:task_id"_.Bind(Spec<int>({-1})),
         "info:sparse"_.Bind(Spec<mjtNum>({-1})),
         "info:solved"_.Bind(Spec<mjtNum>({-1}, {0.0, 1.0})),
         "info:oracle_numpy2_broken"_.Bind(Spec<bool>({})),
@@ -211,11 +210,10 @@ using MyoSuitePixelEnvFns = PixelObservationEnvFns<MyoSuiteEnvFns>;
 using MyoSuitePixelEnvSpec = EnvSpec<MyoSuitePixelEnvFns>;
 
 template <typename EnvSpecT, bool kFromPixels>
-class MyoSuiteEnvBase : public Env<EnvSpecT>,
+class MyoSuiteEnvBase : public TimeLimitEnv<EnvSpecT>,
                         public gymnasium_robotics::MujocoRobotEnv {
  protected:
-  using Base = Env<EnvSpecT>;
-  using Base::Allocate;
+  using Base = TimeLimitEnv<EnvSpecT>;
   using Base::gen_;
   using Base::spec_;
 
@@ -357,14 +355,14 @@ class MyoSuiteEnvBase : public Env<EnvSpecT>,
   using Action = typename Base::Action;
 
   MyoSuiteEnvBase(const Spec& spec, int env_id)
-      : Env<EnvSpecT>(spec, env_id),
+      : Base(spec, env_id),
         gymnasium_robotics::MujocoRobotEnv(
             spec.config["base_path"_],
             AssetPath(spec.config["base_path"_],
                       GetMyoSuiteTask(std::string(spec.config["task_name"_]))
                           .model_path),
             GetMyoSuiteTask(std::string(spec.config["task_name"_])).frame_skip,
-            spec.config["max_episode_steps"_], spec.config["frame_stack"_],
+            spec.config["frame_stack"_],
             RenderWidthOrDefault<kFromPixels>(spec.config),
             RenderHeightOrDefault<kFromPixels>(spec.config),
             RenderCameraIdOrDefault<kFromPixels>(spec.config)),
@@ -465,11 +463,7 @@ class MyoSuiteEnvBase : public Env<EnvSpecT>,
                             model_->geom_size + 3 * model_->ngeom);
   }
 
-  bool IsDone() override { return done_; }
-
   void Reset() override {
-    done_ = false;
-    elapsed_step_ = 0;
     task_step_ = 0;
     myodm_reference_index_ = 0;
     bimanual_goal_touch_ = 0;
@@ -489,7 +483,7 @@ class MyoSuiteEnvBase : public Env<EnvSpecT>,
       RecordTableTennisContacts(TableTennisTouchingInfo());
     }
     CapturePaddedResetState();
-    WriteState(0.0, true, BuildObsDict(), false);
+    WriteState(0.0, BuildObsDict(), false);
   }
 
   void Step(const Action& action) override {
@@ -526,13 +520,11 @@ class MyoSuiteEnvBase : public Env<EnvSpecT>,
     last_ctrl_ = ctrl;
     DoSimulation();
     ForwardObservation();
-    ++elapsed_step_;
     const auto obs_dict = BuildObsDict();
     const RewardResult reward = ComputeReward(obs_dict);
     sparse_ = reward.sparse;
     solved_ = reward.solved;
-    done_ = reward.terminated || elapsed_step_ >= max_episode_steps_;
-    WriteState(reward.dense, false, obs_dict, reward.terminated);
+    WriteState(reward.dense, obs_dict, reward.terminated);
     PostStepTaskUpdate();
   }
 
@@ -3528,9 +3520,9 @@ class MyoSuiteEnvBase : public Env<EnvSpecT>,
     }
   }
 
-  void WriteState(mjtNum reward, bool reset, const ObsDict& obs_dict,
-                  bool terminated) {
-    auto state = Allocate();
+  void WriteState(mjtNum reward, const ObsDict& obs_dict, bool terminated) {
+    const bool reset = this->CurrentStep() == 0;
+    auto state = this->Transition(reward, terminated);
     if constexpr (kFromPixels) {
       auto obs_pixels = state["obs:pixels"_];
       AssignPixelObservation("obs:pixels", &obs_pixels, reset);
@@ -3539,9 +3531,6 @@ class MyoSuiteEnvBase : public Env<EnvSpecT>,
       auto obs_state = state["obs"_];
       AssignObservation("obs", &obs_state, obs.data(), obs.size(), reset);
     }
-    state["reward"_] = static_cast<float>(reward);
-    state["trunc"_] = elapsed_step_ >= max_episode_steps_;
-    state["terminated"_] = terminated;
     state["info:task_id"_] = task_index_;
     state["info:sparse"_] = sparse_;
     state["info:solved"_] = solved_;

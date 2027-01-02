@@ -379,28 +379,6 @@ def _kitchen_task_list_to_mask(tasks: list[str]) -> np.ndarray:
     return mask
 
 
-def _assert_make_registered_envs(
-    test_case: absltest.TestCase,
-    task_ids: list[str],
-) -> None:
-    for task_id in task_ids:
-        with test_case.subTest(task_id=task_id):
-            spec = make_spec(task_id)
-            test_case.assertIsNotNone(spec.observation_space)
-            test_case.assertIsNotNone(spec.action_space)
-
-            env_dm = make_dm(task_id)
-            env_gymnasium = make_gymnasium(task_id)
-            try:
-                test_case.assertIsInstance(env_dm, dm_env.Environment)
-                test_case.assertIsInstance(env_gymnasium, gym.Env)
-                env_dm.reset()
-                env_gymnasium.reset()
-            finally:
-                env_dm.close()
-                env_gymnasium.close()
-
-
 def _assert_space_alignment(
     test_case: absltest.TestCase,
     task_ids: list[str],
@@ -439,8 +417,12 @@ def _assert_same_seed_rollout(
     for task_id in task_ids:
         with test_case.subTest(task_id=task_id):
             env0 = make_gymnasium(task_id, num_envs=2, seed=0)
-            env1 = make_gymnasium(task_id, num_envs=2, seed=0)
+            # Replay with one frame explicitly requested.
+            env1 = make_gymnasium(task_id, num_envs=2, seed=0, frame_stack=1)
             try:
+                _assert_space_equal(
+                    env0.observation_space, env1.observation_space
+                )
                 _assert_goal_obs_equal(env0.reset()[0], env1.reset()[0])
                 env0.action_space.seed(1)
                 for _ in range(num_steps):
@@ -559,9 +541,6 @@ class _GymnasiumRoboticsFetchEnvPoolTest(absltest.TestCase):
         )
         self.assertEqual(task_ids, sorted(_FETCH_ENVS))
         self.assertLen(task_ids, 16)
-
-    def test_make_registered_fetch_envs(self) -> None:
-        _assert_make_registered_envs(self, _FETCH_ENVS)
 
     def test_space_alignment(self) -> None:
         _assert_space_alignment(self, _FETCH_ENVS)
@@ -763,47 +742,6 @@ class _GymnasiumRoboticsFetchEnvPoolTest(absltest.TestCase):
         finally:
             env.close()
 
-    def test_frame_stack_one_matches_default(self) -> None:
-        spec0 = make_spec("FetchReach-v4")
-        spec1 = make_spec("FetchReach-v4", frame_stack=1)
-        obs_space0 = cast(gym.spaces.Dict, spec0.observation_space)
-        obs_space1 = cast(gym.spaces.Dict, spec1.observation_space)
-        self.assertEqual(
-            obs_space0.spaces["observation"].shape,
-            obs_space1.spaces["observation"].shape,
-        )
-        self.assertEqual(
-            obs_space0.spaces["achieved_goal"].shape,
-            obs_space1.spaces["achieved_goal"].shape,
-        )
-        self.assertEqual(
-            obs_space0.spaces["desired_goal"].shape,
-            obs_space1.spaces["desired_goal"].shape,
-        )
-
-        env0 = make_gymnasium("FetchReach-v4", num_envs=1, seed=0)
-        env1 = make_gymnasium(
-            "FetchReach-v4", num_envs=1, seed=0, frame_stack=1
-        )
-        try:
-            obs0, _ = env0.reset()
-            obs1, _ = env1.reset()
-            _assert_goal_obs_equal(obs0, obs1)
-
-            action = np.zeros(
-                (1,) + spec0.action_space.shape, dtype=spec0.action_space.dtype
-            )
-            obs0, _, _, _, _ = env0.step(
-                action, np.asarray([0], dtype=np.int32)
-            )
-            obs1, _, _, _, _ = env1.step(
-                action, np.asarray([0], dtype=np.int32)
-            )
-            _assert_goal_obs_equal(obs0, obs1)
-        finally:
-            env0.close()
-            env1.close()
-
 
 class _GymnasiumRoboticsHandEnvPoolTest(absltest.TestCase):
     def test_registered_hand_env_count(self) -> None:
@@ -812,9 +750,6 @@ class _GymnasiumRoboticsHandEnvPoolTest(absltest.TestCase):
         )
         self.assertEqual(task_ids, sorted(_HAND_ENVS))
         self.assertLen(task_ids, 112)
-
-    def test_make_registered_hand_envs(self) -> None:
-        _assert_make_registered_envs(self, _HAND_ENVS)
 
     def test_space_alignment(self) -> None:
         _assert_space_alignment(self, _HAND_ENVS)
@@ -928,9 +863,6 @@ class _GymnasiumRoboticsAdroitEnvPoolTest(absltest.TestCase):
         self.assertEqual(task_ids, sorted(_ADROIT_ENVS))
         self.assertLen(task_ids, 8)
 
-    def test_make_registered_adroit_envs(self) -> None:
-        _assert_make_registered_envs(self, _ADROIT_ENVS)
-
     def test_space_alignment(self) -> None:
         _assert_space_alignment(self, _ADROIT_ENVS)
 
@@ -1018,9 +950,6 @@ class _GymnasiumRoboticsPointMazeEnvPoolTest(absltest.TestCase):
         )
         self.assertEqual(task_ids, sorted(_POINT_MAZE_ENVS))
         self.assertLen(task_ids, 20)
-
-    def test_make_registered_point_maze_envs(self) -> None:
-        _assert_make_registered_envs(self, _POINT_MAZE_ENVS)
 
     def test_space_alignment(self) -> None:
         _assert_space_alignment(self, _POINT_MAZE_ENVS)
@@ -1136,47 +1065,6 @@ class _GymnasiumRoboticsPointMazeEnvPoolTest(absltest.TestCase):
         finally:
             env.close()
 
-    def test_frame_stack_one_matches_default(self) -> None:
-        spec0 = make_spec("PointMaze_UMaze-v3")
-        spec1 = make_spec("PointMaze_UMaze-v3", frame_stack=1)
-        obs_space0 = cast(gym.spaces.Dict, spec0.observation_space)
-        obs_space1 = cast(gym.spaces.Dict, spec1.observation_space)
-        self.assertEqual(
-            obs_space0.spaces["observation"].shape,
-            obs_space1.spaces["observation"].shape,
-        )
-        self.assertEqual(
-            obs_space0.spaces["achieved_goal"].shape,
-            obs_space1.spaces["achieved_goal"].shape,
-        )
-        self.assertEqual(
-            obs_space0.spaces["desired_goal"].shape,
-            obs_space1.spaces["desired_goal"].shape,
-        )
-
-        env0 = make_gymnasium("PointMaze_UMaze-v3", num_envs=1, seed=0)
-        env1 = make_gymnasium(
-            "PointMaze_UMaze-v3", num_envs=1, seed=0, frame_stack=1
-        )
-        try:
-            obs0, _ = env0.reset()
-            obs1, _ = env1.reset()
-            _assert_goal_obs_equal(obs0, obs1)
-
-            action = np.zeros(
-                (1,) + spec0.action_space.shape, dtype=spec0.action_space.dtype
-            )
-            obs0, _, _, _, _ = env0.step(
-                action, np.asarray([0], dtype=np.int32)
-            )
-            obs1, _, _, _, _ = env1.step(
-                action, np.asarray([0], dtype=np.int32)
-            )
-            _assert_goal_obs_equal(obs0, obs1)
-        finally:
-            env0.close()
-            env1.close()
-
 
 class _GymnasiumRoboticsKitchenEnvPoolTest(absltest.TestCase):
     def test_registered_kitchen_env_count(self) -> None:
@@ -1187,9 +1075,6 @@ class _GymnasiumRoboticsKitchenEnvPoolTest(absltest.TestCase):
         )
         self.assertEqual(task_ids, sorted(_KITCHEN_ENVS))
         self.assertLen(task_ids, 1)
-
-    def test_make_registered_kitchen_envs(self) -> None:
-        _assert_make_registered_envs(self, _KITCHEN_ENVS)
 
     def test_space_alignment(self) -> None:
         env0 = _make_upstream_env("FrankaKitchen-v1")

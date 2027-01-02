@@ -47,9 +47,6 @@ class MujocoRobotEnv : public RenderableEnv {
   mjModel* model_;
   mjData* data_{nullptr};
   int frame_skip_;
-  int max_episode_steps_;
-  int elapsed_step_;
-  bool done_{true};
   mjtNum initial_time_{0.0};
   std::vector<mjtNum> initial_qpos_;
   std::vector<mjtNum> initial_qvel_;
@@ -75,15 +72,12 @@ class MujocoRobotEnv : public RenderableEnv {
 
  public:
   MujocoRobotEnv(const std::string& base_path, const std::string& model_path,
-                 int frame_skip, int max_episode_steps, int frame_stack,
-                 int render_width = 84, int render_height = 84,
-                 int render_camera_id = -1)
+                 int frame_skip, int frame_stack, int render_width = 84,
+                 int render_height = 84, int render_camera_id = -1)
       : model_path_(ResolveModelPath(base_path, model_path)),
         model_(LoadModel(model_path_)),
         data_(mj_makeData(model_)),
         frame_skip_(frame_skip),
-        max_episode_steps_(max_episode_steps),
-        elapsed_step_(max_episode_steps),
         initial_qpos_(model_->nq),
         initial_qvel_(model_->nv)
 #ifdef ENVPOOL_TEST
